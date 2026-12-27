@@ -1,4 +1,5 @@
 import type { AiProviderPreset, AppSettings } from '../types/gitwan';
+import { isSafeHttpUrl } from './safeHtml';
 
 export const REPO_OWNER = 'buguoshixc';
 export const REPO_NAME = 'gitwan';
@@ -209,9 +210,12 @@ export function rewriteImageUrl(url: string, template: string): string {
   const cleanUrl = url.trim();
   const tpl = template.trim();
   if (!cleanUrl || !tpl) return cleanUrl;
+  if (!isSafeHttpUrl(cleanUrl)) return cleanUrl;
   if (tpl.includes('{url}')) {
-    return tpl.replaceAll('{url}', encodeURIComponent(cleanUrl));
+    const sample = tpl.replaceAll('{url}', encodeURIComponent(cleanUrl));
+    return isSafeHttpUrl(sample) ? sample : cleanUrl;
   }
+  if (!isSafeHttpUrl(tpl)) return cleanUrl;
   return `${tpl.replace(/\/+$/, '')}/${cleanUrl}`;
 }
 

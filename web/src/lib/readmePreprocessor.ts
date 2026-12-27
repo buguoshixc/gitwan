@@ -1,4 +1,5 @@
 import { rewriteImageUrl } from './constants';
+import { escapeHtmlAttr, isSafeHttpUrl, isSafeImageDataUrl } from './safeHtml';
 
 export interface TocHeading {
   level: number;
@@ -24,21 +25,24 @@ export interface ProcessedReadme {
 const BADGE_HOST_PATTERN =
   /(shields\.io|badgen\.net|codecov\.io|travis-ci|circleci|sonarcloud|codacy|snyk\.io|coveralls\.io|badge\.fury\.io|komarev\.com|visitor-badge|hits\.seeyoufarm|github\.com\/[^/]+\/[^/]+\/actions\/workflows\/.+\/badge|github\.com\/[^/]+\/[^/]+\/workflows\/.+\/badge)/i;
 
+const DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|file|blob):/i;
+
 const BLOCK_PLACEHOLDER_PREFIX = '\uE000GITWAN_CB_';
 const INLINE_PLACEHOLDER_PREFIX = '\uE000GITWAN_IC_';
 const PLACEHOLDER_SUFFIX = '\uE001';
 
 function extractAttr(tag: string, attr: string): string {
-  const m = tag.match(new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  const m = tag.match(
+    new RegExp(`(?:^|[\\s<])${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'),
+  );
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim();
 }
 
-function escapeHtmlAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+function stripAttr(attrs: string, attr: string): string {
+  return attrs.replace(
+    new RegExp(`(^|\\s)${attr}\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)`, 'gi'),
+    '$1',
+  );
 }
 
 function isBadgeUrl(url: string, alt: string): boolean {
@@ -65,18 +69,88 @@ function badgeFallbackLabel(url: string): string {
   return 'Badge';
 }
 
-export function detectChineseReadmePath(markdown: string): string | null {
-  const mdLink = /\[([^\]]*(?:中文|简体|Chinese|zh[-_]?CN)[^\]]*)\]\(([^)\s]+)\)/gi;
-  for (const m of markdown.matchAll(mdLink)) {
-    const href = (m[2] ?? '').trim();
-    if (href.toLowerCase().endsWith('.md') && !href.startsWith('#')) return href;
+function isAllowedChineseReadmeHref(
+  rawHref: string,
+  repoCtx?: { owner: string; repo: string },
+): string | null {
+  let href = rawHref.trim();
+  if (href.startsWith('<') && href.endsWith('>') && href.length > 2) {
+    href = href.slice(1, -1).trim();
   }
-  const htmlLink = /<a\b[^>]*href=["']([^"']+\.md)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for (const hm of markdown.matchAll(htmlLink)) {
-    const href = (hm[1] ?? '').trim();
-    const label = (hm[2] ?? '').replace(/<[^>]+>/g, '');
-    if (href && !href.startsWith('#') && /(中文|简体|Chinese|zh[-_]?CN)/i.test(label)) {
+  if (!href || href.startsWith('#') || DANGEROUS_SCHEME_RE.test(href) || /^data:/i.test(href) || /^mailto:/i.test(href)) {
+    return null;
+  }
+
+  // Strip fragment for path validation
+  const withoutHash = href.split('#')[0].trim();
+  const pathPart = withoutHash.split('?')[0].trim();
+  if (!pathPart.toLowerCase().endsWith('.md')) return null;
+
+  if (withoutHash.startsWith('//')) {
+    href = `https:${withoutHash}`;
+  } else {
+    href = withoutHash;
+  }
+
+  if (/^https?:\/\//i.test(href)) {
+    try {
+      const parsed = new URL(href);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'github.com' && host !== 'raw.githubusercontent.com') {
+        return null;
+      }
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length < 4) return null;
+      if (repoCtx) {
+        if (
+          segments[0].toLowerCase() !== repoCtx.owner.toLowerCase() ||
+          segments[1].toLowerCase() !== repoCtx.repo.toLowerCase()
+        ) {
+          return null;
+        }
+      }
       return href;
+    } catch {
+      return null;
+    }
+  }
+
+  // Reject other URL schemes (e.g. ftp:, custom:)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
+
+  // Relative repo path: reject traversal outside repo root
+  const normalized = pathPart.replace(/^\.?\//, '');
+  if (!normalized || normalized.split('/').some((seg) => seg === '..')) {
+    return null;
+  }
+  return normalized;
+}
+
+export function detectChineseReadmePath(
+  markdown: string,
+  repoCtx?: { owner: string; repo: string },
+): string | null {
+  // Ignore links inside fenced code blocks and inline code spans
+  const codeBlocks: string[] = [];
+  const inlineCodes: string[] = [];
+  const stripped = extractInlineCodeSpans(
+    extractFencedCodeBlocks(markdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n'), codeBlocks),
+    inlineCodes,
+  );
+
+  const mdLink = /\[([^\]]*(?:中文|简体|Chinese|zh[-_]?CN)[^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/gi;
+  for (const m of stripped.matchAll(mdLink)) {
+    const candidate = isAllowedChineseReadmeHref(m[2] ?? '', repoCtx);
+    if (candidate) return candidate;
+  }
+  const htmlLink = /<a\b[^>]*>([\s\S]*?)<\/a>/gi;
+  for (const hm of stripped.matchAll(htmlLink)) {
+    const tag = hm[0];
+    const href = extractAttr(tag, 'href');
+    const label = (hm[1] ?? '').replace(/<[^>]+>/g, '');
+    if (href && /(中文|简体|Chinese|zh[-_]?CN)/i.test(label)) {
+      const candidate = isAllowedChineseReadmeHref(href, repoCtx);
+      if (candidate) return candidate;
     }
   }
   return null;
@@ -87,28 +161,51 @@ export function resolveAssetUrl(
   opts: { owner: string; repo: string; defaultBranch: string; imageProxyTemplate?: string },
 ): string {
   let url = rawUrl.trim();
-  if (!url || url.startsWith('data:') || url.startsWith('#') || url.startsWith('mailto:')) {
-    return url;
-  }
+  if (!url) return '';
+
   const titleIdx = url.search(/\s+["'(]/);
-  if (titleIdx > 0) {
+  if (titleIdx > 0 && !url.startsWith('<')) {
     url = url.slice(0, titleIdx).trim();
   }
   if (url.startsWith('<') && url.endsWith('>') && url.length > 2) {
     url = url.slice(1, -1).trim();
   }
+
+  if (!url || DANGEROUS_SCHEME_RE.test(url)) {
+    return '';
+  }
+  if (url.startsWith('#') || /^mailto:/i.test(url)) {
+    return url;
+  }
+  if (/^data:/i.test(url)) {
+    return isSafeImageDataUrl(url) ? url : '';
+  }
+
   if (url.startsWith('//')) {
     url = `https:${url}`;
   } else if (/^https?:\/\//i.test(url)) {
-    const blobMatch = url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i);
-    if (blobMatch) {
-      const cleanedPath = blobMatch[4].replace(/\?raw=true/i, '');
-      url = `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${cleanedPath}`;
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname.toLowerCase() === 'github.com') {
+        const blobMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i);
+        if (blobMatch) {
+          parsed.searchParams.delete('raw');
+          const qs = parsed.searchParams.toString();
+          url = `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}${qs ? `?${qs}` : ''}`;
+        }
+      }
+    } catch {
+      return '';
     }
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+    return '';
   } else {
     const cleanRel = url.replace(/^\.?\//, '').replace(/^(\.\.\/)+/, '');
     url = `https://raw.githubusercontent.com/${opts.owner}/${opts.repo}/${opts.defaultBranch}/${cleanRel}`;
   }
+
+  url = url.replace(/ /g, '%20');
+  if (!isSafeHttpUrl(url)) return '';
   return rewriteImageUrl(url, opts.imageProxyTemplate ?? '');
 }
 
@@ -205,15 +302,15 @@ function resolvePictureTagsToHtml(
     let chosenSrc = '';
     for (const match of inner.matchAll(/<source\b[^>]*>/gi)) {
       const tag = match[0];
-      const media = extractAttr(tag, 'media').toLowerCase();
+      const media = extractAttr(tag, 'media');
       const srcset = extractAttr(tag, 'srcset');
       if (!srcset) continue;
-      if (opts.isDark && media.includes('prefers-color-scheme: dark')) {
-        chosenSrc = srcset.split(',')[0].trim().split(' ')[0];
+      if (opts.isDark && /prefers-color-scheme\s*:\s*dark/i.test(media)) {
+        chosenSrc = srcset.split(',')[0].trim().split(/\s+/)[0];
         break;
       }
-      if (!opts.isDark && media.includes('prefers-color-scheme: light')) {
-        chosenSrc = srcset.split(',')[0].trim().split(' ')[0];
+      if (!opts.isDark && /prefers-color-scheme\s*:\s*light/i.test(media)) {
+        chosenSrc = srcset.split(',')[0].trim().split(/\s+/)[0];
         break;
       }
     }
@@ -222,6 +319,7 @@ function resolvePictureTagsToHtml(
     const alt = imgTag ? extractAttr(imgTag, 'alt') : '';
     const width = imgTag ? extractAttr(imgTag, 'width') : '';
     const height = imgTag ? extractAttr(imgTag, 'height') : '';
+    const align = imgTag ? extractAttr(imgTag, 'align') : '';
     if (!chosenSrc && imgTag) {
       chosenSrc = extractAttr(imgTag, 'src');
     }
@@ -231,9 +329,11 @@ function resolvePictureTagsToHtml(
       return '';
     }
     const resolved = resolveAssetUrl(chosenSrc, opts);
+    if (!resolved) return '';
     const wAttr = width ? ` width="${escapeHtmlAttr(width)}"` : '';
     const hAttr = height ? ` height="${escapeHtmlAttr(height)}"` : '';
-    return `<img src="${escapeHtmlAttr(resolved)}" alt="${escapeHtmlAttr(alt)}"${wAttr}${hAttr} loading="lazy" />`;
+    const alignAttr = /^(?:left|center|right)$/i.test(align) ? ` align="${escapeHtmlAttr(align.toLowerCase())}"` : '';
+    return `<img src="${escapeHtmlAttr(resolved)}" alt="${escapeHtmlAttr(alt)}"${wAttr}${hAttr}${alignAttr} loading="lazy" />`;
   });
 }
 
@@ -260,11 +360,14 @@ function resolveHtmlImgTags(
       return '';
     }
     const resolved = resolveAssetUrl(src, opts);
+    if (!resolved) return '';
     const width = extractAttr(tag, 'width');
     const height = extractAttr(tag, 'height');
+    const align = extractAttr(tag, 'align');
     const wAttr = width ? ` width="${escapeHtmlAttr(width)}"` : '';
     const hAttr = height ? ` height="${escapeHtmlAttr(height)}"` : '';
-    return `<img src="${escapeHtmlAttr(resolved)}" alt="${escapeHtmlAttr(alt)}"${wAttr}${hAttr} loading="lazy" />`;
+    const alignAttr = /^(?:left|center|right)$/i.test(align) ? ` align="${escapeHtmlAttr(align.toLowerCase())}"` : '';
+    return `<img src="${escapeHtmlAttr(resolved)}" alt="${escapeHtmlAttr(alt)}"${wAttr}${hAttr}${alignAttr} loading="lazy" />`;
   });
 }
 
@@ -275,21 +378,44 @@ function rewriteHtmlLinks(
   // Remove empty links left behind after folding badge images inside <a>...</a>
   let out = markdown.replace(/<a\b[^>]*>\s*<\/a>/gi, '');
 
-  // Rewrite relative href attributes inside HTML <a> tags to GitHub blob URLs
+  // Normalize & secure href attributes inside HTML <a> tags
   out = out.replace(/<a\b([^>]*)>/gi, (tag, attrs: string) => {
     const href = extractAttr(tag, 'href');
-    if (
-      !href ||
-      href.startsWith('#') ||
-      /^(?:https?:\/\/|mailto:)/i.test(href)
-    ) {
-      return tag;
+    if (!href) return tag;
+
+    if (href.startsWith('#')) {
+      const cleaned = stripAttr(stripAttr(attrs, 'target'), 'rel');
+      return `<a${cleaned}>`;
     }
-    const cleanRel = href.replace(/^\.?\//, '');
-    const resolved = `https://github.com/${opts.owner}/${opts.repo}/blob/${opts.defaultBranch}/${cleanRel}`;
-    const updatedAttrs = attrs.replace(
-      /\bhref\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
-      `href="${escapeHtmlAttr(resolved)}" target="_blank" rel="noreferrer"`,
+
+    if (DANGEROUS_SCHEME_RE.test(href) || /^data:/i.test(href)) {
+      const cleaned = stripAttr(stripAttr(stripAttr(attrs, 'href'), 'target'), 'rel');
+      return `<a${cleaned}>`;
+    }
+
+    let resolved: string;
+    if (href.startsWith('//')) {
+      resolved = `https:${href}`;
+    } else if (/^https?:\/\//i.test(href)) {
+      resolved = href;
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+      // Non-http(s) scheme (e.g. mailto: or unknown): strip unsafe or leave without target
+      const cleaned = stripAttr(stripAttr(stripAttr(attrs, 'href'), 'target'), 'rel');
+      return `<a${cleaned}>`;
+    } else {
+      const cleanRel = href.replace(/^\.?\//, '').replace(/^(\.\.\/)+/, '');
+      resolved = `https://github.com/${opts.owner}/${opts.repo}/blob/${opts.defaultBranch}/${cleanRel}`;
+    }
+
+    if (!isSafeHttpUrl(resolved)) {
+      const cleaned = stripAttr(stripAttr(stripAttr(attrs, 'href'), 'target'), 'rel');
+      return `<a${cleaned}>`;
+    }
+
+    const baseAttrs = stripAttr(stripAttr(attrs, 'target'), 'rel');
+    const updatedAttrs = baseAttrs.replace(
+      /(^|\s)href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
+      `$1href="${escapeHtmlAttr(resolved)}" target="_blank" rel="noopener noreferrer"`,
     );
     return `<a${updatedAttrs}>`;
   });
@@ -407,7 +533,12 @@ export function processReadme(params: {
       return '';
     }
     const resolved = resolveAssetUrl(cleanImg, opts);
-    return `[![${cleanAlt}](${resolved})](${href})`;
+    if (!resolved) return '';
+    const cleanHref = href.trim();
+    if (DANGEROUS_SCHEME_RE.test(cleanHref) || /^data:/i.test(cleanHref)) {
+      return `![${cleanAlt}](${resolved})`;
+    }
+    return `[![${cleanAlt}](${resolved})](${cleanHref})`;
   });
 
   text = text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_, alt: string, imgUrl: string) => {
@@ -426,6 +557,7 @@ export function processReadme(params: {
       return '';
     }
     const resolved = resolveAssetUrl(cleanImg, opts);
+    if (!resolved) return '';
     return `![${cleanAlt}](${resolved})`;
   });
 

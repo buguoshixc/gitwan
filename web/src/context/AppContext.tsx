@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActiveTab,
   AppSettings,
@@ -15,6 +15,7 @@ import type {
 import type { AiRuntimeConfig } from '../lib/aiClient';
 import { AI_PROVIDER_PRESETS } from '../lib/constants';
 import {
+  GitHubApiError,
   fetchCurrentUser,
   fetchMyFollowingLogins,
   fetchMyStarredRepos,
@@ -29,6 +30,20 @@ export interface ToastItem {
   id: number;
   message: string;
   tone: 'info' | 'success' | 'error';
+}
+
+class CaseInsensitiveSet extends Set<string> {
+  private lower: Set<string>;
+  constructor(values: Iterable<string>) {
+    super(values);
+    this.lower = new Set<string>();
+    for (const v of this) {
+      this.lower.add(v.toLowerCase());
+    }
+  }
+  override has(value: string): boolean {
+    return this.lower.has(value.toLowerCase());
+  }
 }
 
 interface AppContextValue {
@@ -147,6 +162,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [pendingTopicSearch, setPendingTopicSearch] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  // Refs to prevent duplicate verification & stale closure reads during async mutations
+  const verifiedTokenRef = useRef<string | null>(null);
+  const starredListRef = useRef(starredList);
+  starredListRef.current = starredList;
+  const followedListRef = useRef(followedList);
+  followedListRef.current = followedList;
+  const readLaterIdsRef = useRef(readLaterIds);
+  readLaterIdsRef.current = readLaterIds;
+
   const showToast = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
@@ -174,9 +198,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Lock background page scrolling while detail modal or fullscreen README reader is open
-  // so the browser does not render a redundant outer scrollbar next to the modal scrollbar.
+  // Depend on boolean `hasModal` so transitioning between Detail -> Reader doesn't flicker overflow.
+  const hasModal = Boolean(activeDetailRepo || activeReaderRepo);
   useEffect(() => {
-    const hasModal = Boolean(activeDetailRepo || activeReaderRepo);
     if (!hasModal) return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
@@ -186,7 +210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [activeDetailRepo, activeReaderRepo]);
+  }, [hasModal]);
 
   // Sync URL hash with active tab
   const setActiveTab = useCallback((tab: ActiveTab) => {
@@ -210,34 +234,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const cacheRepos = useCallback((repos: RepoItem[]) => {
     if (repos.length === 0) return;
-    setRepoCache((prev) => {
-      const merged = storage.upsertRepos(repos);
-      return { ...prev, ...merged };
-    });
+    const merged = storage.upsertRepos(repos);
+    setRepoCache(merged);
   }, []);
 
   // Auto-restore GitHub session when PAT exists
   useEffect(() => {
     if (!githubToken) {
+      verifiedTokenRef.current = null;
       setGithubUser(null);
       setGithubScopes([]);
       return;
     }
-    let cancelled = false;
-    fetchCurrentUser(githubToken)
+    if (verifiedTokenRef.current === githubToken) {
+      return;
+    }
+    const controller = new AbortController();
+    fetchCurrentUser(githubToken, controller.signal)
       .then(({ user, scopes }) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
+          verifiedTokenRef.current = githubToken;
           setGithubUser(user);
           setGithubScopes(scopes);
         }
       })
-      .catch(() => {
-        if (!cancelled) setGithubUser(null);
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof GitHubApiError && err.status === 401) {
+          // Revoked/expired PAT: clear immediately so public API calls don't keep failing with 401
+          verifiedTokenRef.current = null;
+          storage.setGitHubToken('');
+          setGithubToken('');
+          setGithubUser(null);
+          setGithubScopes([]);
+          showToast('GitHub PAT 已失效或过期，已自动清除，请重新登录', 'error');
+        } else {
+          // Transient network/5xx error: preserve token so user can retry or clear manually
+          setGithubUser(null);
+          setGithubScopes([]);
+        }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [githubToken]);
+  }, [githubToken, showToast]);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
@@ -256,32 +296,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (rawToken: string) => {
       const token = rawToken.trim();
       const { user, scopes } = await fetchCurrentUser(token);
+      verifiedTokenRef.current = token;
       storage.setGitHubToken(token);
       setGithubToken(token);
       setGithubUser(user);
       setGithubScopes(scopes);
 
-      // Sync recent Stars and Following from GitHub
-      try {
-        const [starredRepos, following] = await Promise.all([
-          fetchMyStarredRepos(token, 60),
-          fetchMyFollowingLogins(token, 100),
-        ]);
+      // Sync recent Stars and Following from GitHub (merging with local guest state)
+      const [starsRes, followingRes] = await Promise.allSettled([
+        fetchMyStarredRepos(token, 60),
+        fetchMyFollowingLogins(token, 100),
+      ]);
+
+      if (starsRes.status === 'fulfilled') {
+        const starredRepos = starsRes.value;
         cacheRepos(starredRepos);
-        const mergedStars = Array.from(new Set([...starredRepos.map((r) => r.id), ...storage.getStarredIds()]));
+        const existingLocal = storage.getStarredIds();
+        const seen = new Set<string>();
+        const mergedStars: string[] = [];
+        for (const id of [...starredRepos.map((r) => r.id), ...existingLocal]) {
+          const lower = id.toLowerCase();
+          if (seen.has(lower)) continue;
+          seen.add(lower);
+          mergedStars.push(id);
+        }
         storage.saveStarredIds(mergedStars);
         setStarredList(mergedStars);
-        storage.saveFollowedLogins(following);
-        setFollowedList(following);
-      } catch {
-        // Non-fatal sync error
       }
+
+      if (followingRes.status === 'fulfilled') {
+        const mergedFollowing = Array.from(
+          new Set([...followingRes.value, ...storage.getFollowedLogins()]),
+        );
+        storage.saveFollowedLogins(mergedFollowing);
+        setFollowedList(mergedFollowing);
+      }
+
       showToast(`已登录 GitHub：@${user.login}`, 'success');
     },
     [cacheRepos, showToast],
   );
 
   const logoutGitHub = useCallback(() => {
+    verifiedTokenRef.current = null;
     storage.setGitHubToken('');
     setGithubToken('');
     setGithubUser(null);
@@ -298,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const preset = AI_PROVIDER_PRESETS.find((p) => p.id === settings.aiPresetId);
     const today = new Date().toISOString().slice(0, 10);
     const usedToday = settings.aiTokenDate === today ? settings.aiTokensUsedToday : 0;
-    return {
+    const cfg: AiRuntimeConfig = {
       baseUrl: settings.aiBaseUrl,
       model: settings.aiModel,
       apiKey: aiApiKey,
@@ -306,15 +363,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       usedTokens: usedToday,
       dailyBudget: settings.aiDailyTokenBudget,
       onTokensUsed: (delta: number) => {
+        const safeDelta = Number.isFinite(delta) ? Math.max(0, Math.round(delta)) : 0;
+        if (safeDelta <= 0) return;
         setSettings((prev) => {
           const curToday = new Date().toISOString().slice(0, 10);
           const base = prev.aiTokenDate === curToday ? prev.aiTokensUsedToday : 0;
-          const next = { ...prev, aiTokenDate: curToday, aiTokensUsedToday: base + delta };
+          const next = { ...prev, aiTokenDate: curToday, aiTokensUsedToday: base + safeDelta };
           storage.saveSettings(next);
           return next;
         });
       },
     };
+    return cfg;
   }, [settings, aiApiKey]);
 
   const trackInterest = useCallback(
@@ -329,18 +389,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [settings.privacyDisableInterestTracking],
   );
 
-  const starredIds = useMemo(() => new Set(starredList), [starredList]);
-  const followedLogins = useMemo(() => new Set(followedList), [followedList]);
+  const starredIds = useMemo<Set<string>>(() => new CaseInsensitiveSet(starredList), [starredList]);
+  const followedLogins = useMemo<Set<string>>(() => new CaseInsensitiveSet(followedList), [followedList]);
 
   const toggleStar = useCallback(
     async (repo: RepoItem) => {
-      const willStar = !starredIds.has(repo.id);
+      const lower = repo.id.toLowerCase();
+      const willStar = !starredListRef.current.some((id) => id.toLowerCase() === lower);
       cacheRepos([repo]);
-      const next = willStar
-        ? [repo.id, ...starredList.filter((id) => id !== repo.id)]
-        : starredList.filter((id) => id !== repo.id);
-      setStarredList(next);
-      storage.saveStarredIds(next);
+
+      setStarredList((prev) => {
+        const filtered = prev.filter((id) => id.toLowerCase() !== lower);
+        const next = willStar ? [repo.id, ...filtered] : filtered;
+        storage.saveStarredIds(next);
+        return next;
+      });
+
       if (willStar) trackInterest(repo, 3.0);
 
       if (githubToken) {
@@ -348,71 +412,90 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await setGitHubStar(repo.id, willStar, githubToken);
           showToast(willStar ? `已在 GitHub Star ${repo.id}` : `已取消 Star ${repo.id}`, 'success');
         } catch (err) {
+          // Roll back optimistic state on sync failure
+          setStarredList((prev) => {
+            const filtered = prev.filter((id) => id.toLowerCase() !== lower);
+            const rolledBack = willStar ? filtered : [repo.id, ...filtered];
+            storage.saveStarredIds(rolledBack);
+            return rolledBack;
+          });
           showToast(err instanceof Error ? err.message : 'GitHub Star 同步失败', 'error');
         }
       } else {
-        showToast(willStar ? `已本地标星 ${repo.name}（登录 PAT 可同步 GitHub）` : `已取消标星 ${repo.name}`, 'info');
+        showToast(
+          willStar ? `已本地标星 ${repo.name}（登录 PAT 可同步 GitHub）` : `已取消标星 ${repo.name}`,
+          'info',
+        );
       }
     },
-    [starredIds, starredList, githubToken, cacheRepos, trackInterest, showToast],
+    [githubToken, cacheRepos, trackInterest, showToast],
   );
 
   const toggleFollow = useCallback(
     async (login: string) => {
-      const lower = login.toLowerCase();
-      const willFollow = !followedLogins.has(lower);
-      const next = willFollow
-        ? [lower, ...followedList.filter((l) => l !== lower)]
-        : followedList.filter((l) => l !== lower);
-      setFollowedList(next);
-      storage.saveFollowedLogins(next);
+      const lower = login.trim().toLowerCase();
+      if (!lower) return;
+      const willFollow = !followedListRef.current.some((l) => l.toLowerCase() === lower);
+
+      setFollowedList((prev) => {
+        const filtered = prev.filter((l) => l.toLowerCase() !== lower);
+        const next = willFollow ? [lower, ...filtered] : filtered;
+        storage.saveFollowedLogins(next);
+        return next;
+      });
 
       if (githubToken) {
         try {
           await setGitHubFollow(login, willFollow, githubToken);
           showToast(willFollow ? `已关注 @${login}` : `已取消关注 @${login}`, 'success');
         } catch (err) {
+          // Roll back optimistic state on sync failure
+          setFollowedList((prev) => {
+            const filtered = prev.filter((l) => l.toLowerCase() !== lower);
+            const rolledBack = willFollow ? filtered : [lower, ...filtered];
+            storage.saveFollowedLogins(rolledBack);
+            return rolledBack;
+          });
           showToast(err instanceof Error ? err.message : 'GitHub Follow 同步失败', 'error');
         }
       } else {
         showToast(willFollow ? `已本地关注 @${login}` : `已取消关注 @${login}`, 'info');
       }
     },
-    [followedLogins, followedList, githubToken, showToast],
+    [githubToken, showToast],
   );
 
   const toggleReadLater = useCallback(
     (repo: RepoItem) => {
       cacheRepos([repo]);
-      const exists = readLaterIds.includes(repo.id);
-      const next = exists
-        ? readLaterIds.filter((id) => id !== repo.id)
-        : [repo.id, ...readLaterIds];
-      setReadLaterIds(next);
-      storage.saveReadLaterIds(next);
-      if (!exists) trackInterest(repo, 2.5);
-      showToast(exists ? `已从稍后读移除 ${repo.name}` : `已加入稍后读：${repo.name}`, 'info');
-    },
-    [readLaterIds, cacheRepos, trackInterest, showToast],
-  );
-
-  const createCollection = useCallback(
-    (name: string): LocalCollection => {
-      const col: LocalCollection = {
-        id: `col_${Date.now()}`,
-        name: name.trim(),
-        repoIds: [],
-        createdAt: new Date().toISOString(),
-      };
-      setCollections((prev) => {
-        const next = [col, ...prev];
-        storage.saveCollections(next);
+      const lower = repo.id.toLowerCase();
+      const existed = readLaterIdsRef.current.some((id) => id.toLowerCase() === lower);
+      setReadLaterIds((prev) => {
+        const filtered = prev.filter((id) => id.toLowerCase() !== lower);
+        const next = existed ? filtered : [repo.id, ...filtered];
+        storage.saveReadLaterIds(next);
         return next;
       });
-      return col;
+      if (!existed) trackInterest(repo, 2.5);
+      showToast(existed ? `已从稍后读移除 ${repo.name}` : `已加入稍后读：${repo.name}`, 'info');
     },
-    [],
+    [cacheRepos, trackInterest, showToast],
   );
+
+  const createCollection = useCallback((name: string): LocalCollection => {
+    const col: LocalCollection = {
+      id: `col_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: name.trim(),
+      repoIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    setCollections((prev) => {
+      const next = [col, ...prev];
+      storage.saveCollections(next);
+      return next;
+    });
+    return col;
+  }, []);
 
   const deleteCollection = useCallback((id: string) => {
     setCollections((prev) => {
@@ -425,13 +508,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleRepoInCollection = useCallback(
     (collectionId: string, repo: RepoItem) => {
       cacheRepos([repo]);
+      const lower = repo.id.toLowerCase();
       setCollections((prev) => {
         const next = prev.map((c) => {
           if (c.id !== collectionId) return c;
-          const exists = c.repoIds.includes(repo.id);
+          const exists = c.repoIds.some((id) => id.toLowerCase() === lower);
           return {
             ...c,
-            repoIds: exists ? c.repoIds.filter((id) => id !== repo.id) : [repo.id, ...c.repoIds],
+            repoIds: exists
+              ? c.repoIds.filter((id) => id.toLowerCase() !== lower)
+              : [repo.id, ...c.repoIds],
           };
         });
         storage.saveCollections(next);
@@ -463,7 +549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (rule: Omit<CustomChannelRule, 'id' | 'createdAt'>): CustomChannelRule => {
       const item: CustomChannelRule = {
         ...rule,
-        id: `ch_${Date.now()}`,
+        id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         createdAt: new Date().toISOString(),
       };
       setCustomChannels((prev) => {
@@ -485,15 +571,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const toggleStackSubscription = useCallback(
-    (stackId: string) => {
-      const cur = settings.subscribedStacks;
+  const toggleStackSubscription = useCallback((stackId: string) => {
+    setSettings((prev) => {
+      const cur = prev.subscribedStacks;
       const exists = cur.includes(stackId);
-      const next = exists ? cur.filter((s) => s !== stackId) : [...cur, stackId];
-      updateSettings({ subscribedStacks: next });
-    },
-    [settings.subscribedStacks, updateSettings],
-  );
+      const nextStacks = exists ? cur.filter((s) => s !== stackId) : [...cur, stackId];
+      const next = { ...prev, subscribedStacks: nextStacks };
+      storage.saveSettings(next);
+      return next;
+    });
+  }, []);
 
   const toggleInterestBlock = useCallback((key: string) => {
     setInterestEvidences((prev) => {

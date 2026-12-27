@@ -20,6 +20,7 @@ import { MasonryGrid } from '../components/MasonryGrid';
 
 const BATCH_SIZE = 24;
 const MAX_GITHUB_SEARCH_PAGE = 40; // GitHub Search API caps total results at 1,000
+const LIVE_SHUFFLE_MAX_PAGE = 5;
 
 interface LiveSearchContinuation {
   queries: string[];
@@ -31,6 +32,19 @@ interface LiveSearchContinuation {
 
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+}
+
+function dedupeRepos(items: RepoItem[]): RepoItem[] {
+  const seen = new Set<string>();
+  const out: RepoItem[] = [];
+  for (const item of items) {
+    if (!item?.id) continue;
+    const key = item.id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 function buildCuratedChannelLiveFallback(channel: string): LiveSearchContinuation {
@@ -91,6 +105,7 @@ export function DiscoverPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [autoScrollPaused, setAutoScrollPaused] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
@@ -102,6 +117,7 @@ export function DiscoverPage() {
   const [aiExpandQueries, setAiExpandQueries] = useState<string[]>([]);
 
   const curatedPoolRef = useRef<RepoItem[]>([]);
+  const curatedPoolBaseUrlRef = useRef<string | null>(null);
   const curatedQueueRef = useRef<RepoItem[]>([]);
   const curatedCursorRef = useRef(0);
   const liveContinuationRef = useRef<LiveSearchContinuation | null>(null);
@@ -112,7 +128,17 @@ export function DiscoverPage() {
   const roundRef = useRef(0);
   const requestIdRef = useRef(0);
   const loadingMoreLockRef = useRef(false);
+  const lastLiveLoadScrollYRef = useRef<number | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     topBatchRef.current = topBatch;
@@ -128,11 +154,31 @@ export function DiscoverPage() {
     return Boolean(live && live.queryIndex < live.queries.length);
   }, []);
 
+  const resetFeedState = useCallback(() => {
+    setTopBatch([]);
+    setPreviousBatch([]);
+    setRealtimeBatch([]);
+    displayedIdsRef.current = new Set();
+    curatedQueueRef.current = [];
+    curatedCursorRef.current = 0;
+    liveContinuationRef.current = null;
+    lastLiveLoadScrollYRef.current = null;
+    setHasMore(false);
+    setAutoScrollPaused(false);
+  }, []);
+
   const loadChannel = useCallback(
     async (channel: string, opts: { shuffle?: boolean; forceRefresh?: boolean } = {}) => {
       const { shuffle = false, forceRefresh = false } = opts;
       const reqId = ++requestIdRef.current;
       loadingMoreLockRef.current = false;
+      lastLiveLoadScrollYRef.current = null;
+
+      if (!shuffle) {
+        resetFeedState();
+      } else {
+        setAutoScrollPaused(false);
+      }
 
       setLoading(true);
       setLoadingMore(false);
@@ -146,23 +192,36 @@ export function DiscoverPage() {
         let continuation: LiveSearchContinuation | null = null;
         let isDirectLiveMode = false;
 
+        const liveShufflePage = shuffle ? (roundRef.current % LIVE_SHUFFLE_MAX_PAGE) + 1 : 1;
+
         if (channel.startsWith('custom:')) {
           const chId = channel.slice(7);
           const rule = customChannels.find((c) => c.id === chId);
           if (rule) {
             const q = buildCustomChannelQuery(rule);
-            items = await searchRepositories(q, {
+            let fetched = await searchRepositories(q, {
               token: githubToken,
               sort: 'stars',
               perPage: BATCH_SIZE,
-              page: 1,
+              page: liveShufflePage,
             });
+            let activePage = liveShufflePage;
+            if (fetched.length === 0 && liveShufflePage > 1) {
+              activePage = 1;
+              fetched = await searchRepositories(q, {
+                token: githubToken,
+                sort: 'stars',
+                perPage: BATCH_SIZE,
+                page: 1,
+              });
+            }
+            items = dedupeRepos(fetched);
             isDirectLiveMode = true;
-            if (items.length >= BATCH_SIZE) {
+            if (fetched.length >= BATCH_SIZE && activePage < MAX_GITHUB_SEARCH_PAGE) {
               continuation = {
                 queries: [q],
                 queryIndex: 0,
-                nextPage: 2,
+                nextPage: activePage + 1,
                 sort: 'stars',
                 appendTarget: 'top',
               };
@@ -171,39 +230,69 @@ export function DiscoverPage() {
           }
         } else if (channel === 'recommend' || channel === 'trending') {
           try {
-            if (curatedPoolRef.current.length === 0 || forceRefresh) {
-              curatedPoolRef.current = await fetchRollingCuratedPool(
+            const baseUrlChanged = curatedPoolBaseUrlRef.current !== settings.customDataBaseUrl;
+            if (curatedPoolRef.current.length === 0 || forceRefresh || baseUrlChanged) {
+              const pool = await fetchRollingCuratedPool(
                 settings.customDataBaseUrl,
-                forceRefresh,
+                forceRefresh || baseUrlChanged,
               );
+              if (requestIdRef.current !== reqId) return;
+              curatedPoolRef.current = dedupeRepos(pool);
+              curatedPoolBaseUrlRef.current = settings.customDataBaseUrl;
             }
             items = [...curatedPoolRef.current];
             if (channel === 'trending') {
               items.sort((a, b) => b.starsDelta24h * 20 + b.stars - (a.starsDelta24h * 20 + a.stars));
             } else {
+              const seenOriginalCase = shuffle
+                ? new Set(items.filter((r) => seenRef.current.has(r.id.toLowerCase())).map((r) => r.id))
+                : undefined;
               items = rerankCandidates({
                 candidates: items,
                 evidences: interestEvidences,
                 followedOwners: followedLogins,
-                seenRepoIds: shuffle ? seenRef.current : undefined,
+                seenRepoIds: seenOriginalCase,
                 round: roundRef.current,
               });
             }
             continuation = buildCuratedChannelLiveFallback(channel);
           } catch {
-            const fallbackQuery = `created:>=${isoDaysAgo(14)} stars:>50`;
-            items = await searchRepositories(fallbackQuery, {
+            if (requestIdRef.current !== reqId) return;
+            const fallbackQueries = [
+              `created:>=${isoDaysAgo(14)} stars:>50`,
+              `pushed:>=${isoDaysAgo(30)} stars:>150`,
+            ];
+            let fetched = await searchRepositories(fallbackQueries[0], {
               token: githubToken,
               sort: 'stars',
               perPage: BATCH_SIZE,
-              page: 1,
+              page: liveShufflePage,
             });
+            let activePage = liveShufflePage;
+            if (fetched.length === 0 && liveShufflePage > 1) {
+              activePage = 1;
+              fetched = await searchRepositories(fallbackQueries[0], {
+                token: githubToken,
+                sort: 'stars',
+                perPage: BATCH_SIZE,
+                page: 1,
+              });
+            }
+            items = dedupeRepos(fetched);
             isDirectLiveMode = true;
-            if (items.length >= BATCH_SIZE) {
+            if (fetched.length >= BATCH_SIZE && activePage < MAX_GITHUB_SEARCH_PAGE) {
               continuation = {
-                queries: [fallbackQuery, `pushed:>=${isoDaysAgo(30)} stars:>150`],
+                queries: fallbackQueries,
                 queryIndex: 0,
-                nextPage: 2,
+                nextPage: activePage + 1,
+                sort: 'stars',
+                appendTarget: 'top',
+              };
+            } else {
+              continuation = {
+                queries: fallbackQueries,
+                queryIndex: 1,
+                nextPage: 1,
                 sort: 'stars',
                 appendTarget: 'top',
               };
@@ -212,28 +301,45 @@ export function DiscoverPage() {
           }
         } else {
           try {
-            items = await fetchChannelItems(channel, settings.customDataBaseUrl, forceRefresh);
+            const rawItems = await fetchChannelItems(channel, settings.customDataBaseUrl, forceRefresh);
+            if (requestIdRef.current !== reqId) return;
+            items = dedupeRepos(rawItems);
+            const seenOriginalCase = shuffle
+              ? new Set(items.filter((r) => seenRef.current.has(r.id.toLowerCase())).map((r) => r.id))
+              : undefined;
             items = rerankCandidates({
               candidates: items,
               evidences: interestEvidences,
               followedOwners: followedLogins,
-              seenRepoIds: shuffle ? seenRef.current : undefined,
+              seenRepoIds: seenOriginalCase,
               round: roundRef.current,
             });
             continuation = buildCuratedChannelLiveFallback(channel);
           } catch {
+            if (requestIdRef.current !== reqId) return;
             const fallback = buildCuratedChannelLiveFallback(channel);
-            items = await searchRepositories(fallback.queries[0], {
+            let fetched = await searchRepositories(fallback.queries[0], {
               token: githubToken,
               sort: 'stars',
               perPage: BATCH_SIZE,
-              page: 1,
+              page: liveShufflePage,
             });
+            let activePage = liveShufflePage;
+            if (fetched.length === 0 && liveShufflePage > 1) {
+              activePage = 1;
+              fetched = await searchRepositories(fallback.queries[0], {
+                token: githubToken,
+                sort: 'stars',
+                perPage: BATCH_SIZE,
+                page: 1,
+              });
+            }
+            items = dedupeRepos(fetched);
             isDirectLiveMode = true;
-            if (items.length >= BATCH_SIZE) {
+            if (fetched.length >= BATCH_SIZE && activePage < MAX_GITHUB_SEARCH_PAGE) {
               continuation = {
                 ...fallback,
-                nextPage: 2,
+                nextPage: activePage + 1,
                 appendTarget: 'top',
               };
             } else if (fallback.queries.length > 1) {
@@ -257,7 +363,14 @@ export function DiscoverPage() {
 
         if (shuffle && prevTop.length > 0) {
           const topIds = new Set(prevTop.map((r) => r.id.toLowerCase()));
-          const fresh = items.filter((r) => !topIds.has(r.id.toLowerCase())).slice(0, BATCH_SIZE);
+          let fresh = items.filter((r) => !seenRef.current.has(r.id.toLowerCase())).slice(0, BATCH_SIZE);
+
+          // If the entire pool has been cycled through, reset seen history except current top batch
+          if (fresh.length === 0) {
+            seenRef.current = new Set(topIds);
+            fresh = items.filter((r) => !topIds.has(r.id.toLowerCase())).slice(0, BATCH_SIZE);
+          }
+
           const nextTop = fresh.length > 0 ? fresh : items.slice(0, BATCH_SIZE);
           const nextTopIds = new Set(nextTop.map((r) => r.id.toLowerCase()));
           const mergedPrev: RepoItem[] = [];
@@ -273,7 +386,7 @@ export function DiscoverPage() {
           setTopBatch(nextTop);
           setPreviousBatch(mergedPrev);
           setRealtimeBatch([]);
-          nextTop.forEach((r) => seenRef.current.add(r.id));
+          nextTop.forEach((r) => seenRef.current.add(r.id.toLowerCase()));
 
           displayedIdsRef.current = new Set([
             ...nextTop.map((r) => r.id.toLowerCase()),
@@ -288,7 +401,7 @@ export function DiscoverPage() {
           setTopBatch(first);
           setPreviousBatch([]);
           setRealtimeBatch([]);
-          seenRef.current = new Set(first.map((r) => r.id));
+          seenRef.current = new Set(first.map((r) => r.id.toLowerCase()));
 
           displayedIdsRef.current = new Set(first.map((r) => r.id.toLowerCase()));
           curatedQueueRef.current = isDirectLiveMode ? [] : items;
@@ -299,6 +412,9 @@ export function DiscoverPage() {
         setHasMore(computeHasMore());
       } catch (err) {
         if (requestIdRef.current !== reqId) return;
+        if (!shuffle) {
+          resetFeedState();
+        }
         setError(err instanceof Error ? err.message : '加载内容池失败');
         setHasMore(false);
       } finally {
@@ -315,6 +431,7 @@ export function DiscoverPage() {
       followedLogins,
       cacheRepos,
       computeHasMore,
+      resetFeedState,
     ],
   );
 
@@ -329,6 +446,7 @@ export function DiscoverPage() {
 
       const reqId = ++requestIdRef.current;
       loadingMoreLockRef.current = false;
+      resetFeedState();
 
       const useAi = forceAi ?? aiExploreMode;
       setActiveSearchQuery(q);
@@ -343,6 +461,8 @@ export function DiscoverPage() {
         if (useAi) {
           const cfg = getAiRuntimeConfig();
           const queries = await aiExtractExploreQueries(cfg, q);
+          if (requestIdRef.current !== reqId) return;
+
           const mergedMap = new Map<string, RepoItem>();
           for (const gq of queries) {
             const list = await searchRepositories(gq, {
@@ -351,25 +471,30 @@ export function DiscoverPage() {
               perPage: 16,
               page: 1,
             });
+            if (requestIdRef.current !== reqId) return;
             for (const item of list) mergedMap.set(item.id.toLowerCase(), item);
           }
+
           const candidates = Array.from(mergedMap.values());
-          const curated = await aiCurateExploreResults(cfg, q, candidates);
+          if (candidates.length === 0) {
+            setTopBatch([]);
+            setAiExpandQueries([]);
+            setHasMore(false);
+            setStatusNotice(`AI 检索未找到匹配项目（检索式：${queries.join(' | ')}）`);
+            return;
+          }
+
+          const curated = dedupeRepos(await aiCurateExploreResults(cfg, q, candidates));
           if (requestIdRef.current !== reqId) return;
 
           cacheRepos(curated);
           setTopBatch(curated);
-          setPreviousBatch([]);
-          setRealtimeBatch([]);
           displayedIdsRef.current = new Set(curated.map((r) => r.id.toLowerCase()));
-          curatedQueueRef.current = [];
-          curatedCursorRef.current = 0;
-          liveContinuationRef.current = null;
           setAiExpandQueries(queries);
           setHasMore(false);
           setStatusNotice(`AI 自然语言探索已为你精选 ${curated.length} 个项目（检索式：${queries.join(' | ')}）`);
         } else {
-          const items = await searchRepositories(q, {
+          const rawItems = await searchRepositories(q, {
             token: githubToken,
             sort: 'stars',
             perPage: BATCH_SIZE,
@@ -377,15 +502,12 @@ export function DiscoverPage() {
           });
           if (requestIdRef.current !== reqId) return;
 
+          const items = dedupeRepos(rawItems);
           cacheRepos(items);
           setTopBatch(items);
-          setPreviousBatch([]);
-          setRealtimeBatch([]);
           displayedIdsRef.current = new Set(items.map((r) => r.id.toLowerCase()));
-          curatedQueueRef.current = [];
-          curatedCursorRef.current = 0;
           liveContinuationRef.current =
-            items.length >= BATCH_SIZE
+            rawItems.length >= BATCH_SIZE
               ? {
                   queries: [q],
                   queryIndex: 0,
@@ -399,6 +521,7 @@ export function DiscoverPage() {
         }
       } catch (err) {
         if (requestIdRef.current !== reqId) return;
+        resetFeedState();
         setError(err instanceof Error ? err.message : '检索失败');
         setHasMore(false);
       } finally {
@@ -407,22 +530,28 @@ export function DiscoverPage() {
         }
       }
     },
-    [aiExploreMode, selectedChannel, loadChannel, getAiRuntimeConfig, githubToken, cacheRepos, computeHasMore],
+    [
+      aiExploreMode,
+      selectedChannel,
+      loadChannel,
+      getAiRuntimeConfig,
+      githubToken,
+      cacheRepos,
+      computeHasMore,
+      resetFeedState,
+    ],
   );
 
-  const loadMore = useCallback(async () => {
-    if (loading || loadingMoreLockRef.current) return;
-    if (!computeHasMore()) {
-      setHasMore(false);
-      return;
-    }
+  const loadMore = useCallback(
+    async (triggeredByAuto = false) => {
+      if (loading || loadingMoreLockRef.current) return;
+      if (!computeHasMore()) {
+        setHasMore(false);
+        return;
+      }
 
-    const reqId = requestIdRef.current;
-    loadingMoreLockRef.current = true;
-    setLoadingMore(true);
-    setLoadMoreError(null);
+      const reqId = requestIdRef.current;
 
-    try {
       // Stage 1: Drain remaining items from the ranked static curated pool first (zero network cost)
       const nextCurated: RepoItem[] = [];
       const queue = curatedQueueRef.current;
@@ -433,7 +562,7 @@ export function DiscoverPage() {
         const key = candidate.id.toLowerCase();
         if (!displayedIdsRef.current.has(key)) {
           displayedIdsRef.current.add(key);
-          seenRef.current.add(candidate.id);
+          seenRef.current.add(key);
           nextCurated.push(candidate);
         }
       }
@@ -445,6 +574,7 @@ export function DiscoverPage() {
         } else {
           setTopBatch((prev) => [...prev, ...nextCurated]);
         }
+        setAutoScrollPaused(false);
         setHasMore(computeHasMore());
         return;
       }
@@ -456,72 +586,96 @@ export function DiscoverPage() {
         return;
       }
 
-      const freshItems: RepoItem[] = [];
-      let attempts = 0;
-
-      while (
-        live.queryIndex < live.queries.length &&
-        freshItems.length < BATCH_SIZE &&
-        attempts < 3
+      // Guard against runaway auto-triggering when sentinel stays in view without user scroll
+      if (
+        triggeredByAuto &&
+        lastLiveLoadScrollYRef.current !== null &&
+        Math.abs(window.scrollY - lastLiveLoadScrollYRef.current) < 80
       ) {
-        const query = live.queries[live.queryIndex];
-        const page = live.nextPage;
-        attempts += 1;
+        setAutoScrollPaused(true);
+        return;
+      }
 
-        const fetched = await searchRepositories(query, {
-          token: githubToken,
-          sort: live.sort,
-          perPage: BATCH_SIZE,
-          page,
-        });
+      loadingMoreLockRef.current = true;
+      setLoadingMore(true);
+      setLoadMoreError(null);
+      if (!triggeredByAuto) {
+        setAutoScrollPaused(false);
+      }
+      lastLiveLoadScrollYRef.current = window.scrollY;
+
+      try {
+        const freshItems: RepoItem[] = [];
+        let attempts = 0;
+
+        while (
+          live.queryIndex < live.queries.length &&
+          freshItems.length < BATCH_SIZE &&
+          attempts < 3
+        ) {
+          const query = live.queries[live.queryIndex];
+          const page = live.nextPage;
+          attempts += 1;
+
+          const fetched = await searchRepositories(query, {
+            token: githubToken,
+            sort: live.sort,
+            perPage: BATCH_SIZE,
+            page,
+          });
+
+          if (requestIdRef.current !== reqId) return;
+
+          for (const item of fetched) {
+            const key = item.id.toLowerCase();
+            if (!displayedIdsRef.current.has(key)) {
+              displayedIdsRef.current.add(key);
+              freshItems.push(item);
+            }
+          }
+
+          if (fetched.length < BATCH_SIZE || page >= MAX_GITHUB_SEARCH_PAGE) {
+            live.queryIndex += 1;
+            live.nextPage = 1;
+          } else {
+            live.nextPage = page + 1;
+          }
+
+          // Stop once we have enough cards to push the sentinel well below the viewport
+          if (freshItems.length >= 12) break;
+        }
 
         if (requestIdRef.current !== reqId) return;
 
-        for (const item of fetched) {
-          const key = item.id.toLowerCase();
-          if (!displayedIdsRef.current.has(key)) {
-            displayedIdsRef.current.add(key);
-            freshItems.push(item);
+        if (freshItems.length > 0) {
+          cacheRepos(freshItems);
+          if (live.appendTarget === 'realtime') {
+            setRealtimeBatch((prev) => [...prev, ...freshItems]);
+          } else {
+            setTopBatch((prev) => [...prev, ...freshItems]);
           }
+        } else if (computeHasMore()) {
+          // Pause automatic scroll-fetching if all attempts returned duplicates so we don't spin-loop
+          setAutoScrollPaused(true);
         }
 
-        if (fetched.length < BATCH_SIZE || page >= MAX_GITHUB_SEARCH_PAGE) {
-          live.queryIndex += 1;
-          live.nextPage = 1;
-        } else {
-          live.nextPage = page + 1;
-        }
-
-        // If we already got a healthy chunk of fresh cards, stop here to conserve API rate limit
-        if (freshItems.length >= 8) break;
-      }
-
-      if (requestIdRef.current !== reqId) return;
-
-      if (freshItems.length > 0) {
-        cacheRepos(freshItems);
-        if (live.appendTarget === 'realtime') {
-          setRealtimeBatch((prev) => [...prev, ...freshItems]);
-        } else {
-          setTopBatch((prev) => [...prev, ...freshItems]);
+        setHasMore(computeHasMore());
+      } catch (err) {
+        if (requestIdRef.current !== reqId) return;
+        setLoadMoreError(err instanceof Error ? err.message : '加载更多失败');
+      } finally {
+        if (requestIdRef.current === reqId) {
+          loadingMoreLockRef.current = false;
+          setLoadingMore(false);
         }
       }
-
-      setHasMore(computeHasMore());
-    } catch (err) {
-      if (requestIdRef.current !== reqId) return;
-      setLoadMoreError(err instanceof Error ? err.message : '加载更多失败');
-    } finally {
-      if (requestIdRef.current === reqId) {
-        loadingMoreLockRef.current = false;
-        setLoadingMore(false);
-      }
-    }
-  }, [loading, githubToken, cacheRepos, computeHasMore]);
+    },
+    [loading, githubToken, cacheRepos, computeHasMore],
+  );
 
   // Initial load & channel change
   useEffect(() => {
-    if (activeSearchQuery) return;
+    if (activeSearchQuery || pendingTopicSearch) return;
     void loadChannel(selectedChannel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedChannel, settings.customDataBaseUrl]);
@@ -537,23 +691,38 @@ export function DiscoverPage() {
     void runSearch(query, false);
   }, [pendingTopicSearch, consumePendingTopicSearch, runSearch]);
 
+  // Resume auto-scroll once the user actually scrolls further down
+  useEffect(() => {
+    if (!autoScrollPaused) return;
+    const onScroll = () => {
+      if (
+        lastLiveLoadScrollYRef.current !== null &&
+        window.scrollY - lastLiveLoadScrollYRef.current >= 120
+      ) {
+        setAutoScrollPaused(false);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [autoScrollPaused]);
+
   // Infinite scroll observer near page bottom
   const totalLoadedCount = topBatch.length + previousBatch.length + realtimeBatch.length;
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
-    if (!sentinel || loading || loadingMore || !hasMore || loadMoreError) return;
+    if (!sentinel || loading || loadingMore || !hasMore || loadMoreError || autoScrollPaused) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          void loadMore();
+          void loadMore(true);
         }
       },
       { rootMargin: '420px 0px' },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [loading, loadingMore, hasMore, loadMoreError, totalLoadedCount, loadMore]);
+  }, [loading, loadingMore, hasMore, loadMoreError, autoScrollPaused, totalLoadedCount, loadMore]);
 
   const hasUntranslatedRealtime = useMemo(
     () =>
@@ -570,10 +739,27 @@ export function DiscoverPage() {
     );
     if (targets.length === 0) return;
 
+    const reqId = requestIdRef.current;
     setTranslating(true);
     try {
       const cfg = getAiRuntimeConfig();
       const map = await aiBatchTranslateRepos(cfg, targets);
+      if (requestIdRef.current !== reqId || !mountedRef.current) return;
+
+      const translatedCount = Object.keys(map).length;
+      if (translatedCount === 0) {
+        showToast('AI 未返回可应用的中文翻译，请稍后重试', 'info');
+        return;
+      }
+
+      const translatedRepos: RepoItem[] = [];
+      for (const r of targets) {
+        const hit = map[r.id.toLowerCase()];
+        if (hit) {
+          translatedRepos.push({ ...r, zhTitle: hit.zhTitle, painPoint: hit.painPoint, aiEnriched: true });
+        }
+      }
+
       const applyTranslations = (list: RepoItem[]) =>
         list.map((r) => {
           const hit = map[r.id.toLowerCase()];
@@ -584,11 +770,17 @@ export function DiscoverPage() {
       setTopBatch(applyTranslations);
       setPreviousBatch(applyTranslations);
       setRealtimeBatch(applyTranslations);
-      showToast(`已为 ${Object.keys(map).length} 个项目生成中文极客卡片`, 'success');
+      if (translatedRepos.length > 0) {
+        cacheRepos(translatedRepos);
+      }
+      showToast(`已为 ${translatedCount} 个项目生成中文极客卡片`, 'success');
     } catch (err) {
+      if (requestIdRef.current !== reqId || !mountedRef.current) return;
       showToast(err instanceof Error ? err.message : 'AI 批量翻译失败', 'error');
     } finally {
-      setTranslating(false);
+      if (mountedRef.current) {
+        setTranslating(false);
+      }
     }
   };
 
@@ -602,8 +794,9 @@ export function DiscoverPage() {
       appendTarget: 'realtime',
     };
     setAiExpandQueries([]);
+    setAutoScrollPaused(false);
     setHasMore(true);
-    void loadMore();
+    void loadMore(false);
   };
 
   const handleShuffle = () => {
@@ -649,7 +842,7 @@ export function DiscoverPage() {
                 ? '用自然语言描述需求（如：轻量级本地离线 PDF 知识库工具）…'
                 : '搜索 GitHub 开源仓库、topic:rust 或语言关键字…'
             }
-            className="w-full rounded-xl border py-2.5 pr-24 pl-10 text-sm outline-none transition-colors"
+            className="w-full min-w-0 rounded-xl border py-2.5 pr-24 pl-10 text-sm outline-none transition-colors"
             style={{
               backgroundColor: 'var(--gw-card)',
               borderColor: aiExploreMode ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -676,7 +869,7 @@ export function DiscoverPage() {
           <button
             type="submit"
             className="absolute right-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--gw-accent)' }}
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             {aiExploreMode ? '探索' : '搜索'}
           </button>
@@ -733,9 +926,11 @@ export function DiscoverPage() {
                 setSearchInput('');
                 if (selectedChannel === ch.id) {
                   if (wasSearching) {
+                    roundRef.current = 0;
                     void loadChannel(ch.id);
                   }
                 } else {
+                  roundRef.current = 0;
                   setSelectedChannel(ch.id);
                 }
               }}
@@ -769,7 +964,7 @@ export function DiscoverPage() {
               onClick={() => void handleBatchTranslate()}
               disabled={translating}
               className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
-              style={{ backgroundColor: 'var(--gw-accent)' }}
+              style={{ backgroundColor: 'var(--gw-accent-solid)' }}
             >
               <Languages className="h-3.5 w-3.5" />
               {translating ? 'AI 翻译中…' : 'AI 批量翻中文'}
@@ -795,7 +990,7 @@ export function DiscoverPage() {
                 : void loadChannel(selectedChannel, { forceRefresh: true })
             }
             className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--gw-accent)' }}
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             <RefreshCw className="h-3.5 w-3.5" />
             重新加载
@@ -898,7 +1093,7 @@ export function DiscoverPage() {
                   onClick={() => void handleBatchTranslate()}
                   disabled={translating}
                   className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold text-white disabled:opacity-60"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                 >
                   <Languages className="h-3.5 w-3.5" />
                   {translating ? 'AI 翻译中…' : 'AI 批量翻中文'}
@@ -944,9 +1139,9 @@ export function DiscoverPage() {
               <span style={{ color: 'var(--gw-danger)' }}>{loadMoreError}</span>
               <button
                 type="button"
-                onClick={() => void loadMore()}
+                onClick={() => void loadMore(false)}
                 className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-bold text-white"
-                style={{ backgroundColor: 'var(--gw-accent)' }}
+                style={{ backgroundColor: 'var(--gw-accent-solid)' }}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 重试加载
@@ -957,7 +1152,7 @@ export function DiscoverPage() {
           {!loadingMore && !loadMoreError && hasMore && (
             <button
               type="button"
-              onClick={() => void loadMore()}
+              onClick={() => void loadMore(false)}
               className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold transition-opacity hover:opacity-85"
               style={{
                 borderColor: 'var(--gw-border)',
@@ -965,7 +1160,9 @@ export function DiscoverPage() {
                 color: 'var(--gw-ink-secondary)',
               }}
             >
-              加载更多项目（已展示 {totalLoadedCount} 个）
+              {autoScrollPaused
+                ? `点击继续加载更多（已展示 ${totalLoadedCount} 个）`
+                : `加载更多项目（已展示 ${totalLoadedCount} 个）`}
             </button>
           )}
 

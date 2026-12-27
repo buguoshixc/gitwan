@@ -1,16 +1,24 @@
 import type { InterestEvidence, RepoItem } from '../types/gitwan';
 
 const HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_ACTIVE_EVIDENCES = 36;
+
+function timeDecayedRawWeight(ev: InterestEvidence, now = Date.now()): number {
+  const weight = Number.isFinite(ev.weight) ? Math.max(0, ev.weight) : 0;
+  const updatedAt = Number.isFinite(ev.updatedAt) ? ev.updatedAt : now;
+  const age = Math.max(0, now - updatedAt);
+  return weight * Math.pow(0.5, age / HALF_LIFE_MS);
+}
 
 export function decayedWeight(ev: InterestEvidence, now = Date.now()): number {
   if (ev.blocked) return 0;
-  const age = Math.max(0, now - ev.updatedAt);
-  const decay = Math.pow(0.5, age / HALF_LIFE_MS);
-  // Anti-noise gate: implicit signals need >= 2 distinct repos or strong explicit weight >= 2.5
-  if (ev.sourceRepos.length < 2 && ev.weight < 2.5) {
-    return ev.weight * decay * 0.35;
+  const raw = timeDecayedRawWeight(ev, now);
+  const sourceCount = Array.isArray(ev.sourceRepos) ? ev.sourceRepos.length : 0;
+  // Read-time anti-noise gate: implicit signals need >= 2 distinct repos or strong explicit weight >= 2.5
+  if (sourceCount < 2 && ev.weight < 2.5) {
+    return raw * 0.35;
   }
-  return ev.weight * decay;
+  return raw;
 }
 
 export function recordRepoInterest(
@@ -19,7 +27,13 @@ export function recordRepoInterest(
   signalStrength: number, // e.g. 1.0 view, 3.0 star/read-later/deep-read
 ): InterestEvidence[] {
   const now = Date.now();
-  const byKey = new Map(current.map((e) => [e.key, { ...e, sourceRepos: [...e.sourceRepos] }]));
+  const safeStrength = Number.isFinite(signalStrength) ? Math.max(0, signalStrength) : 0;
+  const byKey = new Map(
+    current.map((e) => [
+      e.key,
+      { ...e, sourceRepos: Array.isArray(e.sourceRepos) ? [...e.sourceRepos] : [] },
+    ]),
+  );
 
   const keys: Array<{ key: string; label: string; mult: number }> = [];
   if (repo.language) {
@@ -28,30 +42,41 @@ export function recordRepoInterest(
   if (repo.category && repo.category !== 'search') {
     keys.push({ key: `cat:${repo.category}`, label: `技术栈:${repo.category}`, mult: 0.9 });
   }
-  for (const topic of repo.topics.slice(0, 3)) {
-    const clean = topic.toLowerCase();
+  for (const topic of (repo.topics ?? []).slice(0, 3)) {
+    const clean = String(topic).trim().toLowerCase();
+    if (!clean) continue;
     keys.push({ key: `topic:${clean}`, label: `#${clean}`, mult: 0.8 });
   }
 
   for (const { key, label, mult } of keys) {
     const prev = byKey.get(key);
     if (prev?.blocked) continue;
-    const base = prev ? decayedWeight(prev, now) : 0;
+    // Use pure time decay (without the 0.35 read-time anti-noise gate) so stored weight isn't permanently penalized
+    const base = prev ? timeDecayedRawWeight(prev, now) : 0;
     const repos = prev ? prev.sourceRepos : [];
-    if (!repos.includes(repo.id)) repos.push(repo.id);
+    const lowerRepoId = repo.id.toLowerCase();
+    if (!repos.some((id) => id.toLowerCase() === lowerRepoId)) {
+      repos.push(repo.id);
+    }
     byKey.set(key, {
       key,
       label,
-      weight: Math.min(20, Number((base + signalStrength * mult).toFixed(2))),
+      weight: Math.min(20, Number((base + safeStrength * mult).toFixed(2))),
       sourceRepos: repos.slice(-10),
       updatedAt: now,
       blocked: false,
     });
   }
 
-  return Array.from(byKey.values())
+  // Keep user-blocked tags intact separately so active browsing never evicts explicit blocks
+  const all = Array.from(byKey.values());
+  const blocked = all.filter((e) => e.blocked);
+  const active = all
+    .filter((e) => !e.blocked)
     .sort((a, b) => decayedWeight(b, now) - decayedWeight(a, now))
-    .slice(0, 36);
+    .slice(0, MAX_ACTIVE_EVIDENCES);
+
+  return [...active, ...blocked];
 }
 
 export function rerankCandidates(params: {
@@ -69,17 +94,23 @@ export function rerankCandidates(params: {
     if (w > 0.2) weightMap.set(ev.key, w);
   }
 
+  const seenLower = seenRepoIds
+    ? new Set(Array.from(seenRepoIds, (id) => id.toLowerCase()))
+    : null;
+
   const scored = candidates.map((repo, idx) => {
-    let score = Math.log10(1 + Math.max(0, repo.stars)) * 12 + Math.min(35, repo.starsDelta24h * 0.25);
+    const stars = Math.max(0, Number(repo.stars) || 0);
+    const starsDelta24h = Math.max(0, Number(repo.starsDelta24h) || 0);
+    let score = Math.log10(1 + stars) * 12 + Math.min(35, starsDelta24h * 0.25);
     if (repo.coverType !== 'poster') score += 6;
     if (repo.reFeatured) score += 8;
-    if (followedOwners.has(repo.owner.toLowerCase())) score += 18;
+    if (repo.owner && followedOwners.has(repo.owner.toLowerCase())) score += 18;
     if (repo.language) score += (weightMap.get(`lang:${repo.language.toLowerCase()}`) ?? 0) * 4.5;
     if (repo.category) score += (weightMap.get(`cat:${repo.category}`) ?? 0) * 4.0;
-    for (const topic of repo.topics.slice(0, 4)) {
-      score += (weightMap.get(`topic:${topic.toLowerCase()}`) ?? 0) * 3.5;
+    for (const topic of (repo.topics ?? []).slice(0, 4)) {
+      score += (weightMap.get(`topic:${String(topic).toLowerCase()}`) ?? 0) * 3.5;
     }
-    if (seenRepoIds?.has(repo.id)) {
+    if (seenLower?.has(repo.id.toLowerCase())) {
       score -= 40;
     }
     // Deterministic gentle variety per shuffle round

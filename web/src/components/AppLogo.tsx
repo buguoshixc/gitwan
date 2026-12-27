@@ -1,4 +1,7 @@
+import { useId } from 'react';
+
 export function AppLogo({ size = 34 }: { size?: number }) {
+  const gradId = useId();
   return (
     <svg
       width={size}
@@ -10,13 +13,13 @@ export function AppLogo({ size = 34 }: { size?: number }) {
       aria-label="GitWan Logo"
     >
       <defs>
-        <linearGradient id="gw-logo-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#0F172A" />
           <stop offset="52%" stopColor="#1E3A8A" />
           <stop offset="100%" stopColor="#0EA5E9" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" rx="16.5" fill="url(#gw-logo-bg)" />
+      <rect width="64" height="64" rx="16.5" fill={`url(#${gradId})`} />
       <rect
         x="1.5"
         y="1.5"

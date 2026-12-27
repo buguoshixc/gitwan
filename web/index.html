@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,6 +10,22 @@
     <meta name="theme-color" content="#0D1117" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>GitWan · 极玩开源 — 开源发现与沉浸阅读</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('gitwan_web_v1_settings');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'sepia')
+            ? parsed.theme
+            : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', theme === 'dark' ? '#0D1117' : theme === 'sepia' ? '#F5EFE6' : '#F6F7F9');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

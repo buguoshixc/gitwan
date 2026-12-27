@@ -10,6 +10,7 @@
   --gw-ink-secondary: #4b5563;
   --gw-ink-muted: #6b7280;
   --gw-accent: #2563eb;
+  --gw-accent-solid: #2563eb;
   --gw-accent-soft: #eff6ff;
   --gw-chip-bg: #f1f3f6;
   --gw-success: #16a34a;
@@ -27,8 +28,9 @@
   --gw-border: #30363d;
   --gw-ink-primary: #e6edf3;
   --gw-ink-secondary: #a3b1c2;
-  --gw-ink-muted: #7d8590;
+  --gw-ink-muted: #8b949e;
   --gw-accent: #58a6ff;
+  --gw-accent-solid: #1f6feb;
   --gw-accent-soft: #13233a;
   --gw-chip-bg: #21262d;
   --gw-success: #3fb950;
@@ -46,8 +48,9 @@
   --gw-border: #e3d8c6;
   --gw-ink-primary: #3b312b;
   --gw-ink-secondary: #64554b;
-  --gw-ink-muted: #88766a;
+  --gw-ink-muted: #6b5b50;
   --gw-accent: #b45309;
+  --gw-accent-solid: #b45309;
   --gw-accent-soft: #fef3c7;
   --gw-chip-bg: #ede4d5;
   --gw-success: #2e7d32;
@@ -102,6 +105,7 @@ body {
 .gw-markdown {
   color: var(--gw-ink-primary);
   line-height: 1.75;
+  min-width: 0;
   overflow-wrap: break-word;
 }
 .gw-markdown h1,
@@ -134,6 +138,7 @@ body {
 .gw-markdown a {
   color: var(--gw-accent);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 .gw-markdown a:hover {
   text-decoration: underline;
@@ -167,6 +172,15 @@ body {
   border-radius: 6px;
   font-size: 0.88em;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.gw-markdown .gw-code-wrap {
+  position: relative;
+  margin: 1.1em 0;
+}
+.gw-markdown .gw-code-wrap > pre {
+  margin: 0;
+  padding-top: 2.35rem;
 }
 .gw-markdown pre {
   position: relative;
@@ -258,6 +272,13 @@ body {
 .gw-markdown-compact ol {
   margin: 0.45em 0;
 }
+.gw-markdown-compact .gw-code-wrap {
+  margin: 0.6em 0;
+}
+.gw-markdown-compact .gw-code-wrap > pre {
+  margin: 0;
+  padding-top: 2.1rem;
+}
 .gw-markdown-compact pre {
   margin: 0.6em 0;
   padding: 0.65rem 0.75rem;
@@ -272,6 +293,9 @@ body {
 [data-theme="dark"] .hljs-keyword,
 [data-theme="dark"] .hljs-selector-tag {
   color: #ff7b72;
+}
+[data-theme="dark"] .hljs-title.class_ {
+  color: #ffa657;
 }
 .hljs-string,
 .hljs-attr {
@@ -309,6 +333,7 @@ body {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 2;
   padding: 4px 9px;
   font-size: 11px;
   font-weight: 600;
@@ -317,7 +342,8 @@ body {
   background: var(--gw-card);
   color: var(--gw-ink-secondary);
   cursor: pointer;
-  opacity: 0.85;
+  user-select: none;
+  opacity: 0.9;
   transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .gw-code-copy-btn:hover {

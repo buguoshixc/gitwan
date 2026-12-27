@@ -23,8 +23,24 @@ jobs:
       - name: Checkout main repository
         uses: actions/checkout@v4
 
+      - name: Check whether remote data branch exists
+        id: check_data_branch
+        run: |
+          set +e
+          git ls-remote --exit-code --heads origin data >/dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 2 ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ERROR: git ls-remote failed with exit code $rc; aborting to avoid wiping live feeds." >&2
+            exit "$rc"
+          fi
+
       - name: Checkout existing data branch (preserve live JSON feeds)
-        continue-on-error: true
+        if: steps.check_data_branch.outputs.exists == 'true'
         uses: actions/checkout@v4
         with:
           ref: data
@@ -39,7 +55,7 @@ jobs:
 
       - name: Install web dependencies
         working-directory: web
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Typecheck & build web app
         working-directory: web
@@ -47,9 +63,14 @@ jobs:
 
       - name: Assemble unified GitHub Pages bundle (Web App + Static JSON Data)
         run: |
+          set -euo pipefail
           mkdir -p dist-site
-          # Preserve existing static data endpoints used by Flutter App & Web App
-          for item in manifest.json history_index.json daily channels feed; do
+          if [ "${{ steps.check_data_branch.outputs.exists }}" = "true" ] && [ ! -d "existing-data" ]; then
+            echo "ERROR: Remote data branch exists but existing-data directory is missing; aborting to avoid wiping live feeds." >&2
+            exit 1
+          fi
+          # Preserve existing static data endpoints & custom domain config used by Flutter App & Web App
+          for item in manifest.json history_index.json daily channels feed CNAME robots.txt; do
             if [ -e "existing-data/$item" ]; then
               cp -r "existing-data/$item" "dist-site/$item"
             fi
@@ -61,6 +82,7 @@ jobs:
 
       - name: Publish Web App + Data to orphan data branch (GitHub Pages)
         run: |
+          set -euo pipefail
           cd dist-site
           git init -b data
           git config user.name "github-actions[bot]"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bookmark,
@@ -31,8 +31,23 @@ import {
 } from '../lib/constants';
 import { aiComplete } from '../lib/aiClient';
 import { decayedWeight } from '../lib/interestEngine';
+import { isSafeHttpUrl } from '../lib/safeHtml';
 import { clearStaticFeedCache, probeDataSources, type SourceProbeResult } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
+
+type ConfirmAction =
+  | { type: 'logout' }
+  | { type: 'clearInterest' }
+  | { type: 'deleteCollection'; id: string };
+
+function isValidImageProxyTemplate(template: string): boolean {
+  const trimmed = template.trim();
+  if (!trimmed) return true;
+  const sample = trimmed.includes('{url}')
+    ? trimmed.replaceAll('{url}', encodeURIComponent('https://example.com/a.png'))
+    : `${trimmed.replace(/\/+$/, '')}/https://example.com/a.png`;
+  return isSafeHttpUrl(sample);
+}
 
 export function ProfilePage() {
   const {
@@ -73,91 +88,228 @@ export function ProfilePage() {
   const [probing, setProbing] = useState(false);
   const [probeResults, setProbeResults] = useState<SourceProbeResult[] | null>(null);
 
+  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState(settings.aiBaseUrl);
+  const [aiModelDraft, setAiModelDraft] = useState(settings.aiModel);
+  const [aiBudgetDraft, setAiBudgetDraft] = useState(String(settings.aiDailyTokenBudget));
   const [aiKeyDraft, setAiKeyDraft] = useState(aiApiKey);
   const [testingAi, setTestingAi] = useState(false);
   const [newColName, setNewColName] = useState('');
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
 
-  const resolveRepo = (id: string): RepoItem => {
-    const cached = repoCache[id.toLowerCase()];
-    if (cached) return cached;
-    const [owner = 'github', name = id] = id.split('/');
-    return {
-      id,
-      owner,
-      name,
-      avatarUrl: '',
-      defaultBranch: 'main',
-      stars: 0,
-      starsDelta24h: 0,
-      language: null,
-      topics: [],
-      category: 'local',
-      zhTitle: id,
-      painPoint: '',
-      highlights: [],
-      desc: '',
-      images: [],
-      coverType: 'poster',
-      aspectHint: 1.1,
-      htmlUrl: `https://github.com/${id}`,
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
     };
-  };
+  }, []);
 
-  const starredRepos = useMemo(() => Array.from(starredIds).map(resolveRepo), [starredIds, repoCache]);
-  const readLaterRepos = useMemo(() => readLaterIds.map(resolveRepo), [readLaterIds, repoCache]);
+  // Keep local form drafts in sync if context settings / keys update externally
+  useEffect(() => {
+    setDataUrlDraft(settings.customDataBaseUrl);
+  }, [settings.customDataBaseUrl]);
+
+  useEffect(() => {
+    setProxyDraft(settings.imageProxyTemplate);
+  }, [settings.imageProxyTemplate]);
+
+  useEffect(() => {
+    setAiBaseUrlDraft(settings.aiBaseUrl);
+  }, [settings.aiBaseUrl]);
+
+  useEffect(() => {
+    setAiModelDraft(settings.aiModel);
+  }, [settings.aiModel]);
+
+  useEffect(() => {
+    setAiBudgetDraft(String(settings.aiDailyTokenBudget));
+  }, [settings.aiDailyTokenBudget]);
+
+  useEffect(() => {
+    setAiKeyDraft(aiApiKey);
+  }, [aiApiKey]);
+
+  const resolveRepo = useCallback(
+    (id: string): RepoItem => {
+      const cached = repoCache[id.toLowerCase()];
+      if (cached) return cached;
+      const [owner = 'github', name = id] = id.split('/');
+      return {
+        id,
+        owner,
+        name,
+        avatarUrl: '',
+        defaultBranch: 'main',
+        stars: 0,
+        starsDelta24h: 0,
+        language: null,
+        topics: [],
+        category: 'local',
+        zhTitle: id,
+        painPoint: '',
+        highlights: [],
+        desc: '',
+        images: [],
+        coverType: 'poster',
+        aspectHint: 1.1,
+        htmlUrl: `https://github.com/${id}`,
+      };
+    },
+    [repoCache],
+  );
+
+  const starredRepos = useMemo(() => Array.from(starredIds).map(resolveRepo), [starredIds, resolveRepo]);
+  const readLaterRepos = useMemo(() => readLaterIds.map(resolveRepo), [readLaterIds, resolveRepo]);
   const noteEntries = useMemo(
     () =>
       Object.entries(notes)
         .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
         .map(([id, entry]) => ({ repo: resolveRepo(id), ...entry })),
-    [notes, repoCache],
+    [notes, resolveRepo],
   );
   const offlineEntries = useMemo(
     () =>
       Object.values(offlineReadmes)
         .sort((a, b) => b.cachedAt - a.cachedAt)
         .map((entry) => ({ repo: resolveRepo(entry.repoId), entry })),
-    [offlineReadmes, repoCache],
+    [offlineReadmes, resolveRepo],
   );
 
   const handlePatLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!patInput.trim() || loggingIn) return;
+    const token = patInput.trim();
+    if (!token) {
+      showToast('请输入有效的 GitHub Personal Access Token', 'error');
+      return;
+    }
+    if (loggingIn) return;
     setLoggingIn(true);
     try {
-      await loginWithPat(patInput.trim());
-      setPatInput('');
+      await loginWithPat(token);
+      if (mountedRef.current) {
+        setPatInput('');
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'GitHub PAT 验证失败', 'error');
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : 'GitHub PAT 验证失败', 'error');
+      }
     } finally {
-      setLoggingIn(false);
+      if (mountedRef.current) {
+        setLoggingIn(false);
+      }
     }
+  };
+
+  const handleSaveDataSources = () => {
+    const cleanDataUrl = dataUrlDraft.trim();
+    const cleanProxy = proxyDraft.trim();
+
+    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl)) {
+      showToast('自定义数据源地址必须以 http:// 或 https:// 开头', 'error');
+      return;
+    }
+    if (cleanProxy && !isValidImageProxyTemplate(cleanProxy)) {
+      showToast('图片代理模板必须是合法的 http:// 或 https:// 地址', 'error');
+      return;
+    }
+
+    clearStaticFeedCache();
+    updateSettings({
+      customDataBaseUrl: cleanDataUrl,
+      imageProxyTemplate: cleanProxy,
+    });
+    showToast('数据源设置已保存并生效', 'success');
   };
 
   const handleProbeSources = async () => {
+    const cleanDataUrl = dataUrlDraft.trim();
+    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl)) {
+      showToast('自定义数据源地址格式无效，请以 http:// 或 https:// 开头', 'error');
+      return;
+    }
     setProbing(true);
     try {
-      const results = await probeDataSources(dataUrlDraft);
-      setProbeResults(results);
+      const results = await probeDataSources(cleanDataUrl);
+      if (mountedRef.current) {
+        setProbeResults(results);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : '多源测速失败', 'error');
+      }
     } finally {
-      setProbing(false);
+      if (mountedRef.current) {
+        setProbing(false);
+      }
     }
   };
 
+  const parseAiDrafts = () => {
+    const cleanBaseUrl = aiBaseUrlDraft.trim();
+    const cleanModel = aiModelDraft.trim();
+    const parsedBudget = Math.max(0, Math.floor(Number(aiBudgetDraft) || 0));
+
+    if (!cleanBaseUrl || !isSafeHttpUrl(cleanBaseUrl, { allowLocalHttp: true })) {
+      showToast('API Base URL 必须为合法的 https:// 地址（本地 Ollama 允许 http://localhost）', 'error');
+      return null;
+    }
+    if (!cleanModel) {
+      showToast('请填写 AI 模型名称', 'error');
+      return null;
+    }
+    return {
+      cleanBaseUrl,
+      cleanModel,
+      parsedBudget,
+      cleanKey: aiKeyDraft.trim(),
+    };
+  };
+
+  const handleSaveAiConfig = () => {
+    const parsed = parseAiDrafts();
+    if (!parsed) return;
+    updateSettings({
+      aiBaseUrl: parsed.cleanBaseUrl,
+      aiModel: parsed.cleanModel,
+      aiDailyTokenBudget: parsed.parsedBudget,
+    });
+    saveAiApiKey(parsed.cleanKey);
+    showToast('AI 模型配置已保存', 'success');
+  };
+
   const handleTestAi = async () => {
+    const parsed = parseAiDrafts();
+    if (!parsed || testingAi) return;
+
     setTestingAi(true);
     try {
-      saveAiApiKey(aiKeyDraft);
-      const cfg = { ...getAiRuntimeConfig(), apiKey: aiKeyDraft.trim() };
+      const cfg = {
+        ...getAiRuntimeConfig(),
+        baseUrl: parsed.cleanBaseUrl,
+        model: parsed.cleanModel,
+        apiKey: parsed.cleanKey,
+      };
       const res = await aiComplete(cfg, {
         systemPrompt: '你是连接测试助手，只回复“GitWan AI 连接正常”。',
         userPrompt: 'ping',
       });
-      showToast(`连接成功：${res.content.slice(0, 40)}`, 'success');
+      if (!mountedRef.current) return;
+      // Only persist drafts after verifying connectivity succeeds
+      updateSettings({
+        aiBaseUrl: parsed.cleanBaseUrl,
+        aiModel: parsed.cleanModel,
+        aiDailyTokenBudget: parsed.parsedBudget,
+      });
+      saveAiApiKey(parsed.cleanKey);
+      showToast(`连接成功并已保存：${res.content.slice(0, 40)}`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'AI 测试失败', 'error');
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : 'AI 测试失败', 'error');
+      }
     } finally {
-      setTestingAi(false);
+      if (mountedRef.current) {
+        setTestingAi(false);
+      }
     }
   };
 
@@ -167,9 +319,11 @@ export function ProfilePage() {
     { id: 'sepia', label: '护眼羊皮纸', desc: '长文沉浸精读', icon: BookOpenText },
   ];
 
+  const today = new Date().toISOString().slice(0, 10);
+  const usedTokensToday = settings.aiTokenDate === today ? settings.aiTokensUsedToday : 0;
   const tokenUsagePct =
     settings.aiDailyTokenBudget > 0
-      ? Math.min(100, Math.round((settings.aiTokensUsedToday / settings.aiDailyTokenBudget) * 100))
+      ? Math.min(100, Math.round((usedTokensToday / settings.aiDailyTokenBudget) * 100))
       : 0;
 
   return (
@@ -180,37 +334,50 @@ export function ProfilePage() {
         style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+          <div className="flex min-w-0 items-center gap-3.5">
             {githubUser?.avatarUrl ? (
               <img
                 src={githubUser.avatarUrl}
                 alt={githubUser.login}
-                className="h-14 w-14 rounded-2xl border object-cover"
+                className="h-14 w-14 shrink-0 rounded-2xl border object-cover"
                 style={{ borderColor: 'var(--gw-border)' }}
               />
             ) : (
               <div
-                className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
                 style={{ backgroundColor: 'var(--gw-accent-soft)', color: 'var(--gw-accent)' }}
               >
                 <Github className="h-7 w-7" />
               </div>
             )}
-            <div>
-              <h2 className="text-lg font-extrabold">
-                {githubUser ? githubUser.name || `@${githubUser.login}` : '游客模式（免登录完整浏览）'}
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-extrabold">
+                {githubUser
+                  ? githubUser.name || `@${githubUser.login}`
+                  : githubToken
+                    ? '已配置 GitHub PAT（暂未验证/离线）'
+                    : '游客模式（免登录完整浏览）'}
               </h2>
               <p className="text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
                 {githubUser
                   ? `@${githubUser.login} · ${githubUser.publicRepos} 公开仓 · ${githubUser.followers} 粉丝`
-                  : '填入 GitHub Personal Access Token 即可同步真实 Star/关注，并开启 5,000 次/小时高配额与 GraphQL Release 雷达'}
+                  : githubToken
+                    ? '检测到本地保存的 GitHub PAT 当前无法完成验证（可能离线或网络异常），可重新粘贴有效 Token 或清除旧 Token。'
+                    : '填入 GitHub Personal Access Token 即可同步真实 Star/关注，并开启 5,000 次/小时高配额与 GraphQL Release 雷达'}
               </p>
               {rateLimit && (
-                <div className="mt-1.5 inline-flex items-center gap-2 text-[11px] font-semibold" style={{ color: 'var(--gw-accent)' }}>
-                  <Activity className="h-3.5 w-3.5" />
-                  GitHub API 配额：{rateLimit.remaining} / {rateLimit.limit}
+                <div
+                  className="mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold"
+                  style={{ color: 'var(--gw-accent)' }}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Activity className="h-3.5 w-3.5 shrink-0" />
+                    GitHub API 配额：{rateLimit.remaining} / {rateLimit.limit}
+                  </span>
                   {githubScopes.length > 0 && (
-                    <span style={{ color: 'var(--gw-ink-muted)' }}>· Scopes: {githubScopes.join(', ')}</span>
+                    <span className="break-all" style={{ color: 'var(--gw-ink-muted)' }}>
+                      · Scopes: {githubScopes.join(', ')}
+                    </span>
                   )}
                 </div>
               )}
@@ -218,43 +385,113 @@ export function ProfilePage() {
           </div>
 
           {githubUser ? (
-            <button
-              type="button"
-              onClick={logoutGitHub}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
-              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              退出登录
-            </button>
-          ) : (
-            <form onSubmit={handlePatLogin} className="flex w-full gap-2 sm:w-auto sm:min-w-[320px]">
-              <input
-                type="password"
-                value={patInput}
-                onChange={(e) => setPatInput(e.target.value)}
-                placeholder="粘贴 GitHub PAT (ghp_... / github_pat_...)"
-                className="flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
-                style={{
-                  borderColor: 'var(--gw-border)',
-                  backgroundColor: 'var(--gw-canvas)',
-                  color: 'var(--gw-ink-primary)',
-                }}
-              />
+            confirmAction?.type === 'logout' ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold" style={{ color: 'var(--gw-danger)' }}>
+                  确认清除本地 PAT？
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logoutGitHub();
+                    setConfirmAction(null);
+                  }}
+                  className="rounded-xl px-3 py-1.5 text-xs font-bold text-white"
+                  style={{ backgroundColor: 'var(--gw-danger)' }}
+                >
+                  确认退出
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                  style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
               <button
-                type="submit"
-                disabled={loggingIn}
-                className="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-                style={{ backgroundColor: 'var(--gw-accent)' }}
+                type="button"
+                onClick={() => setConfirmAction({ type: 'logout' })}
+                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
+                style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
               >
-                <KeyRound className="h-3.5 w-3.5" />
-                {loggingIn ? '验证中…' : '登录'}
+                <LogOut className="h-3.5 w-3.5" />
+                退出登录
               </button>
-            </form>
+            )
+          ) : (
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[320px]">
+              <form onSubmit={handlePatLogin} className="flex w-full gap-2">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={patInput}
+                  onChange={(e) => setPatInput(e.target.value)}
+                  placeholder="粘贴 GitHub PAT (ghp_... / github_pat_...)"
+                  className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-primary)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {loggingIn ? '验证中…' : '登录'}
+                </button>
+              </form>
+              {githubToken && (
+                <div className="flex items-center justify-end gap-2">
+                  {confirmAction?.type === 'logout' ? (
+                    <>
+                      <span className="text-[11px] font-semibold" style={{ color: 'var(--gw-danger)' }}>
+                        确认清除已保存的 PAT？
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          logoutGitHub();
+                          setConfirmAction(null);
+                        }}
+                        className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
+                        style={{ backgroundColor: 'var(--gw-danger)' }}
+                      >
+                        确认清除
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction(null)}
+                        className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                        style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                      >
+                        取消
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction({ type: 'logout' })}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold"
+                      style={{ color: 'var(--gw-danger)' }}
+                    >
+                      <LogOut className="h-3 w-3" />
+                      清除已保存的本地 Token
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
         <div className="mt-3 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
-          <ShieldCheck className="h-3.5 w-3.5" style={{ color: 'var(--gw-success)' }} />
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--gw-success)' }} />
           零后端纯前端架构：你的 GitHub Token 与 AI Key 仅保存于当前浏览器本地存储，直接与官方 API 通信。
         </div>
       </section>
@@ -317,16 +554,25 @@ export function ProfilePage() {
                 className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!newColName.trim()) return;
-                  createCollection(newColName.trim());
+                  const name = newColName.trim();
+                  if (!name) {
+                    showToast('请输入收藏夹名称', 'error');
+                    return;
+                  }
+                  if (collections.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+                    showToast(`收藏夹「${name}」已存在`, 'info');
+                    return;
+                  }
+                  createCollection(name);
                   setNewColName('');
+                  showToast(`已创建收藏夹「${name}」`, 'success');
                 }}
               >
                 <input
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
                   placeholder="新建本地收藏夹（与 GitHub Star 分离）"
-                  className="flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                  className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
                   style={{
                     borderColor: 'var(--gw-border)',
                     backgroundColor: 'var(--gw-canvas)',
@@ -335,8 +581,8 @@ export function ProfilePage() {
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold text-white"
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   新建
@@ -347,42 +593,73 @@ export function ProfilePage() {
                   暂无收藏夹分组。
                 </p>
               ) : (
-                collections.map((col) => (
-                  <div
-                    key={col.id}
-                    className="rounded-xl border p-3.5"
-                    style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold">
-                        📁 {col.name} ({col.repoIds.length})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => deleteCollection(col.id)}
-                        className="text-xs opacity-65 hover:opacity-100"
-                        style={{ color: 'var(--gw-danger)' }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                    {col.repoIds.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {col.repoIds.map((rid) => (
+                collections.map((col) => {
+                  const confirming =
+                    confirmAction?.type === 'deleteCollection' && confirmAction.id === col.id;
+                  return (
+                    <div
+                      key={col.id}
+                      className="rounded-xl border p-3.5"
+                      style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-bold">
+                          📁 {col.name} ({col.repoIds.length})
+                        </span>
+                        {confirming ? (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteCollection(col.id);
+                                setConfirmAction(null);
+                                showToast(`已删除收藏夹「${col.name}」`, 'info');
+                              }}
+                              className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
+                              style={{ backgroundColor: 'var(--gw-danger)' }}
+                            >
+                              确认删除
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction(null)}
+                              className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
                           <button
-                            key={rid}
                             type="button"
-                            onClick={() => openRepoDetail(resolveRepo(rid))}
-                            className="rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold"
-                            style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
+                            onClick={() => setConfirmAction({ type: 'deleteCollection', id: col.id })}
+                            className="shrink-0 text-xs opacity-65 hover:opacity-100"
+                            style={{ color: 'var(--gw-danger)' }}
+                            title={`删除收藏夹 ${col.name}`}
+                            aria-label={`删除收藏夹 ${col.name}`}
                           >
-                            {rid}
+                            <Trash2 className="h-4 w-4" />
                           </button>
-                        ))}
+                        )}
                       </div>
-                    )}
-                  </div>
-                ))
+                      {col.repoIds.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {col.repoIds.map((rid) => (
+                            <button
+                              key={rid}
+                              type="button"
+                              onClick={() => openRepoDetail(resolveRepo(rid))}
+                              className="rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold"
+                              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
+                            >
+                              {rid}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
@@ -397,8 +674,16 @@ export function ProfilePage() {
                 noteEntries.map(({ repo, content }) => (
                   <div
                     key={repo.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => openRepoDetail(repo)}
-                    className="cursor-pointer rounded-xl border p-3.5 transition-colors hover:opacity-90"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openRepoDetail(repo);
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl border p-3.5 transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
                   >
                     <div className="font-mono text-xs font-bold" style={{ color: 'var(--gw-accent)' }}>
@@ -430,14 +715,14 @@ export function ProfilePage() {
                       <div className="truncate font-mono text-xs font-bold">{repo.id}</div>
                       <div className="text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
                         {entry.chineseMarkdown ? '含官方中文 README · ' : ''}
-                        约 {Math.round(entry.originalMarkdown.length / 1024)} KB
+                        约 {Math.max(1, Math.round(entry.originalMarkdown.length / 1024))} KB
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => openReadmeReader(repo)}
-                      className="rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                      style={{ backgroundColor: 'var(--gw-accent)' }}
+                      className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                     >
                       立即精读
                     </button>
@@ -459,7 +744,7 @@ export function ProfilePage() {
             <Brain className="h-4 w-4" style={{ color: 'var(--gw-accent)' }} />
             <h3 className="text-sm font-extrabold">本地可解释兴趣画像（7 天半衰期）</h3>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
@@ -468,16 +753,39 @@ export function ProfilePage() {
               />
               暂停兴趣学习
             </label>
-            {interestEvidences.length > 0 && (
-              <button
-                type="button"
-                onClick={clearInterestProfile}
-                className="font-semibold"
-                style={{ color: 'var(--gw-danger)' }}
-              >
-                一键清空
-              </button>
-            )}
+            {interestEvidences.length > 0 &&
+              (confirmAction?.type === 'clearInterest' ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearInterestProfile();
+                      setConfirmAction(null);
+                    }}
+                    className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: 'var(--gw-danger)' }}
+                  >
+                    确认清空
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction(null)}
+                    className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                    style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction({ type: 'clearInterest' })}
+                  className="font-semibold"
+                  style={{ color: 'var(--gw-danger)' }}
+                >
+                  一键清空
+                </button>
+              ))}
           </div>
         </div>
         <p className="mt-1 text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
@@ -563,7 +871,7 @@ export function ProfilePage() {
                 value={dataUrlDraft}
                 onChange={(e) => setDataUrlDraft(e.target.value)}
                 placeholder="自定义静态源（留空则自动多源回退）"
-                className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
                 style={{
                   borderColor: 'var(--gw-border)',
                   backgroundColor: 'var(--gw-canvas)',
@@ -574,7 +882,7 @@ export function ProfilePage() {
                 value={proxyDraft}
                 onChange={(e) => setProxyDraft(e.target.value)}
                 placeholder="图片代理模板（可选，如 https://wsrv.nl/?url={url}）"
-                className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
                 style={{
                   borderColor: 'var(--gw-border)',
                   backgroundColor: 'var(--gw-canvas)',
@@ -584,16 +892,9 @@ export function ProfilePage() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    clearStaticFeedCache();
-                    updateSettings({
-                      customDataBaseUrl: dataUrlDraft.trim(),
-                      imageProxyTemplate: proxyDraft.trim(),
-                    });
-                    showToast('数据源设置已保存并生效', 'success');
-                  }}
+                  onClick={handleSaveDataSources}
                   className="rounded-xl px-3.5 py-2 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                 >
                   保存数据源
                 </button>
@@ -612,11 +913,15 @@ export function ProfilePage() {
                   {probeResults.map((r) => (
                     <div
                       key={r.baseUrl}
-                      className="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
                       style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
                     >
-                      <span className="truncate font-semibold">{r.label}</span>
-                      <span style={{ color: r.ok ? 'var(--gw-success)' : 'var(--gw-danger)' }}>
+                      <span className="min-w-0 truncate font-semibold">{r.label}</span>
+                      <span
+                        className="min-w-0 max-w-[60%] truncate text-right"
+                        style={{ color: r.ok ? 'var(--gw-success)' : 'var(--gw-danger)' }}
+                        title={r.ok ? `${r.latencyMs} ms · ${r.latestDaily}` : r.error}
+                      >
                         {r.ok ? `${r.latencyMs} ms · ${r.latestDaily}` : r.error}
                       </span>
                     </div>
@@ -632,13 +937,13 @@ export function ProfilePage() {
           className="space-y-3 rounded-2xl border p-5"
           style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-sm font-extrabold">
               <Cpu className="h-4 w-4" style={{ color: 'var(--gw-accent)' }} />
               AI 模型中心（OpenAI 兼容）
             </div>
             <span className="text-[11px] font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
-              今日 {formatCompactNumber(settings.aiTokensUsedToday)} / {formatCompactNumber(settings.aiDailyTokenBudget)} tokens
+              今日 {formatCompactNumber(usedTokensToday)} / {formatCompactNumber(settings.aiDailyTokenBudget)} tokens
             </span>
           </div>
 
@@ -659,13 +964,17 @@ export function ProfilePage() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const nextBase = p.baseUrl || aiBaseUrlDraft;
+                    const nextModel = p.defaultModel || aiModelDraft;
+                    setAiBaseUrlDraft(nextBase);
+                    setAiModelDraft(nextModel);
                     updateSettings({
                       aiPresetId: p.id,
-                      aiBaseUrl: p.baseUrl || settings.aiBaseUrl,
-                      aiModel: p.defaultModel || settings.aiModel,
-                    })
-                  }
+                      aiBaseUrl: nextBase,
+                      aiModel: nextModel,
+                    });
+                  }}
                   className="rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors"
                   style={{
                     borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -679,12 +988,18 @@ export function ProfilePage() {
             })}
           </div>
 
-          <div className="space-y-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSaveAiConfig();
+            }}
+            className="space-y-2"
+          >
             <input
-              value={settings.aiBaseUrl}
-              onChange={(e) => updateSettings({ aiBaseUrl: e.target.value })}
+              value={aiBaseUrlDraft}
+              onChange={(e) => setAiBaseUrlDraft(e.target.value)}
               placeholder="API Base URL（如 https://api.deepseek.com/v1）"
-              className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+              className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
               style={{
                 borderColor: 'var(--gw-border)',
                 backgroundColor: 'var(--gw-canvas)',
@@ -693,10 +1008,10 @@ export function ProfilePage() {
             />
             <div className="grid grid-cols-2 gap-2">
               <input
-                value={settings.aiModel}
-                onChange={(e) => updateSettings({ aiModel: e.target.value })}
+                value={aiModelDraft}
+                onChange={(e) => setAiModelDraft(e.target.value)}
                 placeholder="模型名称"
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
                 style={{
                   borderColor: 'var(--gw-border)',
                   backgroundColor: 'var(--gw-canvas)',
@@ -705,10 +1020,11 @@ export function ProfilePage() {
               />
               <input
                 type="number"
-                value={settings.aiDailyTokenBudget}
-                onChange={(e) => updateSettings({ aiDailyTokenBudget: Math.max(0, Number(e.target.value) || 0) })}
+                min={0}
+                value={aiBudgetDraft}
+                onChange={(e) => setAiBudgetDraft(e.target.value)}
                 placeholder="每日 Token 预算"
-                className="rounded-xl border px-3 py-2 text-xs outline-none"
+                className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
                 style={{
                   borderColor: 'var(--gw-border)',
                   backgroundColor: 'var(--gw-canvas)',
@@ -718,25 +1034,22 @@ export function ProfilePage() {
             </div>
             <input
               type="password"
+              autoComplete="off"
               value={aiKeyDraft}
               onChange={(e) => setAiKeyDraft(e.target.value)}
               placeholder="API Key（仅存本地浏览器，Ollama 可留空）"
-              className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+              className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
               style={{
                 borderColor: 'var(--gw-border)',
                 backgroundColor: 'var(--gw-canvas)',
                 color: 'var(--gw-ink-primary)',
               }}
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
-                type="button"
-                onClick={() => {
-                  saveAiApiKey(aiKeyDraft);
-                  showToast('AI 模型配置已保存', 'success');
-                }}
+                type="submit"
                 className="rounded-xl px-3.5 py-2 text-xs font-bold text-white"
-                style={{ backgroundColor: 'var(--gw-accent)' }}
+                style={{ backgroundColor: 'var(--gw-accent-solid)' }}
               >
                 保存配置
               </button>
@@ -744,14 +1057,14 @@ export function ProfilePage() {
                 type="button"
                 onClick={() => void handleTestAi()}
                 disabled={testingAi}
-                className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold"
+                className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold disabled:opacity-60"
                 style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {testingAi ? '测试中…' : '测试连通性'}
               </button>
             </div>
-          </div>
+          </form>
         </section>
       </div>
 
@@ -772,7 +1085,7 @@ export function ProfilePage() {
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--gw-accent)' }}
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             <Download className="h-3.5 w-3.5" />
             下载 Android APK
@@ -816,8 +1129,17 @@ function RepoCompactList({
       {items.map((repo) => (
         <div
           key={repo.id}
+          role="button"
+          tabIndex={0}
           onClick={() => onOpen(repo)}
-          className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition-colors hover:opacity-90"
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpen(repo);
+            }
+          }}
+          className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2"
           style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
         >
           <div className="min-w-0 flex-1">

@@ -31,6 +31,8 @@ export function MasonryGrid({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  if (items.length === 0) return null;
+
   const columns: RepoItem[][] = Array.from({ length: colCount }, () => []);
   const colHeights: number[] = Array.from({ length: colCount }, () => 0);
 
@@ -40,8 +42,12 @@ export function MasonryGrid({
       if (colHeights[i] < colHeights[minIdx]) minIdx = i;
     }
     columns[minIdx].push(item);
-    const aspect = Math.min(1.28, Math.max(0.78, item.aspectHint || 1.05));
-    colHeights[minIdx] += 1 / aspect + 0.58;
+    const isRealtimeRaw = Boolean(item.isRealtimeSearch && !item.aiEnriched);
+    const aspect = isRealtimeRaw
+      ? 1.18
+      : Math.min(1.28, Math.max(0.78, item.aspectHint || 1.05));
+    const extraReason = item.aiRecommendReason ? 0.16 : 0;
+    colHeights[minIdx] += 1 / aspect + 0.58 + extraReason;
   }
 
   return (

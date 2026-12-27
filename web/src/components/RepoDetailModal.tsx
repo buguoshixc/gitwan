@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -27,6 +27,7 @@ import {
   languageColor,
   rewriteImageUrl,
 } from '../lib/constants';
+import { isSafeHttpUrl } from '../lib/safeHtml';
 import { aiComplete } from '../lib/aiClient';
 import { fetchOwnerRepos } from '../lib/githubApi';
 import { useApp } from '../context/AppContext';
@@ -35,6 +36,7 @@ import { GeekPoster } from './GeekPoster';
 export function RepoDetailModal() {
   const {
     activeDetailRepo,
+    activeReaderRepo,
     closeRepoDetail,
     openRepoDetail,
     openReadmeReader,
@@ -57,41 +59,110 @@ export function RepoDetailModal() {
   } = useApp();
 
   const [imgIndex, setImgIndex] = useState(0);
+  const [failedImages, setFailedImages] = useState<string[]>([]);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [aiBrief, setAiBrief] = useState<string | null>(null);
+  const [aiBriefState, setAiBriefState] = useState<{ repoId: string; content: string } | null>(null);
   const [loadingBrief, setLoadingBrief] = useState(false);
   const [showNoteEditor, setShowNoteEditor] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [showCollectionPicker, setShowCollectionPicker] = useState(false);
   const [newColName, setNewColName] = useState('');
-  const [ownerRepos, setOwnerRepos] = useState<RepoItem[] | null>(null);
+  const [ownerReposState, setOwnerReposState] = useState<{ repoId: string; items: RepoItem[] } | null>(null);
   const [loadingOwnerRepos, setLoadingOwnerRepos] = useState(false);
 
+  const activeRepoIdRef = useRef<string | null>(null);
+  const briefReqIdRef = useRef(0);
+  const briefAbortRef = useRef<AbortController | null>(null);
+  const ownerReposReqIdRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
   const repo = activeDetailRepo;
+  activeRepoIdRef.current = repo?.id ?? null;
+
+  const allImages = useMemo(() => {
+    if (!repo) return [];
+    return (repo.images ?? [])
+      .map((u) => rewriteImageUrl(u, settings.imageProxyTemplate))
+      .filter((u) => isSafeHttpUrl(u));
+  }, [repo, settings.imageProxyTemplate]);
+
+  const validImages = useMemo(() => {
+    if (failedImages.length === 0) return allImages;
+    const failedSet = new Set(failedImages);
+    return allImages.filter((u) => !failedSet.has(u));
+  }, [allImages, failedImages]);
 
   useEffect(() => {
-    if (!repo) return;
+    briefReqIdRef.current += 1;
+    briefAbortRef.current?.abort();
+    briefAbortRef.current = null;
+    ownerReposReqIdRef.current += 1;
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     setImgIndex(0);
+    setFailedImages([]);
+    setAvatarFailed(false);
     setLightboxOpen(false);
-    setAiBrief(null);
+    setCopiedPrompt(false);
+    setAiBriefState(null);
+    setLoadingBrief(false);
     setShowNoteEditor(false);
     setShowCollectionPicker(false);
-    setOwnerRepos(null);
-    setNoteDraft(notes[repo.id]?.content ?? '');
+    setNewColName('');
+    setOwnerReposState(null);
+    setLoadingOwnerRepos(false);
+    setNoteDraft(repo ? (notes[repo.id]?.content ?? '') : '');
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
   }, [repo?.id]);
 
   useEffect(() => {
-    if (!repo) return;
+    setFailedImages([]);
+    setAvatarFailed(false);
+    setImgIndex(0);
+  }, [settings.imageProxyTemplate]);
+
+  useEffect(() => {
+    if (validImages.length === 0 && lightboxOpen) {
+      setLightboxOpen(false);
+    } else if (imgIndex >= validImages.length && validImages.length > 0) {
+      setImgIndex(0);
+    }
+  }, [validImages.length, imgIndex, lightboxOpen]);
+
+  useEffect(() => {
+    return () => {
+      briefAbortRef.current?.abort();
+      briefAbortRef.current = null;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!repo || activeReaderRepo) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (lightboxOpen) setLightboxOpen(false);
         else closeRepoDetail();
+      } else if (lightboxOpen && validImages.length > 1) {
+        if (e.key === 'ArrowLeft') {
+          setImgIndex((i) => (i - 1 + validImages.length) % validImages.length);
+        } else if (e.key === 'ArrowRight') {
+          setImgIndex((i) => (i + 1) % validImages.length);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [repo, lightboxOpen, closeRepoDetail]);
+  }, [repo, activeReaderRepo, lightboxOpen, validImages.length, closeRepoDetail]);
 
   if (!repo) return null;
 
@@ -99,21 +170,44 @@ export function RepoDetailModal() {
   const isFollowed = followedLogins.has(repo.owner.toLowerCase());
   const isReadLater = readLaterIds.includes(repo.id);
   const existingNote = notes[repo.id]?.content ?? '';
-  const images = (repo.images ?? []).map((u) => rewriteImageUrl(u, settings.imageProxyTemplate));
-  const avatarUrl = repo.avatarUrl ? rewriteImageUrl(repo.avatarUrl, settings.imageProxyTemplate) : '';
+  const safeImgIndex = validImages.length > 0 ? Math.min(imgIndex, validImages.length - 1) : 0;
+  const currentImage = validImages[safeImgIndex] ?? null;
+
+  const rawAvatarUrl = repo.avatarUrl
+    ? rewriteImageUrl(repo.avatarUrl, settings.imageProxyTemplate)
+    : '';
+  const avatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarUrl) ? rawAvatarUrl : '';
+  const safeRepoUrl = isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : null;
+  const aiBrief = aiBriefState?.repoId === repo.id ? aiBriefState.content : null;
+  const ownerRepos = ownerReposState?.repoId === repo.id ? ownerReposState.items : null;
+
+  const markImageFailed = (url: string) => {
+    setFailedImages((prev) => (prev.includes(url) ? prev : [...prev, url]));
+  };
 
   const handleCopyAgentPrompt = async () => {
     try {
       await navigator.clipboard.writeText(buildAgentInstallPrompt(repo));
       setCopiedPrompt(true);
       showToast('已复制 Agent 安装提示词，可直接粘贴给 AI 编程助手', 'success');
-      window.setTimeout(() => setCopiedPrompt(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedPrompt(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       showToast('复制失败，请检查浏览器剪贴板权限', 'error');
     }
   };
 
   const handleAiBrief = async () => {
+    const reqId = ++briefReqIdRef.current;
+    briefAbortRef.current?.abort();
+    const controller = new AbortController();
+    briefAbortRef.current = controller;
+    const targetRepoId = repo.id;
     setLoadingBrief(true);
     try {
       const cfg = getAiRuntimeConfig();
@@ -121,141 +215,181 @@ export function RepoDetailModal() {
         systemPrompt:
           '你是开源项目速览专家。用 3 条简洁中文要点介绍这个项目的核心用途、适用场景与上手门槛，总字数不超过 160 字。',
         userPrompt: `Repo: ${repo.id}\nLanguage: ${repo.language ?? '未知'}\nTopics: ${repo.topics.join(', ')}\nDescription: ${repo.desc}`,
+        signal: controller.signal,
       });
-      setAiBrief(res.content);
+      if (briefReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
+      setAiBriefState({ repoId: targetRepoId, content: res.content });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'AI 快速解读失败', 'error');
+      if (briefReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
+      if ((err as Error).name !== 'AbortError') {
+        showToast(err instanceof Error ? err.message : 'AI 快速解读失败', 'error');
+      }
     } finally {
-      setLoadingBrief(false);
+      if (briefAbortRef.current === controller) {
+        briefAbortRef.current = null;
+      }
+      if (briefReqIdRef.current === reqId) {
+        setLoadingBrief(false);
+      }
     }
   };
 
   const handleLoadOwnerRepos = async () => {
     if (ownerRepos) {
-      setOwnerRepos(null);
+      setOwnerReposState(null);
       return;
     }
+    const reqId = ++ownerReposReqIdRef.current;
+    const targetRepoId = repo.id;
     setLoadingOwnerRepos(true);
     try {
       const list = await fetchOwnerRepos(repo.owner, githubToken, 12);
-      setOwnerRepos(list);
+      if (ownerReposReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
+      setOwnerReposState({ repoId: targetRepoId, items: list });
     } catch (err) {
+      if (ownerReposReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
       showToast(err instanceof Error ? err.message : '加载作者仓库失败', 'error');
     } finally {
-      setLoadingOwnerRepos(false);
+      if (ownerReposReqIdRef.current === reqId) {
+        setLoadingOwnerRepos(false);
+      }
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 backdrop-blur-sm sm:p-5"
-      onClick={closeRepoDetail}
-    >
+    <>
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex h-full w-full max-w-3xl flex-col overflow-hidden sm:max-h-[90vh] sm:rounded-2xl sm:border"
-        style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={repo.id}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 backdrop-blur-sm sm:p-5"
+        onClick={closeRepoDetail}
       >
-        {/* Top bar */}
         <div
-          className="flex items-center justify-between gap-3 border-b px-4 py-3"
-          style={{ borderColor: 'var(--gw-border)' }}
+          onClick={(e) => e.stopPropagation()}
+          className="relative flex h-full w-full max-w-3xl flex-col overflow-hidden sm:max-h-[90vh] sm:rounded-2xl sm:border"
+          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            {avatarUrl && (
-              <img src={avatarUrl} alt={repo.owner} className="h-7 w-7 rounded-full object-cover" />
-            )}
-            <div className="min-w-0">
-              <div className="truncate font-mono text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
-                {repo.id}
+          {/* Top bar */}
+          <div
+            className="flex items-center justify-between gap-3 border-b px-4 py-3"
+            style={{ borderColor: 'var(--gw-border)' }}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={repo.owner}
+                  onError={() => setAvatarFailed(true)}
+                  className="h-7 w-7 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                  style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-muted)' }}
+                >
+                  {(repo.owner || '?').slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="truncate font-mono text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
+                  {repo.id}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <a
-              href={repo.htmlUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
-              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              GitHub
-            </a>
-            <button
-              type="button"
-              onClick={closeRepoDetail}
-              className="rounded-lg p-1.5 transition-colors hover:opacity-80"
-              style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-secondary)' }}
-              aria-label="关闭"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {/* Multi-image carousel or Geek Poster */}
-          <div
-            className="relative overflow-hidden rounded-xl border"
-            style={{
-              aspectRatio: '16 / 9',
-              borderColor: 'var(--gw-border)',
-              backgroundColor: 'var(--gw-chip-bg)',
-            }}
-          >
-            {images.length > 0 ? (
-              <>
-                <img
-                  src={images[imgIndex]}
-                  alt={`${repo.name} preview ${imgIndex + 1}`}
-                  onClick={() => setLightboxOpen(true)}
-                  className="h-full w-full cursor-zoom-in object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(true)}
-                  className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md"
+            <div className="flex items-center gap-1.5">
+              {safeRepoUrl && (
+                <a
+                  href={safeRepoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
+                  style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
                 >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                  放大预览
-                </button>
-                {images.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setImgIndex((i) => (i - 1 + images.length) % images.length)}
-                      className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white backdrop-blur-md hover:bg-black/75"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImgIndex((i) => (i + 1) % images.length)}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white backdrop-blur-md hover:bg-black/75"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5 rounded-full bg-black/50 px-2.5 py-1">
-                      {images.map((_, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setImgIndex(idx)}
-                          className={`h-1.5 rounded-full transition-all ${
-                            idx === imgIndex ? 'w-4 bg-white' : 'w-1.5 bg-white/45'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </>
-                )}
-              </>
-            ) : (
-              <GeekPoster repo={repo} />
-            )}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  GitHub
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={closeRepoDetail}
+                className="rounded-lg p-1.5 transition-colors hover:opacity-80"
+                style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-secondary)' }}
+                aria-label="关闭"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
+
+          {/* Scrollable body */}
+          <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6">
+            {/* Multi-image carousel or Geek Poster */}
+            <div
+              className="relative overflow-hidden rounded-xl border"
+              style={{
+                aspectRatio: '16 / 9',
+                borderColor: 'var(--gw-border)',
+                backgroundColor: currentImage ? 'var(--gw-code-bg)' : 'var(--gw-chip-bg)',
+              }}
+            >
+              {currentImage ? (
+                <>
+                  <img
+                    src={currentImage}
+                    alt={`${repo.name} preview ${safeImgIndex + 1}`}
+                    onClick={() => setLightboxOpen(true)}
+                    onError={() => markImageFailed(currentImage)}
+                    className="h-full w-full cursor-zoom-in object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                    放大预览
+                  </button>
+                  {validImages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="上一张预览图"
+                        onClick={() =>
+                          setImgIndex((i) => (i - 1 + validImages.length) % validImages.length)
+                        }
+                        className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white backdrop-blur-md hover:bg-black/75"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="下一张预览图"
+                        onClick={() => setImgIndex((i) => (i + 1) % validImages.length)}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white backdrop-blur-md hover:bg-black/75"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5 rounded-full bg-black/50 px-2.5 py-1">
+                        {validImages.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            aria-label={`切换到第 ${idx + 1} 张预览图`}
+                            onClick={() => setImgIndex(idx)}
+                            className={`h-1.5 rounded-full transition-all ${
+                              idx === safeImgIndex ? 'w-4 bg-white' : 'w-1.5 bg-white/45'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <GeekPoster repo={repo} />
+              )}
+            </div>
 
           {/* Title & Pain Point */}
           <div className="mt-4">
@@ -409,7 +543,13 @@ export function RepoDetailModal() {
 
             <button
               type="button"
-              onClick={() => setShowNoteEditor((v) => !v)}
+              onClick={() => {
+                setShowNoteEditor((v) => {
+                  const next = !v;
+                  if (next) setNoteDraft(existingNote);
+                  return next;
+                });
+              }}
               className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
               style={{
                 borderColor: existingNote ? 'var(--gw-success)' : 'var(--gw-border)',
@@ -428,7 +568,21 @@ export function RepoDetailModal() {
             style={{ backgroundColor: 'var(--gw-canvas)', borderColor: 'var(--gw-border)' }}
           >
             <div className="flex items-center gap-2.5">
-              {avatarUrl && <img src={avatarUrl} alt={repo.owner} className="h-8 w-8 rounded-full" />}
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={repo.owner}
+                  onError={() => setAvatarFailed(true)}
+                  className="h-8 w-8 rounded-full object-cover"
+                />
+              ) : (
+                <div
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                  style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-muted)' }}
+                >
+                  {(repo.owner || '?').slice(0, 1).toUpperCase()}
+                </div>
+              )}
               <div>
                 <div className="text-sm font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
                   @{repo.owner}
@@ -546,7 +700,7 @@ export function RepoDetailModal() {
                 <button
                   type="submit"
                   className="rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                 >
                   新建并加入
                 </button>
@@ -591,7 +745,7 @@ export function RepoDetailModal() {
                     setShowNoteEditor(false);
                   }}
                   className="rounded-lg px-3.5 py-1.5 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                 >
                   保存笔记
                 </button>
@@ -665,34 +819,70 @@ export function RepoDetailModal() {
             type="button"
             onClick={() => openReadmeReader(repo)}
             className="flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-92 sm:w-auto"
-            style={{ backgroundColor: 'var(--gw-accent)' }}
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             <BookOpen className="h-4 w-4" />
             沉浸阅读 README
           </button>
         </div>
       </div>
+    </div>
 
-      {/* Lightbox preview */}
-      {lightboxOpen && images.length > 0 && (
+      {/* Lightbox preview (sibling outside backdrop so clicks never dismiss RepoDetailModal) */}
+      {lightboxOpen && currentImage && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="图片放大预览"
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
           onClick={() => setLightboxOpen(false)}
         >
           <img
-            src={images[imgIndex]}
+            src={currentImage}
             alt={repo.name}
+            onClick={(e) => e.stopPropagation()}
+            onError={() => markImageFailed(currentImage)}
             className="max-h-[90vh] max-w-[94vw] rounded-lg object-contain"
           />
+          {validImages.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="上一张预览图"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setImgIndex((i) => (i - 1 + validImages.length) % validImages.length);
+                }}
+                className="absolute top-1/2 left-4 -translate-y-1/2 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="下一张预览图"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setImgIndex((i) => (i + 1) % validImages.length);
+                }}
+                className="absolute top-1/2 right-4 -translate-y-1/2 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </>
+          )}
           <button
             type="button"
-            onClick={() => setLightboxOpen(false)}
+            aria-label="关闭放大预览"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxOpen(false);
+            }}
             className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
       )}
-    </div>
+    </>
   );
 }

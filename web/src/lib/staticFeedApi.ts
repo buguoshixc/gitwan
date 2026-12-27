@@ -1,5 +1,6 @@
 import type { ChannelData, DailyBriefing, FeedManifest, FeedWeekData, RepoItem } from '../types/gitwan';
 import { DEFAULT_JSDELIVR_DATA_URL, DEFAULT_PAGES_DATA_URL } from './constants';
+import { isSafeHttpUrl } from './safeHtml';
 
 export interface SourceProbeResult {
   label: string;
@@ -11,25 +12,34 @@ export interface SourceProbeResult {
 }
 
 const memoryCache = new Map<string, { data: unknown; ts: number }>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
+const preferredBaseByCustom = new Map<string, string>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 function trimSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
+function normalizeCustomKey(customBaseUrl?: string): string {
+  return trimSlash((customBaseUrl ?? '').trim());
+}
+
 export function buildCandidateBaseUrls(customBaseUrl?: string): Array<{ label: string; baseUrl: string }> {
   const list: Array<{ label: string; baseUrl: string }> = [];
-  const custom = (customBaseUrl ?? '').trim();
-  if (custom) {
-    list.push({ label: '自定义数据源', baseUrl: trimSlash(custom) });
+  const custom = normalizeCustomKey(customBaseUrl);
+  if (custom && isSafeHttpUrl(custom)) {
+    list.push({ label: '自定义数据源', baseUrl: custom });
   }
   // When deployed on GitHub Pages alongside data JSONs, same-origin './' is zero-CORS and fastest.
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
-    const pathname = window.location.pathname.endsWith('/')
-      ? window.location.pathname
-      : window.location.pathname.replace(/\/[^/]*$/, '/');
-    const sameOriginBase = trimSlash(`${window.location.origin}${pathname}`);
-    if (!sameOriginBase.includes('localhost') && !sameOriginBase.includes('127.0.0.1')) {
+    const rawPath = window.location.pathname || '/';
+    // Strip only explicit *.html filename, preserving directory subpaths like /gitwan (with or without trailing slash)
+    const dirPath = /\/[^/]*\.html?$/i.test(rawPath)
+      ? rawPath.replace(/\/[^/]*\.html?$/i, '/')
+      : rawPath;
+    const sameOriginBase = trimSlash(`${window.location.origin}${dirPath}`);
+    const host = window.location.hostname.toLowerCase();
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]' && host !== '::1') {
       list.push({ label: '同源 Pages 数据', baseUrl: sameOriginBase });
     }
   }
@@ -46,53 +56,84 @@ export function buildCandidateBaseUrls(customBaseUrl?: string): Array<{ label: s
   return deduped;
 }
 
+function orderedCandidates(customBaseUrl?: string): Array<{ label: string; baseUrl: string }> {
+  const candidates = buildCandidateBaseUrls(customBaseUrl);
+  const preferred = preferredBaseByCustom.get(normalizeCustomKey(customBaseUrl));
+  if (!preferred) return candidates;
+  const idx = candidates.findIndex((c) => c.baseUrl === preferred);
+  if (idx <= 0) return candidates;
+  return [candidates[idx], ...candidates.slice(0, idx), ...candidates.slice(idx + 1)];
+}
+
 async function fetchJsonWithFallback<T>(
   relPath: string,
   customBaseUrl?: string,
   forceRefresh = false,
 ): Promise<T> {
-  const cacheKey = `${customBaseUrl ?? ''}::${relPath}`;
+  const customKey = normalizeCustomKey(customBaseUrl);
+  const cacheKey = `${customKey}::${relPath}`;
   if (!forceRefresh) {
     const cached = memoryCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
       return cached.data as T;
     }
-  }
-
-  const candidates = buildCandidateBaseUrls(customBaseUrl);
-  let lastError: unknown;
-
-  for (const { baseUrl } of candidates) {
-    const url = `${baseUrl}/${relPath.replace(/^\/+/, '')}`;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 9000);
-    try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        cache: forceRefresh ? 'no-cache' : 'default',
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} (${url})`);
-      }
-      const text = await res.text();
-      if (text.trimStart().startsWith('<!doctype') || text.trimStart().startsWith('<html')) {
-        throw new Error(`Received HTML instead of JSON from ${url}`);
-      }
-      const data = JSON.parse(text) as T;
-      memoryCache.set(cacheKey, { data, ts: Date.now() });
-      return data;
-    } catch (err) {
-      lastError = err;
-    } finally {
-      window.clearTimeout(timer);
+    const existing = inFlightRequests.get(cacheKey);
+    if (existing) {
+      return existing as Promise<T>;
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error('所有静态数据源均不可用');
+  const run = (async (): Promise<T> => {
+    const candidates = orderedCandidates(customBaseUrl);
+    let lastError: unknown;
+
+    for (const { baseUrl } of candidates) {
+      const url = `${baseUrl}/${relPath.replace(/^\/+/, '')}`;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 9000);
+      try {
+        const res = await fetch(url, {
+          signal: controller.signal,
+          cache: forceRefresh ? 'no-cache' : 'default',
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} (${url})`);
+        }
+        const text = await res.text();
+        const head = text.trimStart().slice(0, 32).toLowerCase();
+        if (head.startsWith('<!doctype') || head.startsWith('<html')) {
+          throw new Error(`Received HTML instead of JSON from ${url}`);
+        }
+        const data = JSON.parse(text) as T;
+        memoryCache.set(cacheKey, { data, ts: Date.now() });
+        preferredBaseByCustom.set(customKey, baseUrl);
+        return data;
+      } catch (err) {
+        lastError = err;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('所有静态数据源均不可用');
+  })();
+
+  if (!forceRefresh) {
+    inFlightRequests.set(cacheKey, run);
+  }
+  try {
+    return await run;
+  } finally {
+    if (inFlightRequests.get(cacheKey) === run) {
+      inFlightRequests.delete(cacheKey);
+    }
+  }
 }
 
 export function clearStaticFeedCache(): void {
   memoryCache.clear();
+  inFlightRequests.clear();
+  preferredBaseByCustom.clear();
 }
 
 export async function fetchManifest(customBaseUrl?: string, forceRefresh = false): Promise<FeedManifest> {
@@ -113,7 +154,13 @@ export async function fetchChannelItems(
   forceRefresh = false,
 ): Promise<RepoItem[]> {
   const doc = await fetchJsonWithFallback<ChannelData>(`channels/${stackId}.json`, customBaseUrl, forceRefresh);
-  return doc.items ?? [];
+  const byId = new Map<string, RepoItem>();
+  for (const item of doc?.items ?? []) {
+    if (!item?.id) continue;
+    const key = item.id.toLowerCase();
+    if (!byId.has(key)) byId.set(key, item);
+  }
+  return Array.from(byId.values());
 }
 
 export async function fetchRollingCuratedPool(
@@ -131,8 +178,9 @@ export async function fetchRollingCuratedPool(
   );
 
   for (const res of settled) {
-    if (res.status !== 'fulfilled') continue;
+    if (res.status !== 'fulfilled' || !res.value) continue;
     for (const item of res.value.items ?? []) {
+      if (!item?.id) continue;
       const key = item.id.toLowerCase();
       if (!byId.has(key)) {
         byId.set(key, item);
@@ -147,7 +195,8 @@ export async function fetchRollingCuratedPool(
       customBaseUrl,
       forceRefresh,
     );
-    for (const item of latest.items ?? []) {
+    for (const item of latest?.items ?? []) {
+      if (!item?.id) continue;
       byId.set(item.id.toLowerCase(), item);
     }
   }
@@ -172,12 +221,14 @@ export async function probeDataSources(customBaseUrl?: string): Promise<SourcePr
           return { label, baseUrl, ok: false, latencyMs, error: `HTTP ${res.status}` };
         }
         const data = (await res.json()) as FeedManifest;
+        const ok = Boolean(data?.latestDaily);
         return {
           label,
           baseUrl,
-          ok: Boolean(data?.latestDaily),
+          ok,
           latencyMs,
           latestDaily: data?.latestDaily,
+          error: ok ? undefined : 'manifest.json 格式无效',
         };
       } catch (err) {
         return {

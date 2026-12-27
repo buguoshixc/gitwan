@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   BookOpenText,
   Compass,
@@ -10,7 +11,8 @@ import {
   User,
 } from 'lucide-react';
 import type { ActiveTab, ThemeKind } from './types/gitwan';
-import { REPO_GITHUB_URL, REPO_RELEASES_URL } from './lib/constants';
+import { REPO_GITHUB_URL, REPO_RELEASES_URL, rewriteImageUrl } from './lib/constants';
+import { isSafeHttpUrl } from './lib/safeHtml';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLogo } from './components/AppLogo';
 import { RepoDetailModal } from './components/RepoDetailModal';
@@ -31,6 +33,13 @@ const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
 
 function AppShell() {
   const { activeTab, setActiveTab, settings, setTheme, githubUser, toasts } = useApp();
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+
+  const rawAvatarUrl = githubUser?.avatarUrl
+    ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
+    : '';
+  const avatarFailed = Boolean(rawAvatarUrl && failedAvatarUrl === rawAvatarUrl);
+  const safeAvatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarUrl) ? rawAvatarUrl : '';
 
   const cycleTheme = () => {
     const idx = THEME_CYCLE.indexOf(settings.theme);
@@ -113,7 +122,7 @@ function AppShell() {
             <a
               href={REPO_RELEASES_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="hidden items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 lg:inline-flex"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="下载 Android 客户端"
@@ -125,10 +134,11 @@ function AppShell() {
             <a
               href={REPO_GITHUB_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-xl border p-1.5 transition-colors hover:opacity-85"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="GitHub 仓库"
+              aria-label="GitHub 仓库"
             >
               <Github className="h-4 w-4" />
             </a>
@@ -141,7 +151,21 @@ function AppShell() {
                 style={{ borderColor: 'var(--gw-accent)' }}
                 title={`已登录 @${githubUser.login}`}
               >
-                <img src={githubUser.avatarUrl} alt={githubUser.login} className="h-7 w-7 object-cover" />
+                {safeAvatarUrl ? (
+                  <img
+                    src={safeAvatarUrl}
+                    alt={githubUser.login}
+                    onError={() => setFailedAvatarUrl(rawAvatarUrl)}
+                    className="h-7 w-7 object-cover"
+                  />
+                ) : (
+                  <span
+                    className="flex h-7 w-7 items-center justify-center text-xs font-bold"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-primary)' }}
+                  >
+                    {githubUser.login.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -149,16 +173,17 @@ function AppShell() {
       </header>
 
       {/* Main Content */}
-      <div className="flex-1">
+      <main className="flex-1 pb-16 md:pb-0">
         {activeTab === 'discover' && <DiscoverPage />}
         {activeTab === 'daily' && <DailyPage />}
         {activeTab === 'subscribe' && <SubscribePage />}
         {activeTab === 'profile' && <ProfilePage />}
-      </div>
+      </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t backdrop-blur-md md:hidden"
+        aria-label="主导航"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--gw-card) 92%, transparent)',
           borderColor: 'var(--gw-border)',
@@ -188,11 +213,14 @@ function AppShell() {
 
       {/* Toast Stack */}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-4 bottom-20 z-[70] flex flex-col gap-2 sm:bottom-5">
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed right-4 bottom-20 left-4 z-[70] flex flex-col items-end gap-2 md:right-auto md:bottom-5 md:left-5 md:items-start"
+        >
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="max-w-sm rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg backdrop-blur-md"
+              className="w-full max-w-sm rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg backdrop-blur-md sm:w-auto"
               style={{
                 backgroundColor: 'var(--gw-card)',
                 borderColor:

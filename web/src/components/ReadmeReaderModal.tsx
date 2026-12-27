@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/core';
 import javascript from 'highlight.js/lib/languages/javascript';
 import typescript from 'highlight.js/lib/languages/typescript';
@@ -23,6 +22,7 @@ import {
   Minus,
   Moon,
   Plus,
+  RefreshCw,
   Sparkles,
   Sun,
   BookOpenText,
@@ -30,6 +30,7 @@ import {
 import type { ThemeKind } from '../types/gitwan';
 import { fetchReadmeWithChineseProbe, type ReadmeFetchBundle } from '../lib/githubApi';
 import { processReadme, slugifyHeading } from '../lib/readmePreprocessor';
+import { escapeHtmlAttr, isSafeHttpUrl, sanitizeRichHtml } from '../lib/safeHtml';
 import { useApp } from '../context/AppContext';
 import { AiCompanionDrawer } from './AiCompanionDrawer';
 
@@ -53,11 +54,30 @@ hljs.registerLanguage('html', xml);
 hljs.registerLanguage('xml', xml);
 hljs.registerLanguage('css', css);
 
+function formatChineseFileLabel(rawPath?: string): string {
+  const cleaned = (rawPath ?? '').trim();
+  if (!cleaned) return 'README_zh.md';
+  if (/^https?:\/\//i.test(cleaned)) {
+    try {
+      const parsed = new URL(cleaned);
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const blobIdx = parts.findIndex((p) => p === 'blob' || p === 'raw');
+      if (blobIdx >= 0 && parts.length > blobIdx + 2) {
+        return parts.slice(blobIdx + 2).join('/');
+      }
+      return parts[parts.length - 1] || 'README_zh.md';
+    } catch {
+      return 'README_zh.md';
+    }
+  }
+  return cleaned.replace(/^\.?\//, '');
+}
+
 function renderHighlightedMarkdown(
   markdown: string,
   repoCtx: { owner: string; repo: string; defaultBranch: string },
 ): string {
-  let headingCounter = 0;
+  const slugCounts = new Map<string, number>();
   const markedInstance = new Marked({
     gfm: true,
     breaks: false,
@@ -65,43 +85,56 @@ function renderHighlightedMarkdown(
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens);
         const plain = text.replace(/<[^>]+>/g, '');
-        const id = `${slugifyHeading(plain)}-${headingCounter++}`;
-        return `<h${depth} id="${id}">${text}</h${depth}>\n`;
+        const base = slugifyHeading(plain);
+        const count = slugCounts.get(base) ?? 0;
+        slugCounts.set(base, count + 1);
+        const id = count === 0 ? base : `${base}-${count}`;
+        return `<h${depth} id="${escapeHtmlAttr(id)}">${text}</h${depth}>\n`;
       },
       code({ text, lang }) {
-        const language = (lang ?? '').trim().toLowerCase();
+        const rawLang = (lang ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+        const safeLang = rawLang.replace(/[^a-z0-9_+-]/g, '');
         let highlighted = '';
-        if (language && hljs.getLanguage(language)) {
-          highlighted = hljs.highlight(text, { language }).value;
+        if (safeLang && hljs.getLanguage(safeLang)) {
+          highlighted = hljs.highlight(text, { language: safeLang }).value;
         } else {
           highlighted = text
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
         }
-        return `<pre><button type="button" class="gw-code-copy-btn" data-copy-code="1">复制</button><code class="hljs language-${language}">${highlighted}</code></pre>\n`;
+        const langClass = safeLang ? ` language-${escapeHtmlAttr(safeLang)}` : '';
+        return `<pre><code class="hljs${langClass}">${highlighted}</code></pre>\n`;
       },
       link({ href, title, tokens }) {
         const text = this.parser.parseInline(tokens);
-        let safeHref = (href ?? '#').trim();
-        const isAnchor = safeHref.startsWith('#');
-        const isMailOrExternal = /^(?:https?:\/\/|mailto:)/i.test(safeHref);
-        if (!isAnchor && !isMailOrExternal && safeHref.length > 0) {
-          const cleanRel = safeHref.replace(/^\.?\//, '');
-          safeHref = `https://github.com/${repoCtx.owner}/${repoCtx.repo}/blob/${repoCtx.defaultBranch}/${cleanRel}`;
+        let safeHref = (href ?? '').trim();
+        if (!safeHref) return text;
+        const lower = safeHref.toLowerCase();
+        if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:')) {
+          return text;
         }
-        const isExternal = /^https?:\/\//i.test(safeHref);
-        const titleAttr = title ? ` title="${title}"` : '';
-        const targetAttr = isExternal ? ' target="_blank" rel="noreferrer"' : '';
-        return `<a href="${safeHref}"${titleAttr}${targetAttr}>${text}</a>`;
+        const isAnchor = safeHref.startsWith('#');
+        if (safeHref.startsWith('//')) {
+          safeHref = `https:${safeHref}`;
+        } else if (!isAnchor && !/^https?:\/\//i.test(safeHref)) {
+          if (/^[a-z][a-z0-9+.-]*:/i.test(safeHref)) {
+            return text;
+          }
+          const cleanRel = safeHref.replace(/^\.?\//, '');
+          safeHref = `https://github.com/${encodeURIComponent(repoCtx.owner)}/${encodeURIComponent(repoCtx.repo)}/blob/${encodeURIComponent(repoCtx.defaultBranch)}/${cleanRel}`;
+        }
+        const isExternal = isSafeHttpUrl(safeHref);
+        if (!isAnchor && !isExternal) return text;
+        const titleAttr = title ? ` title="${escapeHtmlAttr(title)}"` : '';
+        const targetAttr = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+        return `<a href="${escapeHtmlAttr(safeHref)}"${titleAttr}${targetAttr}>${text}</a>`;
       },
     },
   });
 
   const rawHtml = markedInstance.parse(markdown) as string;
-  return DOMPurify.sanitize(rawHtml, {
-    ADD_ATTR: ['target', 'rel', 'data-copy-code', 'id', 'align', 'loading'],
-  });
+  return sanitizeRichHtml(rawHtml);
 }
 
 export function ReadmeReaderModal() {
@@ -117,37 +150,55 @@ export function ReadmeReaderModal() {
     showToast,
   } = useApp();
 
-  const [bundle, setBundle] = useState<ReadmeFetchBundle | null>(null);
+  const [bundleState, setBundleState] = useState<{ repoId: string; data: ReadmeFetchBundle } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryState, setRetryState] = useState<{ repoId: string; count: number }>({ repoId: '', count: 0 });
   const [useChinese, setUseChinese] = useState(false);
   const [badgesExpanded, setBadgesExpanded] = useState(false);
   const [showTocMobile, setShowTocMobile] = useState(false);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
-  const contentRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   const repo = activeReaderRepo;
+  const bundle = repo && bundleState?.repoId === repo.id ? bundleState.data : null;
 
   useEffect(() => {
-    if (!repo) return;
+    if (!repo) {
+      setBundleState(null);
+      setLoading(false);
+      setError(null);
+      setUseChinese(false);
+      setBadgesExpanded(false);
+      setShowTocMobile(false);
+      setShowAiDrawer(false);
+      return;
+    }
+
     let cancelled = false;
     setError(null);
+    setBadgesExpanded(false);
     setShowAiDrawer(false);
     setShowTocMobile(false);
 
+    const isForceRetry = retryState.repoId === repo.id && retryState.count > 0;
     const cached = offlineReadmes[repo.id.toLowerCase()];
-    if (cached) {
-      setBundle({
-        originalMarkdown: cached.originalMarkdown,
-        chineseMarkdown: cached.chineseMarkdown,
-        chineseFilePath: cached.chineseFilePath,
+    if (cached && !isForceRetry) {
+      setBundleState({
+        repoId: repo.id,
+        data: {
+          originalMarkdown: cached.originalMarkdown,
+          chineseMarkdown: cached.chineseMarkdown,
+          chineseFilePath: cached.chineseFilePath,
+        },
       });
       setUseChinese(Boolean(cached.chineseMarkdown));
       setLoading(false);
       return;
     }
 
-    setBundle(null);
+    setBundleState(null);
     setLoading(true);
     fetchReadmeWithChineseProbe({
       owner: repo.owner,
@@ -157,7 +208,7 @@ export function ReadmeReaderModal() {
     })
       .then((res) => {
         if (cancelled) return;
-        setBundle(res);
+        setBundleState({ repoId: repo.id, data: res });
         setUseChinese(Boolean(res.chineseMarkdown));
         saveOfflineReadme({
           repoId: repo.id,
@@ -178,29 +229,27 @@ export function ReadmeReaderModal() {
     return () => {
       cancelled = true;
     };
-  }, [repo?.id]);
+  }, [repo?.id, retryState.repoId, retryState.count]);
 
-  // Wire up one-click copy on code blocks
+  // Reset scroll to top when switching repos or toggling English/Chinese
   useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-    const onClick = async (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target || target.dataset.copyCode !== '1') return;
-      const code = target.parentElement?.querySelector('code')?.textContent ?? '';
-      try {
-        await navigator.clipboard.writeText(code);
-        target.textContent = '已复制 ✓';
-        window.setTimeout(() => {
-          target.textContent = '复制';
-        }, 1600);
-      } catch {
-        showToast('复制失败', 'error');
-      }
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [repo?.id, useChinese]);
+
+  // Handle Escape key cleanly (AI drawer -> mobile TOC -> close reader)
+  useEffect(() => {
+    if (!repo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showAiDrawer) setShowAiDrawer(false);
+      else if (showTocMobile) setShowTocMobile(false);
+      else closeReadmeReader();
     };
-    el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
-  }, [bundle, useChinese, settings.theme, showToast]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [repo, showAiDrawer, showTocMobile, closeReadmeReader]);
 
   const activeMarkdown = useMemo(() => {
     if (!bundle) return '';
@@ -228,13 +277,93 @@ export function ReadmeReaderModal() {
     });
   }, [processed, repo]);
 
+  // Post-sanitization DOM enhancement: wrap <pre> blocks with non-spoofable copy buttons
+  // and intercept internal #anchor links so they scroll locally without clobbering SPA hash.
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el || !renderedHtml) return;
+
+    const timers: number[] = [];
+    const pres = Array.from(el.querySelectorAll('pre'));
+    for (const pre of pres) {
+      if (pre.parentElement?.classList.contains('gw-code-wrap')) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'gw-code-wrap';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gw-code-copy-btn';
+      btn.textContent = '复制';
+      btn.setAttribute('aria-label', '复制代码');
+      pre.parentNode?.insertBefore(wrap, pre);
+      wrap.appendChild(btn);
+      wrap.appendChild(pre);
+    }
+
+    const onClick = async (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const copyBtn = target.closest('.gw-code-wrap > button.gw-code-copy-btn') as HTMLButtonElement | null;
+      if (copyBtn && el.contains(copyBtn)) {
+        const code = copyBtn.parentElement?.querySelector('pre code')?.textContent ?? '';
+        try {
+          await navigator.clipboard.writeText(code);
+          copyBtn.textContent = '已复制 ✓';
+          const timerId = window.setTimeout(() => {
+            copyBtn.textContent = '复制';
+          }, 1600);
+          timers.push(timerId);
+        } catch {
+          showToast('复制失败', 'error');
+        }
+        return;
+      }
+
+      const anchor = target.closest('a[href^="#"]') as HTMLAnchorElement | null;
+      if (anchor && el.contains(anchor)) {
+        const rawHash = anchor.getAttribute('href')?.slice(1) ?? '';
+        if (!rawHash) return;
+        e.preventDefault();
+        let decoded = rawHash;
+        try {
+          decoded = decodeURIComponent(rawHash);
+        } catch {
+          // keep rawHash
+        }
+        const normalizedSlug = slugifyHeading(decoded);
+        const headings = Array.from(el.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+        const targetHeading =
+          headings.find((h) => h.id === decoded || h.id === rawHash) ??
+          headings.find((h) => h.id === normalizedSlug) ??
+          headings.find((h) => slugifyHeading(h.textContent ?? '') === normalizedSlug);
+        if (targetHeading) {
+          targetHeading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    };
+
+    el.addEventListener('click', onClick);
+    return () => {
+      el.removeEventListener('click', onClick);
+      for (const id of timers) window.clearTimeout(id);
+    };
+  }, [renderedHtml, repo?.id, showToast]);
+
   if (!repo) return null;
 
-  const scrollToHeading = (title: string) => {
+  const safeRepoUrl = isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : null;
+
+  const scrollToHeading = (tocIndex: number, title: string) => {
     const container = contentRef.current;
     if (!container) return;
     const headings = Array.from(container.querySelectorAll('h1, h2, h3'));
-    const match = headings.find((h) => h.textContent?.trim() === title.trim());
+    const targetSlug = slugifyHeading(title);
+    const byIndex = headings[tocIndex];
+    const match =
+      (byIndex && slugifyHeading(byIndex.textContent ?? '') === targetSlug ? byIndex : null) ??
+      byIndex ??
+      headings.find((h) => h.id === targetSlug || slugifyHeading(h.textContent ?? '') === targetSlug) ??
+      headings.find((h) => h.textContent?.trim() === title.trim());
     if (match) {
       match.scrollIntoView({ behavior: 'smooth', block: 'start' });
       setShowTocMobile(false);
@@ -249,6 +378,9 @@ export function ReadmeReaderModal() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${repo.id} README 阅读器`}
       className="fixed inset-0 z-[55] flex flex-col"
       style={{ backgroundColor: 'var(--gw-canvas)', color: 'var(--gw-ink-primary)' }}
     >
@@ -261,7 +393,7 @@ export function ReadmeReaderModal() {
           <button
             type="button"
             onClick={closeReadmeReader}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors hover:opacity-80"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors hover:opacity-80"
             style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-primary)' }}
           >
             <ArrowLeft className="h-4 w-4" />
@@ -269,9 +401,9 @@ export function ReadmeReaderModal() {
           </button>
           <div className="min-w-0">
             <div className="truncate font-mono text-xs font-bold sm:text-sm">{repo.id}</div>
-            <div className="hidden text-[11px] sm:block" style={{ color: 'var(--gw-ink-muted)' }}>
+            <div className="hidden truncate text-[11px] sm:block" style={{ color: 'var(--gw-ink-muted)' }}>
               {bundle?.chineseMarkdown
-                ? `已探测官方中文文档 (${bundle.chineseFilePath ?? 'README_zh.md'})`
+                ? `已探测官方中文文档 (${formatChineseFileLabel(bundle.chineseFilePath)})`
                 : '沉浸式原生 README 阅读器'}
             </div>
           </div>
@@ -369,22 +501,24 @@ export function ReadmeReaderModal() {
             type="button"
             onClick={() => setShowAiDrawer((v) => !v)}
             className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--gw-accent)' }}
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             <Sparkles className="h-3.5 w-3.5" />
             AI 伴读
           </button>
 
-          <a
-            href={repo.htmlUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold sm:inline-flex"
-            style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            原文
-          </a>
+          {safeRepoUrl && (
+            <a
+              href={safeRepoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold sm:inline-flex"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              原文
+            </a>
+          )}
         </div>
       </header>
 
@@ -404,11 +538,11 @@ export function ReadmeReaderModal() {
               文档目录
             </div>
             <nav className="space-y-1">
-              {processed.toc.map((h) => (
+              {processed.toc.map((h, idx) => (
                 <button
                   key={h.anchor}
                   type="button"
-                  onClick={() => scrollToHeading(h.title)}
+                  onClick={() => scrollToHeading(idx, h.title)}
                   className="block w-full truncate rounded-md py-1 text-left text-xs transition-colors hover:opacity-80"
                   style={{
                     paddingLeft: `${(h.level - 1) * 12 + 8}px`,
@@ -433,11 +567,11 @@ export function ReadmeReaderModal() {
               跳转到章节
             </div>
             <div className="space-y-1">
-              {processed.toc.map((h) => (
+              {processed.toc.map((h, idx) => (
                 <button
                   key={h.anchor}
                   type="button"
-                  onClick={() => scrollToHeading(h.title)}
+                  onClick={() => scrollToHeading(idx, h.title)}
                   className="block w-full truncate rounded-md py-1.5 text-left text-xs"
                   style={{
                     paddingLeft: `${(h.level - 1) * 12 + 8}px`,
@@ -452,7 +586,10 @@ export function ReadmeReaderModal() {
         )}
 
         {/* Markdown Article */}
-        <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8">
+        <main
+          ref={mainScrollRef}
+          className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8"
+        >
           <div className="mx-auto max-w-3xl">
             {loading && (
               <div className="space-y-3 py-12 text-center">
@@ -472,16 +609,34 @@ export function ReadmeReaderModal() {
                 style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
               >
                 <p style={{ color: 'var(--gw-danger)' }}>{error}</p>
-                <a
-                  href={repo.htmlUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-flex items-center gap-1 rounded-lg px-4 py-2 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent)' }}
-                >
-                  前往 GitHub 原页面阅读
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRetryState((prev) => ({
+                        repoId: repo.id,
+                        count: prev.repoId === repo.id ? prev.count + 1 : 1,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border px-4 py-2 text-xs font-bold"
+                    style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    重试加载
+                  </button>
+                  {safeRepoUrl && (
+                    <a
+                      href={safeRepoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg px-4 py-2 text-xs font-bold text-white"
+                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                    >
+                      前往 GitHub 原页面阅读
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 
@@ -533,16 +688,24 @@ export function ReadmeReaderModal() {
           </div>
         </main>
 
-        {/* AI Companion Side Drawer */}
+        {/* AI Companion Side Drawer — slide-over overlay below xl so README stays readable */}
         {showAiDrawer && processed && (
-          <div className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[390px] shadow-2xl sm:static sm:w-auto sm:shadow-none">
-            <AiCompanionDrawer
-              repo={repo}
-              markdown={activeMarkdown}
-              sections={processed.sections}
-              onClose={() => setShowAiDrawer(false)}
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setShowAiDrawer(false)}
+              className="fixed inset-0 z-20 bg-black/40 backdrop-blur-[1px] xl:hidden"
             />
-          </div>
+            <div className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[390px] shadow-2xl xl:static xl:z-auto xl:w-[390px] xl:shrink-0 xl:shadow-none">
+              <AiCompanionDrawer
+                key={repo.id}
+                repo={repo}
+                markdown={activeMarkdown}
+                sections={processed.sections}
+                onClose={() => setShowAiDrawer(false)}
+              />
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -6,38 +6,163 @@ import type {
   OfflineReadmeCache,
   ReleaseRadarItem,
   RepoItem,
+  ThemeKind,
 } from '../types/gitwan';
 import { DEFAULT_SETTINGS } from './constants';
 
 const PREFIX = 'gitwan_web_v1_';
+const MAX_REPO_CACHE = 400;
+const MAX_OFFLINE_READMES = 25;
+const MAX_OFFLINE_TOTAL_CHARS = 1_200_000; // ~2.4 MB UTF-16 budget so critical data never starves
+const MAX_SINGLE_README_CHARS = 400_000;
 
-function readJson<T>(key: string, fallback: T): T {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function safeGetItem(fullKey: string): string | null {
   try {
-    const raw = localStorage.getItem(PREFIX + key);
+    return localStorage.getItem(fullKey);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(fullKey: string, value: string): boolean {
+  try {
+    localStorage.setItem(fullKey, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeRemoveItem(fullKey: string): void {
+  try {
+    localStorage.removeItem(fullKey);
+  } catch {
+    // Ignore storage access errors in restricted/private environments
+  }
+}
+
+function readArray<T>(key: string, fallback: T[]): T[] {
+  try {
+    const raw = safeGetItem(PREFIX + key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : fallback;
   } catch {
     return fallback;
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function readRecord<T>(key: string, fallback: Record<string, T>): Record<string, T> {
   try {
-    localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    const raw = safeGetItem(PREFIX + key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return isPlainObject(parsed) ? (parsed as Record<string, T>) : fallback;
   } catch {
-    // Ignore storage quota errors gracefully
+    return fallback;
   }
+}
+
+function writeJson(key: string, value: unknown): boolean {
+  try {
+    return safeSetItem(PREFIX + key, JSON.stringify(value));
+  } catch {
+    return false;
+  }
+}
+
+function dedupeCaseInsensitive(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+  }
+  return out;
+}
+
+function isValidTheme(val: unknown): val is ThemeKind {
+  return val === 'light' || val === 'dark' || val === 'sepia';
+}
+
+function getProtectedRepoKeys(): Set<string> {
+  const protectedKeys = new Set<string>();
+  for (const id of readArray<string>('starred_ids', [])) {
+    if (typeof id === 'string') protectedKeys.add(id.toLowerCase());
+  }
+  for (const id of readArray<string>('read_later_ids', [])) {
+    if (typeof id === 'string') protectedKeys.add(id.toLowerCase());
+  }
+  for (const col of readArray<LocalCollection>('collections', [])) {
+    if (isPlainObject(col) && Array.isArray(col.repoIds)) {
+      for (const id of col.repoIds) {
+        if (typeof id === 'string') protectedKeys.add(id.toLowerCase());
+      }
+    }
+  }
+  for (const id of Object.keys(readRecord<{ content: string; updatedAt: number }>('notes', {}))) {
+    protectedKeys.add(id.toLowerCase());
+  }
+  return protectedKeys;
+}
+
+function entryCharSize(entry: OfflineReadmeCache): number {
+  return (entry.originalMarkdown?.length ?? 0) + (entry.chineseMarkdown?.length ?? 0) + 128;
 }
 
 export const storage = {
   getSettings(): AppSettings {
-    const saved = readJson<Partial<AppSettings>>('settings', {});
+    const saved = readRecord<unknown>('settings', {});
     const today = new Date().toISOString().slice(0, 10);
-    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved };
-    if (merged.aiTokenDate !== today) {
-      merged.aiTokenDate = today;
-      merged.aiTokensUsedToday = 0;
-    }
+
+    const fontSize = Number(saved.readerFontSize);
+    const budget = Number(saved.aiDailyTokenBudget);
+    const usedToday = Number(saved.aiTokensUsedToday);
+    const tokenDate = typeof saved.aiTokenDate === 'string' && saved.aiTokenDate ? saved.aiTokenDate : today;
+    const subscribedStacks = Array.isArray(saved.subscribedStacks)
+      ? saved.subscribedStacks.filter((s): s is string => typeof s === 'string')
+      : [...DEFAULT_SETTINGS.subscribedStacks];
+
+    const merged: AppSettings = {
+      theme: isValidTheme(saved.theme) ? saved.theme : DEFAULT_SETTINGS.theme,
+      readerFontSize: Number.isFinite(fontSize)
+        ? Math.min(24, Math.max(12, fontSize))
+        : DEFAULT_SETTINGS.readerFontSize,
+      customDataBaseUrl:
+        typeof saved.customDataBaseUrl === 'string'
+          ? saved.customDataBaseUrl
+          : DEFAULT_SETTINGS.customDataBaseUrl,
+      imageProxyTemplate:
+        typeof saved.imageProxyTemplate === 'string'
+          ? saved.imageProxyTemplate
+          : DEFAULT_SETTINGS.imageProxyTemplate,
+      subscribedStacks,
+      privacyDisableInterestTracking:
+        typeof saved.privacyDisableInterestTracking === 'boolean'
+          ? saved.privacyDisableInterestTracking
+          : DEFAULT_SETTINGS.privacyDisableInterestTracking,
+      aiPresetId:
+        typeof saved.aiPresetId === 'string' && saved.aiPresetId
+          ? saved.aiPresetId
+          : DEFAULT_SETTINGS.aiPresetId,
+      aiBaseUrl:
+        typeof saved.aiBaseUrl === 'string' ? saved.aiBaseUrl : DEFAULT_SETTINGS.aiBaseUrl,
+      aiModel: typeof saved.aiModel === 'string' ? saved.aiModel : DEFAULT_SETTINGS.aiModel,
+      aiDailyTokenBudget:
+        Number.isFinite(budget) && budget >= 0 ? budget : DEFAULT_SETTINGS.aiDailyTokenBudget,
+      aiTokensUsedToday:
+        tokenDate === today && Number.isFinite(usedToday) && usedToday >= 0 ? usedToday : 0,
+      aiTokenDate: today,
+    };
     return merged;
   },
   saveSettings(settings: AppSettings): void {
@@ -45,130 +170,229 @@ export const storage = {
   },
 
   getGitHubToken(): string {
-    return localStorage.getItem(PREFIX + 'github_token') ?? '';
+    return safeGetItem(PREFIX + 'github_token') ?? '';
   },
   setGitHubToken(token: string): void {
     const clean = token.trim();
     if (!clean) {
-      localStorage.removeItem(PREFIX + 'github_token');
+      safeRemoveItem(PREFIX + 'github_token');
     } else {
-      localStorage.setItem(PREFIX + 'github_token', clean);
+      safeSetItem(PREFIX + 'github_token', clean);
     }
   },
 
   getAiApiKey(): string {
-    return localStorage.getItem(PREFIX + 'ai_api_key') ?? '';
+    return safeGetItem(PREFIX + 'ai_api_key') ?? '';
   },
   setAiApiKey(key: string): void {
     const clean = key.trim();
     if (!clean) {
-      localStorage.removeItem(PREFIX + 'ai_api_key');
+      safeRemoveItem(PREFIX + 'ai_api_key');
     } else {
-      localStorage.setItem(PREFIX + 'ai_api_key', clean);
+      safeSetItem(PREFIX + 'ai_api_key', clean);
     }
   },
 
   getRepoCache(): Record<string, RepoItem> {
-    return readJson<Record<string, RepoItem>>('repo_cache', {});
+    const raw = readRecord<RepoItem>('repo_cache', {});
+    const clean: Record<string, RepoItem> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (isPlainObject(v) && typeof v.id === 'string') {
+        clean[k.toLowerCase()] = v;
+      }
+    }
+    return clean;
   },
   upsertRepos(repos: RepoItem[]): Record<string, RepoItem> {
     const map = this.getRepoCache();
     for (const r of repos) {
-      map[r.id.toLowerCase()] = r;
+      if (!r?.id) continue;
+      const key = r.id.toLowerCase();
+      // Delete before re-inserting to maintain LRU insertion order
+      delete map[key];
+      map[key] = r;
     }
-    // Keep cache bounded to ~400 repos to avoid blowing localStorage quota
-    const entries = Object.entries(map);
-    if (entries.length > 400) {
-      const trimmed = Object.fromEntries(entries.slice(entries.length - 400));
-      writeJson('repo_cache', trimmed);
-      return trimmed;
+
+    const buildBounded = (maxTotal: number): Record<string, RepoItem> => {
+      const entries = Object.entries(map);
+      if (entries.length <= maxTotal) return map;
+      const protectedKeys = getProtectedRepoKeys();
+      const keptProtected: Array<[string, RepoItem]> = [];
+      const others: Array<[string, RepoItem]> = [];
+      for (const pair of entries) {
+        if (protectedKeys.has(pair[0])) keptProtected.push(pair);
+        else others.push(pair);
+      }
+      const remainingSlots = Math.max(0, maxTotal - keptProtected.length);
+      const keptOthers = remainingSlots > 0 ? others.slice(-remainingSlots) : [];
+      return Object.fromEntries([...keptProtected, ...keptOthers]);
+    };
+
+    for (const cap of [MAX_REPO_CACHE, 200, 100, 50]) {
+      const bounded = buildBounded(cap);
+      if (writeJson('repo_cache', bounded)) {
+        return bounded;
+      }
     }
-    writeJson('repo_cache', map);
-    return map;
+    return buildBounded(MAX_REPO_CACHE);
   },
 
   getStarredIds(): string[] {
-    return readJson<string[]>('starred_ids', []);
+    return dedupeCaseInsensitive(readArray<string>('starred_ids', []));
   },
   saveStarredIds(ids: string[]): void {
-    writeJson('starred_ids', Array.from(new Set(ids)));
+    writeJson('starred_ids', dedupeCaseInsensitive(ids));
   },
 
   getFollowedLogins(): string[] {
-    return readJson<string[]>('followed_logins', []);
+    return Array.from(
+      new Set(
+        readArray<string>('followed_logins', [])
+          .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+          .map((l) => l.trim().toLowerCase()),
+      ),
+    );
   },
   saveFollowedLogins(logins: string[]): void {
-    writeJson('followed_logins', Array.from(new Set(logins.map((l) => l.toLowerCase()))));
+    writeJson(
+      'followed_logins',
+      Array.from(new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean))),
+    );
   },
 
   getReadLaterIds(): string[] {
-    return readJson<string[]>('read_later_ids', []);
+    return dedupeCaseInsensitive(readArray<string>('read_later_ids', []));
   },
   saveReadLaterIds(ids: string[]): void {
-    writeJson('read_later_ids', Array.from(new Set(ids)));
+    writeJson('read_later_ids', dedupeCaseInsensitive(ids));
   },
 
   getCollections(): LocalCollection[] {
-    return readJson<LocalCollection[]>('collections', []);
+    return readArray<LocalCollection>('collections', []).filter(
+      (c) => isPlainObject(c) && typeof c.id === 'string' && typeof c.name === 'string' && Array.isArray(c.repoIds),
+    );
   },
   saveCollections(cols: LocalCollection[]): void {
     writeJson('collections', cols);
   },
 
   getNotes(): Record<string, { content: string; updatedAt: number }> {
-    return readJson<Record<string, { content: string; updatedAt: number }>>('notes', {});
+    const raw = readRecord<{ content: string; updatedAt: number }>('notes', {});
+    const clean: Record<string, { content: string; updatedAt: number }> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (isPlainObject(v) && typeof v.content === 'string') {
+        clean[k] = {
+          content: v.content,
+          updatedAt: Number.isFinite(v.updatedAt) ? v.updatedAt : Date.now(),
+        };
+      }
+    }
+    return clean;
   },
   saveNotes(notes: Record<string, { content: string; updatedAt: number }>): void {
     writeJson('notes', notes);
   },
 
   getCustomChannels(): CustomChannelRule[] {
-    return readJson<CustomChannelRule[]>('custom_channels', []);
+    return readArray<CustomChannelRule>('custom_channels', []).filter(
+      (c) => isPlainObject(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.query === 'string',
+    );
   },
   saveCustomChannels(channels: CustomChannelRule[]): void {
     writeJson('custom_channels', channels);
   },
 
   getInterestEvidences(): InterestEvidence[] {
-    return readJson<InterestEvidence[]>('interest_evidences', []);
+    return readArray<InterestEvidence>('interest_evidences', []).filter(
+      (e) =>
+        isPlainObject(e) &&
+        typeof e.key === 'string' &&
+        typeof e.label === 'string' &&
+        typeof e.weight === 'number' &&
+        Array.isArray(e.sourceRepos),
+    );
   },
   saveInterestEvidences(evidences: InterestEvidence[]): void {
     writeJson('interest_evidences', evidences);
   },
 
   getPinnedRadarRepos(): string[] {
-    return readJson<string[]>('radar_pinned', []);
+    return dedupeCaseInsensitive(readArray<string>('radar_pinned', []));
   },
   savePinnedRadarRepos(ids: string[]): void {
-    writeJson('radar_pinned', Array.from(new Set(ids)));
+    writeJson('radar_pinned', dedupeCaseInsensitive(ids));
   },
 
   getMutedRadarRepos(): string[] {
-    return readJson<string[]>('radar_muted', []);
+    return Array.from(
+      new Set(
+        readArray<string>('radar_muted', [])
+          .filter((i): i is string => typeof i === 'string' && i.trim().length > 0)
+          .map((i) => i.trim().toLowerCase()),
+      ),
+    );
   },
   saveMutedRadarRepos(ids: string[]): void {
-    writeJson('radar_muted', Array.from(new Set(ids.map((i) => i.toLowerCase()))));
+    writeJson(
+      'radar_muted',
+      Array.from(new Set(ids.map((i) => i.trim().toLowerCase()).filter(Boolean))),
+    );
   },
 
   getCachedReleases(): ReleaseRadarItem[] {
-    return readJson<ReleaseRadarItem[]>('radar_releases', []);
+    return readArray<ReleaseRadarItem>('radar_releases', []).filter(
+      (r) => isPlainObject(r) && typeof r.repoId === 'string' && typeof r.tagName === 'string',
+    );
   },
   saveCachedReleases(items: ReleaseRadarItem[]): void {
     writeJson('radar_releases', items);
   },
 
   getOfflineReadmes(): Record<string, OfflineReadmeCache> {
-    return readJson<Record<string, OfflineReadmeCache>>('offline_readmes', {});
+    const raw = readRecord<OfflineReadmeCache>('offline_readmes', {});
+    const clean: Record<string, OfflineReadmeCache> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (isPlainObject(v) && typeof v.repoId === 'string' && typeof v.originalMarkdown === 'string') {
+        clean[k.toLowerCase()] = v;
+      }
+    }
+    return clean;
   },
   saveOfflineReadme(entry: OfflineReadmeCache): void {
     const map = this.getOfflineReadmes();
-    map[entry.repoId.toLowerCase()] = entry;
-    // Keep latest 25 cached READMEs to respect browser 5MB quota
-    const entries = Object.values(map).sort((a, b) => b.cachedAt - a.cachedAt).slice(0, 25);
-    const next: Record<string, OfflineReadmeCache> = {};
-    for (const item of entries) {
-      next[item.repoId.toLowerCase()] = item;
+    const trimmedEntry: OfflineReadmeCache = {
+      ...entry,
+      originalMarkdown: entry.originalMarkdown.slice(0, MAX_SINGLE_README_CHARS),
+      chineseMarkdown: entry.chineseMarkdown?.slice(0, MAX_SINGLE_README_CHARS),
+    };
+    map[trimmedEntry.repoId.toLowerCase()] = trimmedEntry;
+
+    // Sort newest-first and trim to count + total character budget
+    const sorted = Object.values(map)
+      .sort((a, b) => b.cachedAt - a.cachedAt)
+      .slice(0, MAX_OFFLINE_READMES);
+
+    const budgeted: OfflineReadmeCache[] = [];
+    let totalChars = 0;
+    for (const item of sorted) {
+      const size = entryCharSize(item);
+      if (budgeted.length > 0 && totalChars + size > MAX_OFFLINE_TOTAL_CHARS) {
+        continue;
+      }
+      budgeted.push(item);
+      totalChars += size;
     }
-    writeJson('offline_readmes', next);
+
+    // Progressively evict oldest entries if QuotaExceededError still occurs
+    while (budgeted.length > 0) {
+      const next: Record<string, OfflineReadmeCache> = {};
+      for (const item of budgeted) {
+        next[item.repoId.toLowerCase()] = item;
+      }
+      if (writeJson('offline_readmes', next)) {
+        return;
+      }
+      budgeted.pop();
+    }
   },
 };

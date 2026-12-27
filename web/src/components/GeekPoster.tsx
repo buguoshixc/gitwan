@@ -2,7 +2,16 @@ import type { RepoItem } from '../types/gitwan';
 import { languageColor } from '../lib/constants';
 
 function hexToHsl(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
+  let clean = (hex ?? '').trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    clean = clean
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  }
+  if (!/^[0-9a-f]{6}$/i.test(clean)) {
+    return [239, 84, 67];
+  }
   const r = parseInt(clean.slice(0, 2), 16) / 255;
   const g = parseInt(clean.slice(2, 4), 16) / 255;
   const b = parseInt(clean.slice(4, 6), 16) / 255;
@@ -63,17 +72,21 @@ export function GeekPoster({ repo, compact = false }: { repo: RepoItem; compact?
         style={{ background: glow }}
       />
       {/* Repo typography */}
-      <div className="relative flex h-full flex-col justify-end p-3.5 pt-9">
-        <span className="truncate font-mono text-[11px] text-white/70">{repo.owner}</span>
+      <div
+        className={`relative flex h-full min-w-0 flex-col justify-end overflow-hidden ${
+          compact ? 'p-3 pt-10' : 'p-4 pt-10'
+        }`}
+      >
+        <span className="truncate font-mono text-[11px] text-white/75">{repo.owner}</span>
         <div
-          className={`mt-0.5 line-clamp-2 font-extrabold tracking-tight text-white leading-tight ${
-            compact ? 'text-[15px]' : 'text-[17px]'
+          className={`mt-0.5 line-clamp-2 break-words font-extrabold tracking-tight text-white leading-tight ${
+            compact ? 'text-[14.5px]' : 'text-[18px]'
           }`}
         >
           {repo.name}
         </div>
         {repo.highlights && repo.highlights.length > 0 && (
-          <div className="mt-2 inline-flex max-w-full">
+          <div className="mt-1.5 inline-flex max-w-full">
             <span className="truncate rounded-md border border-white/20 bg-white/14 px-2 py-0.5 text-[10.5px] font-semibold text-white">
               {repo.highlights[0]}
             </span>

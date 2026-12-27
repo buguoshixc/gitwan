@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -16,6 +16,19 @@ import { fetchReadmeWithChineseProbe } from '../lib/githubApi';
 import { fetchDailyBriefing, fetchManifest } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from '../components/GeekPoster';
+
+function dedupeRepos(items: RepoItem[]): RepoItem[] {
+  const seen = new Set<string>();
+  const out: RepoItem[] = [];
+  for (const item of items) {
+    if (!item?.id) continue;
+    const key = item.id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
 
 export function DailyPage() {
   const {
@@ -42,22 +55,63 @@ export function DailyPage() {
   const [cachedProgress, setCachedProgress] = useState({ done: 0, total: 0 });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  const requestIdRef = useRef(0);
+  const cacheSessionRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+      cacheSessionRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    setFailedImages({});
+  }, [settings.imageProxyTemplate]);
+
   const loadDaily = useCallback(
     async (date?: string, forceRefresh = false) => {
+      const reqId = ++requestIdRef.current;
+      // Cancel any in-flight offline README caching from the previous briefing
+      cacheSessionRef.current += 1;
+      setCachingOffline(false);
       setLoading(true);
       setError(null);
+      setFailedImages({});
+
       try {
         const mf = await fetchManifest(settings.customDataBaseUrl, forceRefresh);
-        const target = date ?? mf.latestDaily;
+        if (requestIdRef.current !== reqId) return;
+
+        const target = date || mf.latestDaily || mf.availableDailies?.[0] || '';
+        if (!target) {
+          throw new Error('暂无可用的每日早报数据');
+        }
+
         const daily = await fetchDailyBriefing(target, settings.customDataBaseUrl, forceRefresh);
+        if (requestIdRef.current !== reqId) return;
+
+        const items = dedupeRepos(Array.isArray(daily.items) ? daily.items : []);
+        const normalized: DailyBriefing = {
+          ...daily,
+          items,
+        };
+
         setManifest(mf);
         setSelectedDate(target);
-        setBriefing(daily);
-        cacheRepos(daily.items ?? []);
+        setBriefing(normalized);
+        cacheRepos(items);
       } catch (err) {
+        if (requestIdRef.current !== reqId) return;
+        setBriefing(null);
         setError(err instanceof Error ? err.message : '加载每日早报失败');
       } finally {
-        setLoading(false);
+        if (requestIdRef.current === reqId) {
+          setLoading(false);
+        }
       }
     },
     [settings.customDataBaseUrl, cacheRepos],
@@ -71,16 +125,18 @@ export function DailyPage() {
   const currentIndex = availableDates.indexOf(selectedDate);
   const hasNewer = currentIndex > 0;
   const hasOlder = currentIndex !== -1 && currentIndex < availableDates.length - 1;
+  const briefingItems = briefing?.items ?? [];
 
   const handleOfflineCacheAll = async () => {
-    const items = briefing?.items ?? [];
-    if (items.length === 0 || cachingOffline) return;
+    if (briefingItems.length === 0 || cachingOffline || loading) return;
+    const session = ++cacheSessionRef.current;
     setCachingOffline(true);
-    setCachedProgress({ done: 0, total: items.length });
+    setCachedProgress({ done: 0, total: briefingItems.length });
     let okCount = 0;
 
-    for (let i = 0; i < items.length; i++) {
-      const repo = items[i];
+    for (let i = 0; i < briefingItems.length; i++) {
+      if (cacheSessionRef.current !== session || !mountedRef.current) return;
+      const repo = briefingItems[i];
       try {
         const res = await fetchReadmeWithChineseProbe({
           owner: repo.owner,
@@ -88,6 +144,7 @@ export function DailyPage() {
           defaultBranch: repo.defaultBranch || 'main',
           token: githubToken,
         });
+        if (cacheSessionRef.current !== session || !mountedRef.current) return;
         saveOfflineReadme({
           repoId: repo.id,
           originalMarkdown: res.originalMarkdown,
@@ -97,12 +154,22 @@ export function DailyPage() {
         });
         okCount++;
       } catch {
-        // continue
+        // continue caching remaining items
       }
-      setCachedProgress({ done: i + 1, total: items.length });
+      if (cacheSessionRef.current !== session || !mountedRef.current) return;
+      setCachedProgress({ done: i + 1, total: briefingItems.length });
     }
+
+    if (cacheSessionRef.current !== session || !mountedRef.current) return;
     setCachingOffline(false);
-    showToast(`已缓存本期 ${okCount} / ${items.length} 篇 README 到浏览器本地`, 'success');
+    const tone =
+      okCount === 0 ? 'error' : okCount < briefingItems.length ? 'info' : 'success';
+    showToast(
+      okCount === 0
+        ? '本期 README 缓存失败，请检查网络连接或配置 GitHub PAT 后重试'
+        : `已缓存本期 ${okCount} / ${briefingItems.length} 篇 README 到浏览器本地`,
+      tone,
+    );
   };
 
   return (
@@ -138,6 +205,7 @@ export function DailyPage() {
               className="rounded-lg border p-1.5 transition-opacity disabled:opacity-35"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="前一期"
+              aria-label="前一期早报"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -149,8 +217,10 @@ export function DailyPage() {
               />
               <select
                 value={selectedDate}
+                disabled={loading || availableDates.length === 0}
                 onChange={(e) => void loadDaily(e.target.value)}
-                className="rounded-lg border py-1.5 pr-3 pl-8 text-xs font-bold outline-none"
+                aria-label="选择每日早报日期"
+                className="rounded-lg border py-1.5 pr-3 pl-8 text-xs font-bold outline-none disabled:opacity-50"
                 style={{
                   borderColor: 'var(--gw-border)',
                   backgroundColor: 'var(--gw-canvas)',
@@ -172,16 +242,19 @@ export function DailyPage() {
               className="rounded-lg border p-1.5 transition-opacity disabled:opacity-35"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="后一期"
+              aria-label="后一期早报"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
 
             <button
               type="button"
+              disabled={loading}
               onClick={() => void loadDaily(selectedDate || undefined, true)}
-              className="rounded-lg border p-1.5"
+              className="rounded-lg border p-1.5 transition-opacity disabled:opacity-50"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="强制刷新"
+              aria-label="强制刷新早报"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -202,15 +275,18 @@ export function DailyPage() {
             <p className="mt-2.5 text-sm leading-relaxed" style={{ color: 'var(--gw-ink-secondary)' }}>
               {briefing.summary}
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t" style={{ borderColor: 'var(--gw-border)' }}>
+            <div
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
+              style={{ borderColor: 'var(--gw-border)' }}
+            >
               <span className="text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
-                本期精选 {briefing.items.length} 个高潜力开源项目
+                本期精选 {briefingItems.length} 个高潜力开源项目
               </span>
               <button
                 type="button"
                 onClick={() => void handleOfflineCacheAll()}
-                disabled={cachingOffline}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors hover:opacity-85 disabled:opacity-60"
+                disabled={cachingOffline || loading || briefingItems.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors hover:opacity-85 disabled:opacity-50"
                 style={{
                   borderColor: 'var(--gw-accent)',
                   backgroundColor: 'var(--gw-accent-soft)',
@@ -231,16 +307,41 @@ export function DailyPage() {
       {error && (
         <div
           className="mt-5 rounded-2xl border p-6 text-center text-sm"
-          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
+          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
         >
-          {error}
+          <p className="font-medium" style={{ color: 'var(--gw-danger)' }}>
+            {error}
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadDaily(selectedDate || undefined, true)}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            重新加载
+          </button>
+        </div>
+      )}
+
+      {/* Empty state */}
+      {!loading && !error && briefing && briefingItems.length === 0 && (
+        <div
+          className="mt-5 rounded-2xl border p-8 text-center text-sm"
+          style={{
+            backgroundColor: 'var(--gw-card)',
+            borderColor: 'var(--gw-border)',
+            color: 'var(--gw-ink-muted)',
+          }}
+        >
+          本期早报暂未收录项目，请切换其他日期查看。
         </div>
       )}
 
       {/* Daily Feature Cards */}
-      {briefing && (
+      {briefing && briefingItems.length > 0 && (
         <div className="mt-5 space-y-4">
-          {briefing.items.map((repo: RepoItem, idx: number) => {
+          {briefingItems.map((repo: RepoItem, idx: number) => {
             const isStarred = starredIds.has(repo.id);
             const isReadLater = readLaterIds.includes(repo.id);
             const hasCover =
@@ -255,8 +356,17 @@ export function DailyPage() {
             return (
               <article
                 key={repo.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => openRepoDetail(repo)}
-                className="group grid cursor-pointer overflow-hidden rounded-2xl border transition-all hover:-translate-y-0.5 md:grid-cols-[290px_1fr]"
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openRepoDetail(repo);
+                  }
+                }}
+                className="group grid cursor-pointer overflow-hidden rounded-2xl border transition-all hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 md:grid-cols-[290px_1fr]"
                 style={{
                   backgroundColor: 'var(--gw-card)',
                   borderColor: 'var(--gw-border)',
@@ -391,7 +501,7 @@ export function DailyPage() {
                         openReadmeReader(repo);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                      style={{ backgroundColor: 'var(--gw-accent)' }}
+                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       精读 README

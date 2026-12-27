@@ -13,18 +13,40 @@ export interface ReadmeFetchBundle {
   chineseFilePath?: string;
 }
 
+export class GitHubApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'GitHubApiError';
+    this.status = status;
+  }
+}
+
 type RateLimitListener = (limit: GitHubRateLimit) => void;
 
 let rateLimitListener: RateLimitListener | null = null;
+
+const VALID_GITHUB_SEGMENT_RE = /^[A-Za-z0-9_.-]+$/;
+const DEFAULT_API_TIMEOUT_MS = 12_000;
+const RAW_README_TIMEOUT_MS = 4_500;
 
 export function setGitHubRateLimitListener(listener: RateLimitListener | null): void {
   rateLimitListener = listener;
 }
 
 function captureRateLimit(headers: Headers): void {
-  const limit = Number(headers.get('x-ratelimit-limit'));
-  const remaining = Number(headers.get('x-ratelimit-remaining'));
-  const reset = Number(headers.get('x-ratelimit-reset'));
+  const resource = (headers.get('x-ratelimit-resource') ?? '').toLowerCase();
+  // Only report primary API buckets (core / graphql) so Search's 30/min bucket never overwrites 5000/hr quota
+  if (resource && resource !== 'core' && resource !== 'graphql') return;
+
+  const limitRaw = headers.get('x-ratelimit-limit');
+  const remainingRaw = headers.get('x-ratelimit-remaining');
+  const resetRaw = headers.get('x-ratelimit-reset');
+  if (limitRaw === null || remainingRaw === null) return;
+
+  const limit = Number(limitRaw);
+  const remaining = Number(remainingRaw);
+  const reset = resetRaw !== null ? Number(resetRaw) : NaN;
   if (Number.isFinite(limit) && Number.isFinite(remaining) && limit > 0) {
     rateLimitListener?.({
       limit,
@@ -44,6 +66,82 @@ function buildAuthHeaders(token?: string, accept = 'application/vnd.github+json'
     headers.Authorization = `Bearer ${clean}`;
   }
   return headers;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_API_TIMEOUT_MS,
+): Promise<Response> {
+  const externalSignal = init.signal ?? undefined;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('GitHub 请求超时，请检查网络连接');
+    }
+    throw err;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+function parseValidRepoId(repoId: string): { owner: string; name: string } | null {
+  const trimmed = repoId.trim();
+  const parts = trimmed.split('/');
+  if (parts.length !== 2) return null;
+  const [owner, name] = parts;
+  if (!VALID_GITHUB_SEGMENT_RE.test(owner) || !VALID_GITHUB_SEGMENT_RE.test(name)) {
+    return null;
+  }
+  if (owner === '.' || owner === '..' || name === '.' || name === '..') {
+    return null;
+  }
+  return { owner, name };
+}
+
+function encodeBranchPath(branch: string): string {
+  return branch
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+function isSameRepoRawUrl(url: string, owner: string, repo: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.hostname.toLowerCase() !== 'raw.githubusercontent.com') return false;
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length < 4) return false;
+    return (
+      segments[0].toLowerCase() === owner.toLowerCase() &&
+      segments[1].toLowerCase() === repo.toLowerCase()
+    );
+  } catch {
+    return false;
+  }
 }
 
 interface RawGitHubRepo {
@@ -68,9 +166,10 @@ export function mapGitHubApiRepo(raw: RawGitHubRepo, isRealtimeSearch = true): R
   const name = raw.name ?? 'repo';
   const id = raw.full_name ?? `${owner}/${name}`;
   const desc = (raw.description ?? '').trim();
-  const license = raw.license?.spdx_id && raw.license.spdx_id !== 'NOASSERTION'
-    ? raw.license.spdx_id
-    : raw.license?.name ?? null;
+  const license =
+    raw.license?.spdx_id && raw.license.spdx_id !== 'NOASSERTION'
+      ? raw.license.spdx_id
+      : raw.license?.name ?? null;
 
   return {
     id,
@@ -102,24 +201,40 @@ export function mapGitHubApiRepo(raw: RawGitHubRepo, isRealtimeSearch = true): R
 }
 
 export function buildCustomChannelQuery(rule: CustomChannelRule): string {
+  const baseQuery = rule.query.trim();
   const parts: string[] = [];
-  if (rule.query.trim()) parts.push(rule.query.trim());
-  if (rule.lang && rule.lang.trim()) parts.push(`language:${rule.lang.trim()}`);
-  if (rule.minStars > 0) parts.push(`stars:>=${rule.minStars}`);
-  if (rule.days > 0) {
-    const since = new Date(Date.now() - rule.days * 86400_000).toISOString().slice(0, 10);
+  if (baseQuery) parts.push(baseQuery);
+
+  const lang = rule.lang?.trim();
+  if (lang && !/\blanguage:/i.test(baseQuery)) {
+    const formattedLang = /\s/.test(lang) ? `"${lang.replace(/"/g, '')}"` : lang;
+    parts.push(`language:${formattedLang}`);
+  }
+
+  const minStars = Number.isFinite(rule.minStars) ? Math.max(0, Math.round(rule.minStars)) : 0;
+  if (minStars > 0 && !/\bstars:/i.test(baseQuery)) {
+    parts.push(`stars:>=${minStars}`);
+  }
+
+  const days = Number.isFinite(rule.days) ? Math.min(3650, Math.max(0, Math.round(rule.days))) : 0;
+  if (days > 0 && !/\bpushed:/i.test(baseQuery)) {
+    const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
     parts.push(`pushed:>=${since}`);
   }
   return parts.join(' ').trim() || 'stars:>100';
 }
 
-export async function fetchCurrentUser(token: string): Promise<{ user: GitHubUserProfile; scopes: string[] }> {
-  const res = await fetch('https://api.github.com/user', {
+export async function fetchCurrentUser(
+  token: string,
+  signal?: AbortSignal,
+): Promise<{ user: GitHubUserProfile; scopes: string[] }> {
+  const res = await fetchWithTimeout('https://api.github.com/user', {
     headers: buildAuthHeaders(token),
+    signal,
   });
   captureRateLimit(res.headers);
   if (!res.ok) {
-    throw new Error(`GitHub 鉴权失败 (HTTP ${res.status})，请检查 PAT 是否有效`);
+    throw new GitHubApiError(`GitHub 鉴权失败 (HTTP ${res.status})，请检查 PAT 是否有效`, res.status);
   }
   const d = await res.json();
   const scopes = (res.headers.get('x-oauth-scopes') ?? '')
@@ -143,7 +258,14 @@ export async function fetchCurrentUser(token: string): Promise<{ user: GitHubUse
 
 export async function searchRepositories(
   query: string,
-  options: { token?: string; sort?: 'stars' | 'updated' | 'best-match'; perPage?: number; page?: number } = {},
+  options: {
+    token?: string;
+    sort?: 'stars' | 'updated' | 'best-match';
+    perPage?: number;
+    page?: number;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  } = {},
 ): Promise<RepoItem[]> {
   const params = new URLSearchParams({
     q: query,
@@ -154,81 +276,148 @@ export async function searchRepositories(
     params.set('sort', options.sort);
     params.set('order', 'desc');
   }
-  const res = await fetch(`https://api.github.com/search/repositories?${params.toString()}`, {
-    headers: buildAuthHeaders(options.token),
-  });
+  const res = await fetchWithTimeout(
+    `https://api.github.com/search/repositories?${params.toString()}`,
+    {
+      headers: buildAuthHeaders(options.token),
+      signal: options.signal,
+    },
+    options.timeoutMs ?? DEFAULT_API_TIMEOUT_MS,
+  );
   captureRateLimit(res.headers);
   if (!res.ok) {
-    if (res.status === 403) {
-      throw new Error('GitHub 搜索配额受限（未登录每分钟限 10 次），可在「我的」配置 PAT 提升配额');
+    if (res.status === 401) {
+      throw new GitHubApiError('GitHub Token 已失效，请重新登录或清除 PAT', 401);
     }
-    throw new Error(`GitHub 搜索失败 (HTTP ${res.status})`);
+    if (res.status === 403 || res.status === 429) {
+      const hasToken = Boolean(options.token?.trim());
+      throw new GitHubApiError(
+        hasToken
+          ? 'GitHub 搜索触发速率限制（每分钟限 30 次），请稍候片刻重试'
+          : 'GitHub 搜索配额受限（未登录每分钟限 10 次），可在「我的」配置 PAT 提升配额',
+        res.status,
+      );
+    }
+    if (res.status === 422) {
+      throw new GitHubApiError('检索语法无效或已达 GitHub 1,000 条结果上限', 422);
+    }
+    throw new GitHubApiError(`GitHub 搜索失败 (HTTP ${res.status})`, res.status);
   }
   const data = await res.json();
   return ((data.items as RawGitHubRepo[]) ?? []).map((item) => mapGitHubApiRepo(item, true));
 }
 
-export async function fetchRepoDetail(repoId: string, token?: string): Promise<RepoItem> {
-  const res = await fetch(`https://api.github.com/repos/${repoId}`, {
-    headers: buildAuthHeaders(token),
-  });
+export async function fetchRepoDetail(
+  repoId: string,
+  token?: string,
+  signal?: AbortSignal,
+): Promise<RepoItem> {
+  const parsed = parseValidRepoId(repoId);
+  if (!parsed) throw new GitHubApiError(`无效的仓库标识: ${repoId}`, 400);
+  const res = await fetchWithTimeout(
+    `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}`,
+    { headers: buildAuthHeaders(token), signal },
+  );
   captureRateLimit(res.headers);
-  if (!res.ok) throw new Error(`获取仓库信息失败 (HTTP ${res.status})`);
+  if (!res.ok) throw new GitHubApiError(`获取仓库信息失败 (HTTP ${res.status})`, res.status);
   return mapGitHubApiRepo((await res.json()) as RawGitHubRepo, false);
 }
 
-export async function fetchOwnerRepos(login: string, token?: string, perPage = 16): Promise<RepoItem[]> {
-  const res = await fetch(
+export async function fetchOwnerRepos(
+  login: string,
+  token?: string,
+  perPage = 16,
+  signal?: AbortSignal,
+): Promise<RepoItem[]> {
+  const res = await fetchWithTimeout(
     `https://api.github.com/users/${encodeURIComponent(login)}/repos?sort=updated&per_page=${perPage}`,
-    { headers: buildAuthHeaders(token) },
+    { headers: buildAuthHeaders(token), signal },
   );
   captureRateLimit(res.headers);
-  if (!res.ok) throw new Error(`加载 @${login} 仓库失败 (HTTP ${res.status})`);
+  if (!res.ok) throw new GitHubApiError(`加载 @${login} 仓库失败 (HTTP ${res.status})`, res.status);
   const items = (await res.json()) as RawGitHubRepo[];
   return items.map((r) => mapGitHubApiRepo(r, false));
 }
 
-export async function fetchMyStarredRepos(token: string, perPage = 60): Promise<RepoItem[]> {
-  const res = await fetch(
+export async function fetchMyStarredRepos(
+  token: string,
+  perPage = 60,
+  signal?: AbortSignal,
+): Promise<RepoItem[]> {
+  const res = await fetchWithTimeout(
     `https://api.github.com/user/starred?sort=created&direction=desc&per_page=${perPage}`,
-    { headers: buildAuthHeaders(token) },
+    { headers: buildAuthHeaders(token), signal },
   );
   captureRateLimit(res.headers);
-  if (!res.ok) throw new Error(`同步 Star 列表失败 (HTTP ${res.status})`);
+  if (!res.ok) throw new GitHubApiError(`同步 Star 列表失败 (HTTP ${res.status})`, res.status);
   const items = (await res.json()) as RawGitHubRepo[];
   return items.map((r) => mapGitHubApiRepo(r, false));
 }
 
-export async function setGitHubStar(repoId: string, star: boolean, token: string): Promise<void> {
-  const res = await fetch(`https://api.github.com/user/starred/${repoId}`, {
-    method: star ? 'PUT' : 'DELETE',
-    headers: buildAuthHeaders(token),
-  });
+export async function setGitHubStar(
+  repoId: string,
+  star: boolean,
+  token: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const parsed = parseValidRepoId(repoId);
+  if (!parsed) throw new GitHubApiError(`无效的仓库标识: ${repoId}`, 400);
+  const res = await fetchWithTimeout(
+    `https://api.github.com/user/starred/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}`,
+    {
+      method: star ? 'PUT' : 'DELETE',
+      headers: buildAuthHeaders(token),
+      signal,
+    },
+  );
   captureRateLimit(res.headers);
   if (!res.ok && res.status !== 204) {
-    throw new Error(`GitHub Star 同步失败 (HTTP ${res.status})`);
+    throw new GitHubApiError(`GitHub Star 同步失败 (HTTP ${res.status})`, res.status);
   }
 }
 
-export async function fetchMyFollowingLogins(token: string, perPage = 100): Promise<string[]> {
-  const res = await fetch(`https://api.github.com/user/following?per_page=${perPage}`, {
-    headers: buildAuthHeaders(token),
-  });
+export async function fetchMyFollowingLogins(
+  token: string,
+  perPage = 100,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const res = await fetchWithTimeout(
+    `https://api.github.com/user/following?per_page=${perPage}`,
+    { headers: buildAuthHeaders(token), signal },
+  );
   captureRateLimit(res.headers);
-  if (!res.ok) return [];
+  if (!res.ok) {
+    throw new GitHubApiError(`同步关注列表失败 (HTTP ${res.status})`, res.status);
+  }
   const items = (await res.json()) as Array<{ login?: string }>;
   return items.map((i) => (i.login ?? '').toLowerCase()).filter(Boolean);
 }
 
-export async function setGitHubFollow(login: string, follow: boolean, token: string): Promise<void> {
-  const res = await fetch(`https://api.github.com/user/following/${encodeURIComponent(login)}`, {
-    method: follow ? 'PUT' : 'DELETE',
-    headers: buildAuthHeaders(token),
-  });
+export async function setGitHubFollow(
+  login: string,
+  follow: boolean,
+  token: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `https://api.github.com/user/following/${encodeURIComponent(login)}`,
+    {
+      method: follow ? 'PUT' : 'DELETE',
+      headers: buildAuthHeaders(token),
+      signal,
+    },
+  );
   captureRateLimit(res.headers);
   if (!res.ok && res.status !== 204) {
-    throw new Error(`GitHub Follow 同步失败 (HTTP ${res.status})`);
+    throw new GitHubApiError(`GitHub Follow 同步失败 (HTTP ${res.status})`, res.status);
   }
+}
+
+function isMarkdownText(txt: string, minLen = 1): boolean {
+  const trimmed = txt.trim();
+  if (trimmed.length < minLen) return false;
+  const head = trimmed.slice(0, 32).toLowerCase();
+  return !head.startsWith('<!doctype') && !head.startsWith('<html');
 }
 
 export async function fetchReadmeWithChineseProbe(params: {
@@ -236,50 +425,68 @@ export async function fetchReadmeWithChineseProbe(params: {
   repo: string;
   defaultBranch: string;
   token?: string;
+  signal?: AbortSignal;
 }): Promise<ReadmeFetchBundle> {
-  const { owner, repo, defaultBranch, token } = params;
+  const { owner, repo, defaultBranch, token, signal } = params;
+  const parsed = parseValidRepoId(`${owner}/${repo}`);
+  if (!parsed) {
+    throw new GitHubApiError(`无效的仓库路径: ${owner}/${repo}`, 400);
+  }
+
+  const safeOwner = encodeURIComponent(parsed.owner);
+  const safeRepo = encodeURIComponent(parsed.name);
+  const safeBranch = encodeBranchPath(defaultBranch || 'main');
   let original = '';
 
+  // Try raw README.md / readme.md in parallel with a short timeout to avoid multi-minute hangs
   const rawCandidates = [
-    `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/README.md`,
-    `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/readme.md`,
+    `https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/${safeBranch}/README.md`,
+    `https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/${safeBranch}/readme.md`,
   ];
 
-  for (const url of rawCandidates) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        const txt = await res.text();
-        if (txt.trim().length > 0 && !txt.trimStart().startsWith('<!DOCTYPE')) {
-          original = txt;
-          break;
-        }
+  const rawResults = await Promise.allSettled(
+    rawCandidates.map(async (url) => {
+      const res = await fetchWithTimeout(url, { signal }, RAW_README_TIMEOUT_MS);
+      if (!res.ok) return null;
+      const txt = await res.text();
+      return isMarkdownText(txt, 1) ? txt : null;
+    }),
+  );
+
+  for (const r of rawResults) {
+    if (r.status === 'fulfilled' && r.value) {
+      original = r.value;
+      break;
+    }
+  }
+
+  // Fallback to GitHub Contents API with raw media type (supports private repos & files > 1 MB)
+  if (!original) {
+    const rawApiRes = await fetchWithTimeout(
+      `https://api.github.com/repos/${safeOwner}/${safeRepo}/readme`,
+      {
+        headers: buildAuthHeaders(token, 'application/vnd.github.raw+json'),
+        signal,
+      },
+      DEFAULT_API_TIMEOUT_MS,
+    );
+    captureRateLimit(rawApiRes.headers);
+    if (rawApiRes.ok) {
+      const txt = await rawApiRes.text();
+      if (isMarkdownText(txt, 1)) {
+        original = txt;
       }
-    } catch {
-      // continue fallback
+    } else if (rawApiRes.status === 401) {
+      throw new GitHubApiError('GitHub Token 已失效，请重新登录或清除 PAT', 401);
     }
   }
 
   if (!original) {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, {
-      headers: buildAuthHeaders(token),
-    });
-    captureRateLimit(res.headers);
-    if (res.ok) {
-      const data = await res.json();
-      if (typeof data.content === 'string') {
-        const cleanBase64 = data.content.replace(/\n/g, '');
-        const bytes = Uint8Array.from(atob(cleanBase64), (c) => c.charCodeAt(0));
-        original = new TextDecoder('utf-8').decode(bytes);
-      }
-    }
+    throw new Error(`无法加载 ${parsed.owner}/${parsed.name} 的 README 文档`);
   }
 
-  if (!original) {
-    throw new Error(`无法加载 ${owner}/${repo} 的 README 文档`);
-  }
-
-  const detectedLink = detectChineseReadmePath(original);
+  // Detect same-repo Chinese README link & probe candidates in parallel with short timeout
+  const detectedLink = detectChineseReadmePath(original, { owner: parsed.owner, repo: parsed.name });
   const zhCandidates = Array.from(
     new Set(
       [
@@ -293,37 +500,53 @@ export async function fetchReadmeWithChineseProbe(params: {
     ),
   );
 
+  const probeTasks = zhCandidates.map(async (candidate) => {
+    const url = resolveAssetUrl(candidate, {
+      owner: parsed.owner,
+      repo: parsed.name,
+      defaultBranch: defaultBranch || 'main',
+    });
+    // Enforce strict same-repo raw.githubusercontent.com boundary (prevents SSRF / spoofed docs)
+    if (!url || !isSameRepoRawUrl(url, parsed.owner, parsed.name)) {
+      return null;
+    }
+    try {
+      const res = await fetchWithTimeout(url, { signal }, RAW_README_TIMEOUT_MS);
+      if (!res.ok) return null;
+      const txt = await res.text();
+      if (isMarkdownText(txt, 60)) {
+        return { candidate, markdown: txt };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  const probeSettled = await Promise.allSettled(probeTasks);
   let chineseMarkdown: string | undefined;
   let chineseFilePath: string | undefined;
 
-  for (const candidate of zhCandidates) {
-    const url = resolveAssetUrl(candidate, { owner, repo, defaultBranch });
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        const txt = await res.text();
-        const head = txt.trimStart().slice(0, 32).toLowerCase();
-        if (txt.trim().length > 60 && !head.startsWith('<!doctype') && !head.startsWith('<html')) {
-          chineseMarkdown = txt;
-          chineseFilePath = candidate;
-          break;
-        }
-      }
-    } catch {
-      // try next candidate
+  for (const s of probeSettled) {
+    if (s.status === 'fulfilled' && s.value) {
+      chineseMarkdown = s.value.markdown;
+      chineseFilePath = s.value.candidate;
+      break;
     }
   }
 
   return { originalMarkdown: original, chineseMarkdown, chineseFilePath };
 }
 
-function buildBatchReleasesGraphQLQuery(repoIds: string[]): string {
+function buildBatchReleasesGraphQLQuery(repoIds: string[]): { query: string; count: number } {
   const lines = ['query GitWanReleaseRadar {'];
+  let count = 0;
   repoIds.forEach((repoId, i) => {
-    const [owner, name] = repoId.split('/');
-    if (!owner || !name) return;
+    const parsed = parseValidRepoId(repoId);
+    if (!parsed) return;
+    count++;
     lines.push(`
-  r${i}: repository(owner: "${owner.replace(/"/g, '')}", name: "${name.replace(/"/g, '')}") {
+  r${i}: repository(owner: ${JSON.stringify(parsed.owner)}, name: ${JSON.stringify(parsed.name)}) {
     nameWithOwner
     releases(first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
@@ -339,97 +562,177 @@ function buildBatchReleasesGraphQLQuery(repoIds: string[]): string {
   }`);
   });
   lines.push('}');
-  return lines.join('\n');
+  return { query: lines.join('\n'), count };
 }
 
 export async function fetchBatchReleases(
   repoIds: string[],
-  options: { token?: string; includePrerelease?: boolean; batchSize?: number } = {},
+  options: { token?: string; includePrerelease?: boolean; batchSize?: number; signal?: AbortSignal } = {},
 ): Promise<ReleaseRadarItem[]> {
-  const { token, includePrerelease = false, batchSize = 45 } = options;
-  if (repoIds.length === 0) return [];
+  const { token, includePrerelease = false, batchSize = 45, signal } = options;
+  const validRepoIds = repoIds.filter((id) => Boolean(parseValidRepoId(id)));
+  if (validRepoIds.length === 0) return [];
 
   if (token && token.trim().length > 0) {
     const results: ReleaseRadarItem[] = [];
-    for (let i = 0; i < repoIds.length; i += batchSize) {
-      const chunk = repoIds.slice(i, i + batchSize);
-      const query = buildBatchReleasesGraphQLQuery(chunk);
-      const res = await fetch('https://api.github.com/graphql', {
-        method: 'POST',
-        headers: {
-          ...buildAuthHeaders(token),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ query }),
-      });
-      captureRateLimit(res.headers);
-      if (!res.ok) continue;
-      const json = await res.json();
-      const data = (json?.data ?? {}) as Record<string, {
-        nameWithOwner?: string;
-        releases?: {
-          nodes?: Array<{
-            tagName?: string;
-            name?: string;
-            description?: string;
-            publishedAt?: string;
-            url?: string;
-            isPrerelease?: boolean;
-            isDraft?: boolean;
-          }>;
-        };
-      } | null>;
+    let succeededChunks = 0;
+    let lastError: Error | null = null;
 
-      for (const repoObj of Object.values(data)) {
-        if (!repoObj?.nameWithOwner) continue;
-        const nodes = repoObj.releases?.nodes ?? [];
-        for (const node of nodes) {
-          if (node.isDraft) continue;
-          if (!includePrerelease && node.isPrerelease) continue;
-          results.push({
-            repoId: repoObj.nameWithOwner,
-            tagName: node.tagName ?? '',
-            releaseName: node.name || node.tagName || '',
-            body: node.description ?? '',
-            publishedAt: node.publishedAt ?? '',
-            htmlUrl: node.url ?? `https://github.com/${repoObj.nameWithOwner}/releases`,
-            isPrerelease: Boolean(node.isPrerelease),
-            isDraft: Boolean(node.isDraft),
-          });
-          break;
+    for (let i = 0; i < validRepoIds.length; i += batchSize) {
+      const chunk = validRepoIds.slice(i, i + batchSize);
+      const { query, count } = buildBatchReleasesGraphQLQuery(chunk);
+      if (count === 0) continue;
+
+      try {
+        const res = await fetchWithTimeout('https://api.github.com/graphql', {
+          method: 'POST',
+          headers: {
+            ...buildAuthHeaders(token),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ query }),
+          signal,
+        });
+        captureRateLimit(res.headers);
+        if (!res.ok) {
+          lastError = new GitHubApiError(
+            res.status === 401
+              ? 'GitHub Token 已失效，请重新登录'
+              : res.status === 403 || res.status === 429
+                ? 'GitHub GraphQL 触发速率限制，请稍后再试'
+                : `GitHub GraphQL 查询失败 (HTTP ${res.status})`,
+            res.status,
+          );
+          if (res.status === 401) throw lastError;
+          continue;
         }
+        const json = await res.json();
+        succeededChunks++;
+        const data = (json?.data ?? {}) as Record<
+          string,
+          {
+            nameWithOwner?: string;
+            releases?: {
+              nodes?: Array<{
+                tagName?: string;
+                name?: string;
+                description?: string;
+                publishedAt?: string;
+                url?: string;
+                isPrerelease?: boolean;
+                isDraft?: boolean;
+              }>;
+            };
+          } | null
+        >;
+
+        for (const repoObj of Object.values(data)) {
+          if (!repoObj?.nameWithOwner) continue;
+          const nodes = repoObj.releases?.nodes ?? [];
+          for (const node of nodes) {
+            if (node.isDraft) continue;
+            if (!includePrerelease && node.isPrerelease) continue;
+            results.push({
+              repoId: repoObj.nameWithOwner,
+              tagName: node.tagName ?? '',
+              releaseName: node.name || node.tagName || '',
+              body: node.description ?? '',
+              publishedAt: node.publishedAt ?? '',
+              htmlUrl: node.url ?? `https://github.com/${repoObj.nameWithOwner}/releases`,
+              isPrerelease: Boolean(node.isPrerelease),
+              isDraft: Boolean(node.isDraft),
+            });
+            break;
+          }
+        }
+      } catch (err) {
+        if (err instanceof GitHubApiError && err.status === 401) throw err;
+        lastError = err instanceof Error ? err : new Error('GraphQL 请求失败');
       }
     }
+
+    if (succeededChunks === 0 && lastError) {
+      throw lastError;
+    }
+
     results.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     return results;
   }
 
-  // Guest fallback via REST (top 8 repos to protect unauthenticated rate limit)
-  const settled = await Promise.allSettled(
-    repoIds.slice(0, 8).map(async (repoId) => {
-      const res = await fetch(`https://api.github.com/repos/${repoId}/releases/latest`, {
-        headers: buildAuthHeaders(),
-      });
-      captureRateLimit(res.headers);
-      if (!res.ok) return null;
-      const d = await res.json();
-      if (d.draft || (!includePrerelease && d.prerelease)) return null;
-      return {
-        repoId,
-        tagName: String(d.tag_name ?? ''),
-        releaseName: String(d.name || d.tag_name || ''),
-        body: String(d.body ?? ''),
-        publishedAt: String(d.published_at ?? ''),
-        htmlUrl: String(d.html_url ?? `https://github.com/${repoId}/releases`),
-        isPrerelease: Boolean(d.prerelease),
-        isDraft: Boolean(d.draft),
-      } satisfies ReleaseRadarItem;
+  // Guest fallback via REST (top 8 repos to protect unauthenticated 60/hr rate limit)
+  type RestProbeResult =
+    | { kind: 'ok'; item: ReleaseRadarItem | null }
+    | { kind: 'error'; error: Error };
+
+  const settled = await Promise.all(
+    validRepoIds.slice(0, 8).map(async (repoId): Promise<RestProbeResult> => {
+      const parsed = parseValidRepoId(repoId);
+      if (!parsed) return { kind: 'ok', item: null };
+      const endpoint = includePrerelease
+        ? `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}/releases?per_page=5`
+        : `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}/releases/latest`;
+      try {
+        const res = await fetchWithTimeout(endpoint, {
+          headers: buildAuthHeaders(),
+          signal,
+        });
+        captureRateLimit(res.headers);
+        if (res.status === 404) {
+          return { kind: 'ok', item: null };
+        }
+        if (!res.ok) {
+          return {
+            kind: 'error',
+            error: new GitHubApiError(
+              res.status === 403 || res.status === 429
+                ? 'GitHub 游客 API 配额受限（60 次/小时），配置 PAT 可启用 5,000 次/小时 GraphQL 批量雷达'
+                : `加载 Release 失败 (HTTP ${res.status})`,
+              res.status,
+            ),
+          };
+        }
+        const raw = await res.json();
+        const candidates = Array.isArray(raw) ? raw : [raw];
+        for (const d of candidates) {
+          if (!d || typeof d !== 'object') continue;
+          if (d.draft || (!includePrerelease && d.prerelease)) continue;
+          return {
+            kind: 'ok',
+            item: {
+              repoId,
+              tagName: String(d.tag_name ?? ''),
+              releaseName: String(d.name || d.tag_name || ''),
+              body: String(d.body ?? ''),
+              publishedAt: String(d.published_at ?? ''),
+              htmlUrl: String(d.html_url ?? `https://github.com/${repoId}/releases`),
+              isPrerelease: Boolean(d.prerelease),
+              isDraft: Boolean(d.draft),
+            },
+          };
+        }
+        return { kind: 'ok', item: null };
+      } catch (err) {
+        return {
+          kind: 'error',
+          error: err instanceof Error ? err : new Error('加载 Release 失败'),
+        };
+      }
     }),
   );
 
   const out: ReleaseRadarItem[] = [];
+  let okCount = 0;
+  let firstError: Error | null = null;
   for (const s of settled) {
-    if (s.status === 'fulfilled' && s.value) out.push(s.value);
+    if (s.kind === 'ok') {
+      okCount++;
+      if (s.item) out.push(s.item);
+    } else if (!firstError) {
+      firstError = s.error;
+    }
+  }
+  if (okCount === 0 && firstError) {
+    throw firstError;
   }
   out.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   return out;

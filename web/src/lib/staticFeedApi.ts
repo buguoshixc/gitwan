@@ -121,7 +121,7 @@ export async function fetchRollingCuratedPool(
   forceRefresh = false,
 ): Promise<RepoItem[]> {
   const manifest = await fetchManifest(customBaseUrl, forceRefresh);
-  const weeks = (manifest.feedWeeks ?? []).slice(0, 6);
+  const weeks = (manifest.feedWeeks ?? []).slice(0, 8);
   const byId = new Map<string, RepoItem>();
 
   const settled = await Promise.allSettled(

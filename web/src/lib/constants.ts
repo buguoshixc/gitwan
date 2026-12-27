@@ -14,17 +14,74 @@ export interface BuiltInStack {
   shortName: string;
   emoji: string;
   description: string;
+  fallbackQueries: string[];
 }
 
 export const BUILT_IN_STACKS: BuiltInStack[] = [
-  { id: 'ai', name: 'AI & Agent', shortName: 'AI & Agent', emoji: '🤖', description: 'LLM、Agent、推理框架与多模态工具' },
-  { id: 'productivity', name: '效率工具', shortName: '效率工具', emoji: '⚡', description: 'CLI、终端增强、知识管理与自动化' },
-  { id: 'cross-platform', name: 'Flutter / 跨端', shortName: 'Flutter / 跨端', emoji: '📱', description: 'Flutter、Tauri、Electron 与移动跨端' },
-  { id: 'web', name: '前端 & Web', shortName: '前端 & Web', emoji: '🌐', description: 'TypeScript、React、Vue、CSS 动效与工程' },
-  { id: 'backend', name: '后端 & 云原生', shortName: '后端 & 云原生', emoji: '☁️', description: 'Go、数据库、K8s、Docker 与微服务' },
-  { id: 'rust-sys', name: 'Rust / 系统', shortName: 'Rust / 系统', emoji: '🦀', description: 'Rust、Zig、C/C++、编译器与底层设施' },
-  { id: 'hardware', name: '硬件 & 机器人', shortName: '硬件 & 机器人', emoji: '🦾', description: 'ESP32、ROS、嵌入式、IoT 与开源硬件' },
-  { id: 'fun-game', name: '游戏 & 创意', shortName: '游戏 & 创意', emoji: '🎮', description: '游戏引擎、Shader、生成艺术与极客整活' },
+  {
+    id: 'ai',
+    name: 'AI & Agent',
+    shortName: 'AI & Agent',
+    emoji: '🤖',
+    description: 'LLM、Agent、推理框架与多模态工具',
+    fallbackQueries: ['topic:llm stars:>80', 'topic:ai-agent stars:>50'],
+  },
+  {
+    id: 'productivity',
+    name: '效率工具',
+    shortName: '效率工具',
+    emoji: '⚡',
+    description: 'CLI、终端增强、知识管理与自动化',
+    fallbackQueries: ['topic:productivity stars:>80', 'topic:cli stars:>100'],
+  },
+  {
+    id: 'cross-platform',
+    name: 'Flutter / 跨端',
+    shortName: 'Flutter / 跨端',
+    emoji: '📱',
+    description: 'Flutter、Tauri、Electron 与移动跨端',
+    fallbackQueries: ['topic:flutter stars:>40', 'topic:tauri stars:>60'],
+  },
+  {
+    id: 'web',
+    name: '前端 & Web',
+    shortName: '前端 & Web',
+    emoji: '🌐',
+    description: 'TypeScript、React、Vue、CSS 动效与工程',
+    fallbackQueries: ['topic:typescript stars:>120', 'topic:nextjs stars:>80'],
+  },
+  {
+    id: 'backend',
+    name: '后端 & 云原生',
+    shortName: '后端 & 云原生',
+    emoji: '☁️',
+    description: 'Go、数据库、K8s、Docker 与微服务',
+    fallbackQueries: ['topic:golang stars:>100', 'topic:docker stars:>100'],
+  },
+  {
+    id: 'rust-sys',
+    name: 'Rust / 系统',
+    shortName: 'Rust / 系统',
+    emoji: '🦀',
+    description: 'Rust、Zig、C/C++、编译器与底层设施',
+    fallbackQueries: ['language:Rust stars:>80', 'language:Zig stars:>50'],
+  },
+  {
+    id: 'hardware',
+    name: '硬件 & 机器人',
+    shortName: '硬件 & 机器人',
+    emoji: '🦾',
+    description: 'ESP32、ROS、嵌入式、IoT 与开源硬件',
+    fallbackQueries: ['topic:robotics stars:>40', 'topic:esp32 stars:>40'],
+  },
+  {
+    id: 'fun-game',
+    name: '游戏 & 创意',
+    shortName: '游戏 & 创意',
+    emoji: '🎮',
+    description: '游戏引擎、Shader、生成艺术与极客整活',
+    fallbackQueries: ['topic:game-engine stars:>50', 'topic:gamedev stars:>50'],
+  },
 ];
 
 export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [

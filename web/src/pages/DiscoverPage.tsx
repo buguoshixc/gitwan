@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Languages,
+  Loader2,
   RefreshCw,
   Search,
   Shuffle,
@@ -15,6 +17,56 @@ import { rerankCandidates } from '../lib/interestEngine';
 import { fetchChannelItems, fetchRollingCuratedPool } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
 import { MasonryGrid } from '../components/MasonryGrid';
+
+const BATCH_SIZE = 24;
+const MAX_GITHUB_SEARCH_PAGE = 40; // GitHub Search API caps total results at 1,000
+
+interface LiveSearchContinuation {
+  queries: string[];
+  queryIndex: number;
+  nextPage: number;
+  sort: 'stars' | 'updated' | 'best-match';
+  appendTarget: 'top' | 'realtime';
+}
+
+function isoDaysAgo(days: number): string {
+  return new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+}
+
+function buildCuratedChannelLiveFallback(channel: string): LiveSearchContinuation {
+  if (channel === 'trending') {
+    return {
+      queries: [
+        `created:>=${isoDaysAgo(14)} stars:>50`,
+        `created:>=${isoDaysAgo(45)} stars:>100`,
+      ],
+      queryIndex: 0,
+      nextPage: 1,
+      sort: 'stars',
+      appendTarget: 'realtime',
+    };
+  }
+  if (channel === 'recommend') {
+    return {
+      queries: [
+        `pushed:>=${isoDaysAgo(30)} stars:>150`,
+        `created:>=${isoDaysAgo(60)} stars:>60`,
+      ],
+      queryIndex: 0,
+      nextPage: 1,
+      sort: 'stars',
+      appendTarget: 'realtime',
+    };
+  }
+  const stack = BUILT_IN_STACKS.find((s) => s.id === channel);
+  return {
+    queries: stack?.fallbackQueries?.length ? [...stack.fallbackQueries] : [`topic:${channel} stars:>50`],
+    queryIndex: 0,
+    nextPage: 1,
+    sort: 'stars',
+    appendTarget: 'realtime',
+  };
+}
 
 export function DiscoverPage() {
   const {
@@ -37,35 +89,84 @@ export function DiscoverPage() {
   const [aiExploreMode, setAiExploreMode] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [topBatch, setTopBatch] = useState<RepoItem[]>([]);
   const [previousBatch, setPreviousBatch] = useState<RepoItem[]>([]);
+  const [realtimeBatch, setRealtimeBatch] = useState<RepoItem[]>([]);
+  const [aiExpandQueries, setAiExpandQueries] = useState<string[]>([]);
+
   const curatedPoolRef = useRef<RepoItem[]>([]);
+  const curatedQueueRef = useRef<RepoItem[]>([]);
+  const curatedCursorRef = useRef(0);
+  const liveContinuationRef = useRef<LiveSearchContinuation | null>(null);
+  const topBatchRef = useRef<RepoItem[]>([]);
+  const previousBatchRef = useRef<RepoItem[]>([]);
+  const displayedIdsRef = useRef<Set<string>>(new Set());
   const seenRef = useRef<Set<string>>(new Set());
   const roundRef = useRef(0);
+  const requestIdRef = useRef(0);
+  const loadingMoreLockRef = useRef(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    topBatchRef.current = topBatch;
+  }, [topBatch]);
+
+  useEffect(() => {
+    previousBatchRef.current = previousBatch;
+  }, [previousBatch]);
+
+  const computeHasMore = useCallback(() => {
+    if (curatedCursorRef.current < curatedQueueRef.current.length) return true;
+    const live = liveContinuationRef.current;
+    return Boolean(live && live.queryIndex < live.queries.length);
+  }, []);
 
   const loadChannel = useCallback(
     async (channel: string, opts: { shuffle?: boolean; forceRefresh?: boolean } = {}) => {
       const { shuffle = false, forceRefresh = false } = opts;
+      const reqId = ++requestIdRef.current;
+      loadingMoreLockRef.current = false;
+
       setLoading(true);
+      setLoadingMore(false);
       setError(null);
+      setLoadMoreError(null);
       setStatusNotice(null);
+      setAiExpandQueries([]);
 
       try {
         let items: RepoItem[] = [];
+        let continuation: LiveSearchContinuation | null = null;
+        let isDirectLiveMode = false;
 
         if (channel.startsWith('custom:')) {
           const chId = channel.slice(7);
           const rule = customChannels.find((c) => c.id === chId);
           if (rule) {
-            items = await searchRepositories(buildCustomChannelQuery(rule), {
+            const q = buildCustomChannelQuery(rule);
+            items = await searchRepositories(q, {
               token: githubToken,
               sort: 'stars',
-              perPage: 24,
+              perPage: BATCH_SIZE,
+              page: 1,
             });
+            isDirectLiveMode = true;
+            if (items.length >= BATCH_SIZE) {
+              continuation = {
+                queries: [q],
+                queryIndex: 0,
+                nextPage: 2,
+                sort: 'stars',
+                appendTarget: 'top',
+              };
+            }
             setStatusNotice(`自定义频道「${rule.name}」实时检索结果`);
           }
         } else if (channel === 'recommend' || channel === 'trending') {
@@ -88,13 +189,25 @@ export function DiscoverPage() {
                 round: roundRef.current,
               });
             }
+            continuation = buildCuratedChannelLiveFallback(channel);
           } catch {
-            const since = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
-            items = await searchRepositories(`created:>${since} stars:>50`, {
+            const fallbackQuery = `created:>=${isoDaysAgo(14)} stars:>50`;
+            items = await searchRepositories(fallbackQuery, {
               token: githubToken,
               sort: 'stars',
-              perPage: 24,
+              perPage: BATCH_SIZE,
+              page: 1,
             });
+            isDirectLiveMode = true;
+            if (items.length >= BATCH_SIZE) {
+              continuation = {
+                queries: [fallbackQuery, `pushed:>=${isoDaysAgo(30)} stars:>150`],
+                queryIndex: 0,
+                nextPage: 2,
+                sort: 'stars',
+                appendTarget: 'top',
+              };
+            }
             setStatusNotice('静态数据池暂不可用，已自动回退到 GitHub 实时热门仓库');
           }
         } else {
@@ -107,36 +220,91 @@ export function DiscoverPage() {
               seenRepoIds: shuffle ? seenRef.current : undefined,
               round: roundRef.current,
             });
+            continuation = buildCuratedChannelLiveFallback(channel);
           } catch {
-            items = await searchRepositories(`topic:${channel} stars:>50`, {
+            const fallback = buildCuratedChannelLiveFallback(channel);
+            items = await searchRepositories(fallback.queries[0], {
               token: githubToken,
               sort: 'stars',
-              perPage: 24,
+              perPage: BATCH_SIZE,
+              page: 1,
             });
+            isDirectLiveMode = true;
+            if (items.length >= BATCH_SIZE) {
+              continuation = {
+                ...fallback,
+                nextPage: 2,
+                appendTarget: 'top',
+              };
+            } else if (fallback.queries.length > 1) {
+              continuation = {
+                ...fallback,
+                queryIndex: 1,
+                nextPage: 1,
+                appendTarget: 'top',
+              };
+            }
             setStatusNotice('以下结果来自 GitHub 实时搜索');
           }
         }
 
-        cacheRepos(items);
-        const batchSize = 24;
+        if (requestIdRef.current !== reqId) return;
 
-        if (shuffle && topBatch.length > 0) {
-          const topIds = new Set(topBatch.map((r) => r.id));
-          const fresh = items.filter((r) => !topIds.has(r.id)).slice(0, batchSize);
-          const nextTop = fresh.length > 0 ? fresh : items.slice(0, batchSize);
-          setPreviousBatch((prev) => [...topBatch, ...prev].slice(0, 48));
+        cacheRepos(items);
+
+        const prevTop = topBatchRef.current;
+        const prevOld = previousBatchRef.current;
+
+        if (shuffle && prevTop.length > 0) {
+          const topIds = new Set(prevTop.map((r) => r.id.toLowerCase()));
+          const fresh = items.filter((r) => !topIds.has(r.id.toLowerCase())).slice(0, BATCH_SIZE);
+          const nextTop = fresh.length > 0 ? fresh : items.slice(0, BATCH_SIZE);
+          const nextTopIds = new Set(nextTop.map((r) => r.id.toLowerCase()));
+          const mergedPrev: RepoItem[] = [];
+          const prevSeen = new Set<string>(nextTopIds);
+          for (const item of [...prevTop, ...prevOld]) {
+            const key = item.id.toLowerCase();
+            if (prevSeen.has(key)) continue;
+            prevSeen.add(key);
+            mergedPrev.push(item);
+            if (mergedPrev.length >= 48) break;
+          }
+
           setTopBatch(nextTop);
+          setPreviousBatch(mergedPrev);
+          setRealtimeBatch([]);
           nextTop.forEach((r) => seenRef.current.add(r.id));
+
+          displayedIdsRef.current = new Set([
+            ...nextTop.map((r) => r.id.toLowerCase()),
+            ...mergedPrev.map((r) => r.id.toLowerCase()),
+          ]);
+          curatedQueueRef.current = isDirectLiveMode
+            ? []
+            : items.filter((r) => !displayedIdsRef.current.has(r.id.toLowerCase()));
+          curatedCursorRef.current = 0;
         } else {
-          const first = items.slice(0, batchSize);
+          const first = items.slice(0, BATCH_SIZE);
           setTopBatch(first);
           setPreviousBatch([]);
+          setRealtimeBatch([]);
           seenRef.current = new Set(first.map((r) => r.id));
+
+          displayedIdsRef.current = new Set(first.map((r) => r.id.toLowerCase()));
+          curatedQueueRef.current = isDirectLiveMode ? [] : items;
+          curatedCursorRef.current = isDirectLiveMode ? 0 : first.length;
         }
+
+        liveContinuationRef.current = continuation;
+        setHasMore(computeHasMore());
       } catch (err) {
+        if (requestIdRef.current !== reqId) return;
         setError(err instanceof Error ? err.message : '加载内容池失败');
+        setHasMore(false);
       } finally {
-        setLoading(false);
+        if (requestIdRef.current === reqId) {
+          setLoading(false);
+        }
       }
     },
     [
@@ -146,7 +314,7 @@ export function DiscoverPage() {
       interestEvidences,
       followedLogins,
       cacheRepos,
-      topBatch,
+      computeHasMore,
     ],
   );
 
@@ -159,11 +327,17 @@ export function DiscoverPage() {
         return;
       }
 
+      const reqId = ++requestIdRef.current;
+      loadingMoreLockRef.current = false;
+
       const useAi = forceAi ?? aiExploreMode;
       setActiveSearchQuery(q);
       setLoading(true);
+      setLoadingMore(false);
       setError(null);
+      setLoadMoreError(null);
       setStatusNotice(null);
+      setAiExpandQueries([]);
 
       try {
         if (useAi) {
@@ -171,34 +345,179 @@ export function DiscoverPage() {
           const queries = await aiExtractExploreQueries(cfg, q);
           const mergedMap = new Map<string, RepoItem>();
           for (const gq of queries) {
-            const list = await searchRepositories(gq, { token: githubToken, sort: 'stars', perPage: 16 });
+            const list = await searchRepositories(gq, {
+              token: githubToken,
+              sort: 'stars',
+              perPage: 16,
+              page: 1,
+            });
             for (const item of list) mergedMap.set(item.id.toLowerCase(), item);
           }
           const candidates = Array.from(mergedMap.values());
           const curated = await aiCurateExploreResults(cfg, q, candidates);
+          if (requestIdRef.current !== reqId) return;
+
           cacheRepos(curated);
           setTopBatch(curated);
           setPreviousBatch([]);
+          setRealtimeBatch([]);
+          displayedIdsRef.current = new Set(curated.map((r) => r.id.toLowerCase()));
+          curatedQueueRef.current = [];
+          curatedCursorRef.current = 0;
+          liveContinuationRef.current = null;
+          setAiExpandQueries(queries);
+          setHasMore(false);
           setStatusNotice(`AI 自然语言探索已为你精选 ${curated.length} 个项目（检索式：${queries.join(' | ')}）`);
         } else {
           const items = await searchRepositories(q, {
             token: githubToken,
             sort: 'stars',
-            perPage: 24,
+            perPage: BATCH_SIZE,
+            page: 1,
           });
+          if (requestIdRef.current !== reqId) return;
+
           cacheRepos(items);
           setTopBatch(items);
           setPreviousBatch([]);
-          setStatusNotice(`GitHub 实时检索「${q}」共返回 ${items.length} 个原仓结果`);
+          setRealtimeBatch([]);
+          displayedIdsRef.current = new Set(items.map((r) => r.id.toLowerCase()));
+          curatedQueueRef.current = [];
+          curatedCursorRef.current = 0;
+          liveContinuationRef.current =
+            items.length >= BATCH_SIZE
+              ? {
+                  queries: [q],
+                  queryIndex: 0,
+                  nextPage: 2,
+                  sort: 'stars',
+                  appendTarget: 'top',
+                }
+              : null;
+          setHasMore(computeHasMore());
+          setStatusNotice(`GitHub 实时检索「${q}」原仓结果，下滑可继续加载更多`);
         }
       } catch (err) {
+        if (requestIdRef.current !== reqId) return;
         setError(err instanceof Error ? err.message : '检索失败');
+        setHasMore(false);
       } finally {
-        setLoading(false);
+        if (requestIdRef.current === reqId) {
+          setLoading(false);
+        }
       }
     },
-    [aiExploreMode, selectedChannel, loadChannel, getAiRuntimeConfig, githubToken, cacheRepos],
+    [aiExploreMode, selectedChannel, loadChannel, getAiRuntimeConfig, githubToken, cacheRepos, computeHasMore],
   );
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMoreLockRef.current) return;
+    if (!computeHasMore()) {
+      setHasMore(false);
+      return;
+    }
+
+    const reqId = requestIdRef.current;
+    loadingMoreLockRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      // Stage 1: Drain remaining items from the ranked static curated pool first (zero network cost)
+      const nextCurated: RepoItem[] = [];
+      const queue = curatedQueueRef.current;
+      let cursor = curatedCursorRef.current;
+
+      while (cursor < queue.length && nextCurated.length < BATCH_SIZE) {
+        const candidate = queue[cursor++];
+        const key = candidate.id.toLowerCase();
+        if (!displayedIdsRef.current.has(key)) {
+          displayedIdsRef.current.add(key);
+          seenRef.current.add(candidate.id);
+          nextCurated.push(candidate);
+        }
+      }
+      curatedCursorRef.current = cursor;
+
+      if (nextCurated.length > 0) {
+        if (previousBatchRef.current.length > 0) {
+          setPreviousBatch((prev) => [...prev, ...nextCurated]);
+        } else {
+          setTopBatch((prev) => [...prev, ...nextCurated]);
+        }
+        setHasMore(computeHasMore());
+        return;
+      }
+
+      // Stage 2: Seamlessly continue via GitHub Search API pagination
+      const live = liveContinuationRef.current;
+      if (!live || live.queryIndex >= live.queries.length) {
+        setHasMore(false);
+        return;
+      }
+
+      const freshItems: RepoItem[] = [];
+      let attempts = 0;
+
+      while (
+        live.queryIndex < live.queries.length &&
+        freshItems.length < BATCH_SIZE &&
+        attempts < 3
+      ) {
+        const query = live.queries[live.queryIndex];
+        const page = live.nextPage;
+        attempts += 1;
+
+        const fetched = await searchRepositories(query, {
+          token: githubToken,
+          sort: live.sort,
+          perPage: BATCH_SIZE,
+          page,
+        });
+
+        if (requestIdRef.current !== reqId) return;
+
+        for (const item of fetched) {
+          const key = item.id.toLowerCase();
+          if (!displayedIdsRef.current.has(key)) {
+            displayedIdsRef.current.add(key);
+            freshItems.push(item);
+          }
+        }
+
+        if (fetched.length < BATCH_SIZE || page >= MAX_GITHUB_SEARCH_PAGE) {
+          live.queryIndex += 1;
+          live.nextPage = 1;
+        } else {
+          live.nextPage = page + 1;
+        }
+
+        // If we already got a healthy chunk of fresh cards, stop here to conserve API rate limit
+        if (freshItems.length >= 8) break;
+      }
+
+      if (requestIdRef.current !== reqId) return;
+
+      if (freshItems.length > 0) {
+        cacheRepos(freshItems);
+        if (live.appendTarget === 'realtime') {
+          setRealtimeBatch((prev) => [...prev, ...freshItems]);
+        } else {
+          setTopBatch((prev) => [...prev, ...freshItems]);
+        }
+      }
+
+      setHasMore(computeHasMore());
+    } catch (err) {
+      if (requestIdRef.current !== reqId) return;
+      setLoadMoreError(err instanceof Error ? err.message : '加载更多失败');
+    } finally {
+      if (requestIdRef.current === reqId) {
+        loadingMoreLockRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [loading, githubToken, cacheRepos, computeHasMore]);
 
   // Initial load & channel change
   useEffect(() => {
@@ -218,30 +537,73 @@ export function DiscoverPage() {
     void runSearch(query, false);
   }, [pendingTopicSearch, consumePendingTopicSearch, runSearch]);
 
+  // Infinite scroll observer near page bottom
+  const totalLoadedCount = topBatch.length + previousBatch.length + realtimeBatch.length;
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || loading || loadingMore || !hasMore || loadMoreError) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { rootMargin: '420px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, loadingMore, hasMore, loadMoreError, totalLoadedCount, loadMore]);
+
   const hasUntranslatedRealtime = useMemo(
-    () => topBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched),
-    [topBatch],
+    () =>
+      topBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched) ||
+      previousBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched) ||
+      realtimeBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched),
+    [topBatch, previousBatch, realtimeBatch],
   );
 
   const handleBatchTranslate = async () => {
     if (translating) return;
+    const targets = [...topBatch, ...previousBatch, ...realtimeBatch].filter(
+      (r) => r.isRealtimeSearch && !r.aiEnriched,
+    );
+    if (targets.length === 0) return;
+
     setTranslating(true);
     try {
       const cfg = getAiRuntimeConfig();
-      const map = await aiBatchTranslateRepos(cfg, topBatch);
-      setTopBatch((prev) =>
-        prev.map((r) => {
+      const map = await aiBatchTranslateRepos(cfg, targets);
+      const applyTranslations = (list: RepoItem[]) =>
+        list.map((r) => {
           const hit = map[r.id.toLowerCase()];
           if (!hit) return r;
           return { ...r, zhTitle: hit.zhTitle, painPoint: hit.painPoint, aiEnriched: true };
-        }),
-      );
+        });
+
+      setTopBatch(applyTranslations);
+      setPreviousBatch(applyTranslations);
+      setRealtimeBatch(applyTranslations);
       showToast(`已为 ${Object.keys(map).length} 个项目生成中文极客卡片`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'AI 批量翻译失败', 'error');
     } finally {
       setTranslating(false);
     }
+  };
+
+  const handleExpandAiResults = () => {
+    if (aiExpandQueries.length === 0) return;
+    liveContinuationRef.current = {
+      queries: [...aiExpandQueries],
+      queryIndex: 0,
+      nextPage: 1,
+      sort: 'stars',
+      appendTarget: 'realtime',
+    };
+    setAiExpandQueries([]);
+    setHasMore(true);
+    void loadMore();
   };
 
   const handleShuffle = () => {
@@ -253,6 +615,16 @@ export function DiscoverPage() {
     void loadChannel(selectedChannel, { shuffle: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleTopicClick = useCallback(
+    (tag: string) => {
+      const q = `topic:${tag}`;
+      setSearchInput(q);
+      setAiExploreMode(false);
+      void runSearch(q, false);
+    },
+    [runSearch],
+  );
 
   return (
     <div className="mx-auto max-w-[1440px] px-3 pt-4 pb-24 sm:px-5 sm:pb-12">
@@ -356,9 +728,16 @@ export function DiscoverPage() {
               key={ch.id}
               type="button"
               onClick={() => {
+                const wasSearching = Boolean(activeSearchQuery);
                 setActiveSearchQuery(null);
                 setSearchInput('');
-                setSelectedChannel(ch.id);
+                if (selectedChannel === ch.id) {
+                  if (wasSearching) {
+                    void loadChannel(ch.id);
+                  }
+                } else {
+                  setSelectedChannel(ch.id);
+                }
               }}
               className="shrink-0 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all"
               style={{
@@ -383,7 +762,7 @@ export function DiscoverPage() {
             color: 'var(--gw-ink-secondary)',
           }}
         >
-          <span>{statusNotice || '当前为实时英文搜索原仓卡片，按需手动触发 AI 翻译，绝不后台偷跑 Token'}</span>
+          <span>{statusNotice || '当前包含实时英文搜索原仓卡片，按需手动触发 AI 翻译，绝不后台偷跑 Token'}</span>
           {hasUntranslatedRealtime && (
             <button
               type="button"
@@ -449,18 +828,25 @@ export function DiscoverPage() {
         </div>
       )}
 
+      {/* Empty State */}
+      {!loading && !error && totalLoadedCount === 0 && (
+        <div
+          className="mt-6 rounded-2xl border p-8 text-center"
+          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+        >
+          <p className="text-sm font-medium" style={{ color: 'var(--gw-ink-muted)' }}>
+            暂无匹配的开源项目，换个频道或关键词试试吧
+          </p>
+        </div>
+      )}
+
       {/* Top Batch Masonry */}
       {topBatch.length > 0 && (
         <div className="mt-4">
           <MasonryGrid
             items={topBatch}
             onOpen={openRepoDetail}
-            onTopicClick={(tag) => {
-              const q = `topic:${tag}`;
-              setSearchInput(q);
-              setAiExploreMode(false);
-              void runSearch(q, false);
-            }}
+            onTopicClick={handleTopicClick}
           />
         </div>
       )}
@@ -485,13 +871,136 @@ export function DiscoverPage() {
           <MasonryGrid
             items={previousBatch}
             onOpen={openRepoDetail}
-            onTopicClick={(tag) => {
-              const q = `topic:${tag}`;
-              setSearchInput(q);
-              setAiExploreMode(false);
-              void runSearch(q, false);
-            }}
+            onTopicClick={handleTopicClick}
           />
+        </div>
+      )}
+
+      {/* Curated Pool Exhausted -> Live GitHub Search Continuation */}
+      {realtimeBatch.length > 0 && (
+        <div className="mt-8">
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span
+                className="rounded-full border px-3.5 py-1 text-xs font-bold"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-card)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                以下来自 GitHub 实时检索 · 持续无限探索
+              </span>
+              {realtimeBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched) && (
+                <button
+                  type="button"
+                  onClick={() => void handleBatchTranslate()}
+                  disabled={translating}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold text-white disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--gw-accent)' }}
+                >
+                  <Languages className="h-3.5 w-3.5" />
+                  {translating ? 'AI 翻译中…' : 'AI 批量翻中文'}
+                </button>
+              )}
+            </div>
+            <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
+          </div>
+          <MasonryGrid
+            items={realtimeBatch}
+            onOpen={openRepoDetail}
+            onTopicClick={handleTopicClick}
+          />
+        </div>
+      )}
+
+      {/* Infinite Scroll Sentinel & Bottom Status Footer */}
+      {!loading && totalLoadedCount > 0 && (
+        <div ref={loadMoreSentinelRef} className="mt-8 flex flex-col items-center gap-3 py-4">
+          {loadingMore && (
+            <div
+              className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-card)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--gw-accent)' }} />
+              正在加载更多开源项目…
+            </div>
+          )}
+
+          {!loadingMore && loadMoreError && (
+            <div
+              className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border px-4 py-3 text-xs"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-card)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              <span style={{ color: 'var(--gw-danger)' }}>{loadMoreError}</span>
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-bold text-white"
+                style={{ backgroundColor: 'var(--gw-accent)' }}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                重试加载
+              </button>
+            </div>
+          )}
+
+          {!loadingMore && !loadMoreError && hasMore && (
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-bold transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-card)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              加载更多项目（已展示 {totalLoadedCount} 个）
+            </button>
+          )}
+
+          {!loadingMore && !loadMoreError && !hasMore && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+              <span>已展示全部 {totalLoadedCount} 个项目</span>
+              {aiExpandQueries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExpandAiResults}
+                  className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-bold transition-opacity hover:opacity-85"
+                  style={{
+                    borderColor: 'var(--gw-accent)',
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
+                >
+                  继续探索更多原仓结果
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-semibold transition-opacity hover:opacity-85"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-card)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+                回到顶部
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

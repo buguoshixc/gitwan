@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -41,13 +42,119 @@ class GitHubApi {
     required Dio dio,
     required Future<String?> Function() readToken,
     void Function(GitHubRateLimit limit)? onRateLimit,
+    Future<void> Function()? onUnauthorized,
   })  : _dio = dio,
         _readToken = readToken,
-        _onRateLimit = onRateLimit;
+        _onRateLimit = onRateLimit,
+        _onUnauthorized = onUnauthorized;
 
   final Dio _dio;
   final Future<String?> Function() _readToken;
   final void Function(GitHubRateLimit limit)? _onRateLimit;
+  final Future<void> Function()? _onUnauthorized;
+
+  static String formatError(Object error) {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 401) {
+        return 'GitHub 登录凭证已失效（HTTP 401），已自动回退游客模式，请前往「我的」重新登录';
+      }
+      if (status == 403) {
+        return 'GitHub API 请求频率已达上限（HTTP 403），登录后可提升至 5000 次/小时';
+      }
+      if (status == 404) {
+        return '未找到对应的 GitHub 仓库或资源（HTTP 404）';
+      }
+      if (status != null && status >= 500) {
+        return 'GitHub 服务暂时不可用（HTTP $status），请稍后重试';
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return '连接 GitHub 超时，请检查网络或前往设置配置代理';
+      }
+      if (error.type == DioExceptionType.connectionError) {
+        return '无法连接到 GitHub，请检查网络连接或代理设置';
+      }
+    }
+    return error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+  }
+
+  Options _publicOptions({String accept = 'application/vnd.github+json'}) {
+    return Options(
+      headers: <String, dynamic>{
+        'Accept': accept,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    );
+  }
+
+  static bool _looksLikeMarkdown(String text, {int minLength = 1}) {
+    final trimmed = text.trimLeft();
+    if (trimmed.length < minLength) return false;
+    final head = trimmed.length > 32 ? trimmed.substring(0, 32).toLowerCase() : trimmed.toLowerCase();
+    return !head.startsWith('<!doctype') && !head.startsWith('<html');
+  }
+
+  /// Races a list of plain-text URLs in parallel with a hard per-attempt timeout
+  /// so blocked hosts (e.g. raw.githubusercontent.com on restricted networks) never stall
+  /// reachable mirrors (e.g. cdn.jsdelivr.net).
+  Future<String?> _fetchFirstPlainText(
+    List<String> urls, {
+    Duration timeout = const Duration(seconds: 6),
+    int minLength = 1,
+  }) async {
+    if (urls.isEmpty) return null;
+    final completer = Completer<String?>();
+    final cancelTokens = <CancelToken>[];
+    var remaining = urls.length;
+
+    void finishIfExhausted() {
+      remaining--;
+      if (remaining <= 0 && !completer.isCompleted) {
+        completer.complete(null);
+      }
+    }
+
+    for (final url in urls) {
+      final cancelToken = CancelToken();
+      cancelTokens.add(cancelToken);
+      () async {
+        try {
+          final res = await _dio
+              .get<String>(
+                url,
+                cancelToken: cancelToken,
+                options: Options(
+                  responseType: ResponseType.plain,
+                  sendTimeout: timeout,
+                  receiveTimeout: timeout,
+                ),
+              )
+              .timeout(timeout);
+          final body = res.data ?? '';
+          if (res.statusCode == 200 && _looksLikeMarkdown(body, minLength: minLength)) {
+            if (!completer.isCompleted) {
+              completer.complete(body);
+              for (final ct in cancelTokens) {
+                if (ct != cancelToken && !ct.isCancelled) {
+                  ct.cancel('winner_found');
+                }
+              }
+            }
+            return;
+          }
+        } catch (_) {
+          if (!cancelToken.isCancelled) {
+            cancelToken.cancel('attempt_failed');
+          }
+        }
+        finishIfExhausted();
+      }();
+    }
+
+    return completer.future;
+  }
 
   Future<Options> _authOptions({String accept = 'application/vnd.github+json'}) async {
     final token = await _readToken();
@@ -273,90 +380,132 @@ class GitHubApi {
     required String defaultBranch,
   }) async {
     String original = '';
+    final branch = defaultBranch.trim().isEmpty ? 'main' : defaultBranch.trim();
 
-    // 1. Fetch primary README via raw first (saves REST quota), fallback to GitHub API
-    final rawCandidates = [
-      'https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/README.md',
-      'https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/readme.md',
+    // 1. Race jsDelivr CDN mirror + raw.githubusercontent.com (saves REST quota & survives
+    //    blocked raw.githubusercontent.com networks without a 12s+ connect stall)
+    final primaryCandidates = <String>[
+      'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/README.md',
+      'https://raw.githubusercontent.com/$owner/$repo/$branch/README.md',
+      'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/readme.md',
+      'https://raw.githubusercontent.com/$owner/$repo/$branch/readme.md',
     ];
-    for (final url in rawCandidates) {
-      try {
-        final res = await _dio.get<String>(
-          url,
-          options: Options(
-            responseType: ResponseType.plain,
-            receiveTimeout: const Duration(seconds: 10),
-          ),
-        );
-        if (res.statusCode == 200 && (res.data?.trim().isNotEmpty ?? false)) {
-          original = res.data!;
-          break;
-        }
-      } catch (_) {}
+    final raced = await _fetchFirstPlainText(
+      primaryCandidates,
+      timeout: const Duration(seconds: 6),
+    );
+    if (raced != null && raced.trim().isNotEmpty) {
+      original = raced;
     }
 
+    // 2. Fallback to GitHub REST /readme API (auto-retries anonymously if stored token is 401)
     if (original.isEmpty) {
-      try {
+      Future<String> fetchViaApi({required bool anonymous}) async {
         final res = await _dio.get<Map<String, dynamic>>(
           'https://api.github.com/repos/$owner/$repo/readme',
-          options: await _authOptions(),
+          options: anonymous ? _publicOptions() : await _authOptions(),
         );
         _captureRateLimit(res.headers);
         final content = res.data?['content']?.toString();
         if (content != null) {
-          original = utf8.decode(base64.decode(content.replaceAll('\n', '')), allowMalformed: true);
+          return utf8.decode(base64.decode(content.replaceAll('\n', '')), allowMalformed: true);
+        }
+        return '';
+      }
+
+      try {
+        original = await fetchViaApi(anonymous: false);
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 401) {
+          await _onUnauthorized?.call();
+          try {
+            original = await fetchViaApi(anonymous: true);
+          } catch (_) {}
         }
       } catch (_) {}
     }
 
     if (original.isEmpty) {
-      throw Exception('无法加载 $owner/$repo 的 README 文档');
+      throw Exception('无法加载 $owner/$repo 的 README 文档，请检查网络连接或点击下方 WebView 查看原文');
     }
 
-    // 2. Probe official Chinese README: link inside primary README first, then standard filenames
+    // 3. Probe official Chinese README in parallel (all candidates concurrently, <=3s total)
+    //    Prefer jsDelivr first in parallel so 404s resolve in ~150ms without waiting on blocked
+    //    raw.githubusercontent.com; only fall back to raw.githubusercontent.com if jsDelivr
+    //    had a transport error rather than clean 404s.
     final detectedLinkPath = ReadmePreprocessor.detectChineseReadmePath(original);
     final zhCandidates = <String>{
       ?detectedLinkPath,
       'README_zh.md',
       'README_CN.md',
+      'README.zh.md',
       'README.zh-CN.md',
       'README-zh.md',
       'README_zh-CN.md',
     }.toList();
 
-    String? zhContent;
-    String? zhPath;
-    for (final path in zhCandidates) {
-      final url = ReadmePreprocessor.resolveAssetUrl(
-        path,
-        owner: owner,
-        repo: repo,
-        defaultBranch: defaultBranch,
-      );
-      try {
-        final res = await _dio.get<String>(
-          url,
-          options: Options(
-            responseType: ResponseType.plain,
-            sendTimeout: const Duration(seconds: 4),
-            receiveTimeout: const Duration(seconds: 5),
-          ),
-        );
-        final body = res.data?.trimLeft() ?? '';
-        final lowerHead = body.length > 32 ? body.substring(0, 32).toLowerCase() : body.toLowerCase();
-        final looksLikeHtml = lowerHead.startsWith('<!doctype') || lowerHead.startsWith('<html');
-        if (res.statusCode == 200 && body.length > 60 && !looksLikeHtml) {
-          zhContent = res.data!;
-          zhPath = path;
-          break;
+    Future<({String? content, String? path, bool hadNetworkError})> probeBatch(bool useJsDelivr) async {
+      var hadNetworkError = false;
+      final futures = zhCandidates.map((path) async {
+        final cleanPath = path.trim().replaceFirst(RegExp(r'^\.?/+'), '');
+        final isExternalUrl = path.startsWith('http://') || path.startsWith('https://');
+        if (useJsDelivr && isExternalUrl) return null;
+        final url = useJsDelivr
+            ? 'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/$cleanPath'
+            : ReadmePreprocessor.resolveAssetUrl(
+                path,
+                owner: owner,
+                repo: repo,
+                defaultBranch: branch,
+              );
+        final cancelToken = CancelToken();
+        try {
+          final res = await _dio
+              .get<String>(
+                url,
+                cancelToken: cancelToken,
+                options: Options(
+                  responseType: ResponseType.plain,
+                  sendTimeout: const Duration(seconds: 3),
+                  receiveTimeout: const Duration(seconds: 3),
+                ),
+              )
+              .timeout(const Duration(seconds: 3));
+          final body = res.data ?? '';
+          if (res.statusCode == 200 && _looksLikeMarkdown(body, minLength: 60)) {
+            return (content: body, path: path);
+          }
+        } on DioException catch (e) {
+          if (!cancelToken.isCancelled) cancelToken.cancel('zh_probe_failed');
+          final code = e.response?.statusCode;
+          if (code == null || code >= 500) {
+            hadNetworkError = true;
+          }
+        } catch (_) {
+          if (!cancelToken.isCancelled) cancelToken.cancel('zh_probe_timeout');
+          hadNetworkError = true;
         }
-      } catch (_) {}
+        return null;
+      }).toList();
+
+      final results = await Future.wait(futures);
+      for (final hit in results) {
+        if (hit != null) {
+          return (content: hit.content, path: hit.path, hadNetworkError: false);
+        }
+      }
+      return (content: null, path: null, hadNetworkError: hadNetworkError);
+    }
+
+    var zhResult = await probeBatch(true);
+    if (zhResult.content == null && zhResult.hadNetworkError) {
+      zhResult = await probeBatch(false);
     }
 
     return ReadmeFetchBundle(
       originalMarkdown: original,
-      chineseMarkdown: zhContent,
-      chineseFilePath: zhPath,
+      chineseMarkdown: zhResult.content,
+      chineseFilePath: zhResult.path,
     );
   }
 
@@ -441,34 +590,43 @@ class GitHubApi {
     final token = await _readToken();
 
     if (token != null && token.trim().isNotEmpty) {
-      final allReleases = <ReleaseRadarItem>[];
-      for (var i = 0; i < repoIds.length; i += batchSize) {
-        final chunk = repoIds.sublist(i, (i + batchSize).clamp(0, repoIds.length));
-        final query = buildBatchReleasesGraphQLQuery(chunk);
-        final res = await _dio.post<Map<String, dynamic>>(
-          'https://api.github.com/graphql',
-          data: {'query': query},
-          options: await _authOptions(),
-        );
-        _captureRateLimit(res.headers);
-        final payload = res.data?['data'] as Map<String, dynamic>?;
-        if (payload != null) {
-          allReleases.addAll(
-            parseBatchReleasesResponse(payload, includePrerelease: includePrerelease),
+      try {
+        final allReleases = <ReleaseRadarItem>[];
+        for (var i = 0; i < repoIds.length; i += batchSize) {
+          final chunk = repoIds.sublist(i, (i + batchSize).clamp(0, repoIds.length));
+          final query = buildBatchReleasesGraphQLQuery(chunk);
+          final res = await _dio.post<Map<String, dynamic>>(
+            'https://api.github.com/graphql',
+            data: {'query': query},
+            options: await _authOptions(),
           );
+          _captureRateLimit(res.headers);
+          final payload = res.data?['data'] as Map<String, dynamic>?;
+          if (payload != null) {
+            allReleases.addAll(
+              parseBatchReleasesResponse(payload, includePrerelease: includePrerelease),
+            );
+          }
+        }
+        allReleases.sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+        return allReleases;
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 401) {
+          // Stored token expired/revoked: clear it and gracefully degrade to guest REST fallback
+          await _onUnauthorized?.call();
+        } else {
+          rethrow;
         }
       }
-      allReleases.sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
-      return allReleases;
     }
 
-    // Guest fallback: fetch top 8 pinned/recent repos via REST so radar still works cleanly
+    // Guest fallback: fetch top 8 pinned/recent repos via anonymous REST so radar still works cleanly
     final fallbackResults = <ReleaseRadarItem>[];
     for (final repoId in repoIds.take(8)) {
       try {
         final res = await _dio.get<Map<String, dynamic>>(
           'https://api.github.com/repos/$repoId/releases/latest',
-          options: await _authOptions(),
+          options: _publicOptions(),
         );
         _captureRateLimit(res.headers);
         final d = res.data;

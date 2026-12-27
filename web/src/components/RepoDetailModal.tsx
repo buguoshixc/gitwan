@@ -262,7 +262,7 @@ export function RepoDetailModal() {
         role="dialog"
         aria-modal="true"
         aria-label={repo.id}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 backdrop-blur-sm sm:p-5"
+        className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/60 p-0 backdrop-blur-sm sm:p-5"
         onClick={closeRepoDetail}
       >
         <div
@@ -323,7 +323,7 @@ export function RepoDetailModal() {
           </div>
 
           {/* Scrollable body */}
-          <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div ref={bodyScrollRef} className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
             {/* Multi-image carousel or Geek Poster */}
             <div
               className="relative overflow-hidden rounded-xl border"

@@ -88,6 +88,7 @@ final githubApiProvider = Provider<GitHubApi>(
     dio: ref.watch(dioProvider),
     readToken: () => ref.read(secureStoreProvider).read(SecureKeys.githubToken),
     onRateLimit: (limit) => ref.read(rateLimitProvider.notifier).state = limit,
+    onUnauthorized: () => ref.read(authProvider.notifier).handleUnauthorizedToken(),
   ),
 );
 
@@ -166,8 +167,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = AuthState(user: res.user, authMethod: method, scopes: res.scopes);
       unawaited(syncStarsAndFollowing());
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: '登录态已失效，请重新授权');
+      final isUnauthorized = e is DioException && e.response?.statusCode == 401;
+      if (isUnauthorized) {
+        // Revoked/expired token: clear immediately so subsequent API/GraphQL/README calls
+        // don't keep failing with 401 while the UI shows guest mode.
+        await store.delete(SecureKeys.githubToken);
+        await store.delete(SecureKeys.githubAuthMethod);
+        _ref.read(rateLimitProvider.notifier).state = null;
+        state = const AuthState(error: 'GitHub 登录态已失效，已自动切回游客模式，请重新授权');
+      } else {
+        state = state.copyWith(isLoading: false, error: '恢复登录态失败，请检查网络或重试');
+      }
     }
+  }
+
+  Future<void> handleUnauthorizedToken() async {
+    final store = _ref.read(secureStoreProvider);
+    await store.delete(SecureKeys.githubToken);
+    await store.delete(SecureKeys.githubAuthMethod);
+    _ref.read(rateLimitProvider.notifier).state = null;
+    state = const AuthState(error: 'GitHub 登录态已失效，已自动清除旧凭证，请重新授权');
   }
 
   Future<void> signInWithToken(String token, {required String method}) async {
@@ -210,6 +229,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final store = _ref.read(secureStoreProvider);
     await store.delete(SecureKeys.githubToken);
     await store.delete(SecureKeys.githubAuthMethod);
+    _ref.read(rateLimitProvider.notifier).state = null;
     state = const AuthState();
   }
 }

@@ -1,7 +1,28 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gitwan/core/storage/preferences_service.dart';
 import 'package:gitwan/data/api/github_api.dart';
 import 'package:gitwan/domain/models/repo_item.dart';
+
+class _StubAdapter implements HttpClientAdapter {
+  _StubAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+}
 
 void main() {
   group('GraphQL Batch Release Radar', () {
@@ -66,6 +87,103 @@ void main() {
       final withPre = GitHubApi.parseBatchReleasesResponse(mockResponse, includePrerelease: true);
       expect(withPre.length, 1);
       expect(withPre.first.tagName, '3.51.0-beta.1');
+    });
+
+    test('falls back to anonymous REST releases and invokes onUnauthorized on GraphQL 401', () async {
+      var unauthorizedCalled = 0;
+      String? token = 'expired-token';
+
+      final dio = Dio();
+      dio.httpClientAdapter = _StubAdapter((options) async {
+        if (options.path.contains('/graphql')) {
+          return ResponseBody.fromString(
+            jsonEncode({'message': 'Bad credentials'}),
+            401,
+            headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+          );
+        }
+        if (options.path.contains('/releases/latest')) {
+          expect(options.headers.containsKey('Authorization'), isFalse);
+          return ResponseBody.fromString(
+            jsonEncode({
+              'tag_name': 'v2.3.4',
+              'name': 'Release v2.3.4',
+              'body': 'Highlights',
+              'published_at': '2026-12-27T08:00:00Z',
+              'html_url': 'https://github.com/acme/demo/releases/tag/v2.3.4',
+              'prerelease': false,
+              'draft': false,
+            }),
+            200,
+            headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+          );
+        }
+        return ResponseBody.fromString('not found', 404);
+      });
+
+      final api = GitHubApi(
+        dio: dio,
+        readToken: () async => token,
+        onUnauthorized: () async {
+          unauthorizedCalled++;
+          token = null;
+        },
+      );
+
+      final items = await api.fetchBatchReleases(['acme/demo']);
+      expect(unauthorizedCalled, 1);
+      expect(items.length, 1);
+      expect(items.first.tagName, 'v2.3.4');
+    });
+
+    test('fetchReadmeWithChineseProbe succeeds via jsDelivr when raw.githubusercontent.com fails', () async {
+      final dio = Dio();
+      dio.httpClientAdapter = _StubAdapter((options) async {
+        final uri = options.uri.toString();
+        if (uri.contains('raw.githubusercontent.com')) {
+          throw DioException.connectionError(
+            requestOptions: options,
+            reason: 'Blocked raw host',
+          );
+        }
+        if (uri == 'https://cdn.jsdelivr.net/gh/acme/demo@main/README.md') {
+          return ResponseBody.fromString('# Demo Project\n\nSee [中文](README_zh.md).', 200);
+        }
+        if (uri == 'https://cdn.jsdelivr.net/gh/acme/demo@main/README_zh.md') {
+          return ResponseBody.fromString(
+            '# 示例项目\n\n这是一份超过六十个字符的完整官方中文说明文档，用于验证在 raw.githubusercontent.com 不可达时能够通过 jsDelivr 镜像正常探测并加载中文 README 文档内容。',
+            200,
+          );
+        }
+        return ResponseBody.fromString('Not Found', 404);
+      });
+
+      final api = GitHubApi(dio: dio, readToken: () async => null);
+      final bundle = await api.fetchReadmeWithChineseProbe(
+        owner: 'acme',
+        repo: 'demo',
+        defaultBranch: 'main',
+      );
+
+      expect(bundle.originalMarkdown, contains('# Demo Project'));
+      expect(bundle.hasOfficialChinese, isTrue);
+      expect(bundle.chineseFilePath, 'README_zh.md');
+    });
+
+    test('formatError maps HTTP 401/403 and timeouts into friendly Chinese text', () {
+      final err401 = DioException.badResponse(
+        statusCode: 401,
+        requestOptions: RequestOptions(path: '/graphql'),
+        response: Response(requestOptions: RequestOptions(path: '/graphql'), statusCode: 401),
+      );
+      expect(GitHubApi.formatError(err401), contains('401'));
+      expect(GitHubApi.formatError(err401), contains('游客模式'));
+
+      final errTimeout = DioException.connectionTimeout(
+        timeout: const Duration(seconds: 6),
+        requestOptions: RequestOptions(path: '/repos'),
+      );
+      expect(GitHubApi.formatError(errTimeout), contains('超时'));
     });
   });
 

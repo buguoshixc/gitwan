@@ -381,7 +381,7 @@ export function ReadmeReaderModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`${repo.id} README 阅读器`}
-      className="fixed inset-0 z-[55] flex flex-col"
+      className="fixed inset-0 z-[55] flex flex-col overscroll-contain"
       style={{ backgroundColor: 'var(--gw-canvas)', color: 'var(--gw-ink-primary)' }}
     >
       {/* Top reader toolbar */}

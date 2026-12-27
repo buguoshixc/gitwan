@@ -305,7 +305,7 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 100),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           // Multi-image Carousel + PhotoView full-screen zoom
           Hero(
@@ -652,21 +652,29 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
           ),
         ],
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: SizedBox(
-          width: double.infinity,
-          height: 50,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            onPressed: () => context.push('/reader', extra: repo),
-            icon: const Icon(Icons.menu_book_rounded),
-            label: const Text(
-              '沉浸阅读 README',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: palette.canvas,
+          border: Border(top: BorderSide(color: palette.cardBorder)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () => context.push('/reader', extra: repo),
+                icon: const Icon(Icons.menu_book_rounded),
+                label: const Text(
+                  '沉浸阅读 README',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
             ),
           ),
         ),

@@ -214,6 +214,7 @@ export function consumeOAuthCallbackFromLocation(): OAuthCallbackResult {
   // Immediately strip sensitive/one-time OAuth query params from the address bar
   searchParams.delete('code');
   searchParams.delete('state');
+  searchParams.delete('iss');
   searchParams.delete('error');
   searchParams.delete('error_description');
   searchParams.delete('error_uri');

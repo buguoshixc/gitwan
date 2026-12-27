@@ -11,6 +11,7 @@ import '../../core/config/app_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/api/ai_client.dart';
+import '../../data/api/github_api.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/models/repo_item.dart';
 
@@ -189,7 +190,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _radarError = '刷新 Release 雷达失败：$e';
+        _radarError = '刷新 Release 雷达失败：${GitHubApi.formatError(e)}';
         _loadingRadar = false;
       });
     }

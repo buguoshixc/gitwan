@@ -38,16 +38,24 @@ export function RepoMasonryCard({
   const avatarFailed = Boolean(rawAvatarCandidate && failedAvatarUrl === rawAvatarCandidate);
   const avatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarCandidate) ? rawAvatarCandidate : '';
 
-  // Handle browser-cached images that finish loading before React attaches/fires onLoad
+  // Handle browser-cached images that finish loading before React attaches/fires onLoad,
+  // and fall back to GeekPoster if a blocked/503 external host stalls longer than 6 seconds.
   useEffect(() => {
     const img = coverImgRef.current;
-    if (!coverUrl || !img || !img.complete) return;
-    if (img.naturalWidth > 0) {
-      setLoadedCoverUrl(coverUrl);
-    } else {
-      setFailedCoverUrl(coverUrl);
+    if (!coverUrl || imgLoaded) return;
+    if (img && img.complete) {
+      if (img.naturalWidth > 0) {
+        setLoadedCoverUrl(coverUrl);
+      } else {
+        setFailedCoverUrl(coverUrl);
+      }
+      return;
     }
-  }, [coverUrl]);
+    const timer = window.setTimeout(() => {
+      setFailedCoverUrl(coverUrl);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [coverUrl, imgLoaded]);
 
   const clampedAspect = isRealtimeRaw
     ? 1.18

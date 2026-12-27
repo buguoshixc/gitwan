@@ -217,18 +217,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => setGitHubRateLimitListener(null);
   }, []);
 
-  // Lock background page scrolling while detail modal or fullscreen README reader is open
-  // Depend on boolean `hasModal` so transitioning between Detail -> Reader doesn't flicker overflow.
+  // Lock background page scrolling while detail modal or fullscreen README reader is open.
+  // Using position: fixed + saved scrollY prevents wheel/touch scroll bleed across Chromium & iOS.
+  // Depend on boolean `hasModal` so transitioning between Detail -> Reader doesn't flicker or jump.
   const hasModal = Boolean(activeDetailRepo || activeReaderRepo);
   useEffect(() => {
     if (!hasModal) return;
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
     const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
     const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyPosition = document.body.style.position;
+    const prevBodyTop = document.body.style.top;
+    const prevBodyLeft = document.body.style.left;
+    const prevBodyRight = document.body.style.right;
+    const prevBodyWidth = document.body.style.width;
+    const prevBodyPaddingRight = document.body.style.paddingRight;
+
     document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
     document.body.style.overflow = 'hidden';
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
     return () => {
       document.documentElement.style.overflow = prevHtmlOverflow;
+      document.documentElement.style.overscrollBehavior = prevHtmlOverscroll;
       document.body.style.overflow = prevBodyOverflow;
+      document.body.style.position = prevBodyPosition;
+      document.body.style.top = prevBodyTop;
+      document.body.style.left = prevBodyLeft;
+      document.body.style.right = prevBodyRight;
+      document.body.style.width = prevBodyWidth;
+      document.body.style.paddingRight = prevBodyPaddingRight;
+      window.scrollTo(0, scrollY);
     };
   }, [hasModal]);
 
@@ -418,6 +448,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setGithubToken('');
     setGithubUser(null);
     setGithubScopes([]);
+    setRateLimit(null);
     showToast('已退出 GitHub 登录（本地收藏与笔记已保留）', 'info');
   }, [showToast]);
 

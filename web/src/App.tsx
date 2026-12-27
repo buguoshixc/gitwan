@@ -4,6 +4,8 @@ import {
   Compass,
   Download,
   Github,
+  Loader2,
+  LogIn,
   Moon,
   Newspaper,
   Radar,
@@ -32,14 +34,41 @@ const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> =
 const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
 
 function AppShell() {
-  const { activeTab, setActiveTab, settings, setTheme, githubUser, toasts } = useApp();
+  const {
+    activeTab,
+    setActiveTab,
+    settings,
+    setTheme,
+    githubUser,
+    oauthAuthenticating,
+    effectiveOAuthWorkerUrl,
+    startGitHubOAuth,
+    showToast,
+    toasts,
+  } = useApp();
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [startingOAuth, setStartingOAuth] = useState(false);
 
   const rawAvatarUrl = githubUser?.avatarUrl
     ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
     : '';
   const avatarFailed = Boolean(rawAvatarUrl && failedAvatarUrl === rawAvatarUrl);
   const safeAvatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarUrl) ? rawAvatarUrl : '';
+
+  const handleQuickGitHubLogin = async () => {
+    if (oauthAuthenticating || startingOAuth) return;
+    if (!effectiveOAuthWorkerUrl) {
+      setActiveTab('profile');
+      return;
+    }
+    setStartingOAuth(true);
+    try {
+      await startGitHubOAuth();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '发起 GitHub OAuth 授权失败', 'error');
+      setStartingOAuth(false);
+    }
+  };
 
   const cycleTheme = () => {
     const idx = THEME_CYCLE.indexOf(settings.theme);
@@ -59,12 +88,12 @@ function AppShell() {
           borderColor: 'var(--gw-border)',
         }}
       >
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-5">
           {/* Brand */}
           <button
             type="button"
             onClick={() => setActiveTab('discover')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex min-w-0 items-center gap-2 text-left sm:gap-2.5"
           >
             <AppLogo size={32} />
             <div>
@@ -107,11 +136,11 @@ function AppShell() {
           </nav>
 
           {/* Right Quick Actions */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={cycleTheme}
-              className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
+              className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 sm:px-2.5"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
               title="切换主题（深色 / 浅色 / 护眼羊皮纸）"
             >
@@ -143,13 +172,28 @@ function AppShell() {
               <Github className="h-4 w-4" />
             </a>
 
-            {githubUser && (
+            {oauthAuthenticating || startingOAuth ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold opacity-80"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-chip-bg)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>授权中…</span>
+              </span>
+            ) : githubUser ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('profile')}
-                className="ml-0.5 hidden overflow-hidden rounded-full border sm:block"
+                className="ml-0.5 shrink-0 overflow-hidden rounded-full border"
                 style={{ borderColor: 'var(--gw-accent)' }}
                 title={`已登录 @${githubUser.login}`}
+                aria-label={`已登录 @${githubUser.login}`}
               >
                 {safeAvatarUrl ? (
                   <img
@@ -166,6 +210,22 @@ function AppShell() {
                     {githubUser.login.slice(0, 1).toUpperCase()}
                   </span>
                 )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleQuickGitHubLogin()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                title={
+                  effectiveOAuthWorkerUrl
+                    ? '使用 GitHub OAuth 一键登录'
+                    : '前往「我的」配置并登录 GitHub'
+                }
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span className="sm:hidden">登录</span>
+                <span className="hidden sm:inline">GitHub 登录</span>
               </button>
             )}
           </div>

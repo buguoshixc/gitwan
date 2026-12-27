@@ -23,6 +23,11 @@ import {
   setGitHubRateLimitListener,
   setGitHubStar,
 } from '../lib/githubApi';
+import {
+  consumeOAuthCallbackFromLocation,
+  exchangeOAuthCode,
+  startOAuthRedirect,
+} from '../lib/githubOAuth';
 import { recordRepoInterest } from '../lib/interestEngine';
 import { storage } from '../lib/storage';
 
@@ -56,6 +61,10 @@ interface AppContextValue {
   githubUser: GitHubUserProfile | null;
   githubScopes: string[];
   rateLimit: GitHubRateLimit | null;
+  oauthAuthenticating: boolean;
+  effectiveOAuthWorkerUrl: string;
+  effectiveOAuthClientId: string;
+  startGitHubOAuth: (overrideWorkerUrl?: string, overrideClientId?: string) => Promise<void>;
   loginWithPat: (token: string) => Promise<void>;
   logoutGitHub: () => void;
   aiApiKey: string;
@@ -161,8 +170,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeReaderRepo, setActiveReaderRepo] = useState<RepoItem | null>(null);
   const [pendingTopicSearch, setPendingTopicSearch] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [oauthAuthenticating, setOauthAuthenticating] = useState(false);
 
-  // Refs to prevent duplicate verification & stale closure reads during async mutations
+  const effectiveOAuthWorkerUrl = useMemo(
+    () => (settings.oauthWorkerUrl || import.meta.env.VITE_OAUTH_WORKER_URL || '').trim().replace(/\/+$/, ''),
+    [settings.oauthWorkerUrl],
+  );
+  const effectiveOAuthClientId = useMemo(
+    () => (settings.oauthClientId || import.meta.env.VITE_GITHUB_OAUTH_CLIENT_ID || '').trim(),
+    [settings.oauthClientId],
+  );
+
+  // Refs to prevent duplicate verification, double OAuth code exchange & stale closure reads
+  const oauthCallbackHandledRef = useRef(false);
   const verifiedTokenRef = useRef<string | null>(null);
   const starredListRef = useRef(starredList);
   starredListRef.current = starredList;
@@ -336,6 +356,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [cacheRepos, showToast],
   );
+
+  const startGitHubOAuth = useCallback(
+    async (overrideWorkerUrl?: string, overrideClientId?: string) => {
+      const workerBaseUrl = (overrideWorkerUrl ?? effectiveOAuthWorkerUrl).trim().replace(/\/+$/, '');
+      const clientId = (overrideClientId ?? effectiveOAuthClientId).trim();
+      await startOAuthRedirect({
+        workerBaseUrl,
+        clientId: clientId || undefined,
+        returnHash: window.location.hash || `#/${activeTab}`,
+      });
+    },
+    [effectiveOAuthWorkerUrl, effectiveOAuthClientId, activeTab],
+  );
+
+  // Handle GitHub Web OAuth callback once on mount (guarded against React StrictMode double-mount)
+  useEffect(() => {
+    if (oauthCallbackHandledRef.current) return;
+    oauthCallbackHandledRef.current = true;
+
+    const result = consumeOAuthCallbackFromLocation();
+    if (result.status === 'none') return;
+
+    // Sync activeTab if consumeOAuthCallbackFromLocation restored a returnHash
+    const restoredHash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+    if (
+      restoredHash === 'discover' ||
+      restoredHash === 'daily' ||
+      restoredHash === 'subscribe' ||
+      restoredHash === 'profile'
+    ) {
+      setActiveTabState(restoredHash);
+    }
+
+    if (result.status === 'error') {
+      showToast(result.message, 'error');
+      return;
+    }
+
+    setOauthAuthenticating(true);
+    void (async () => {
+      try {
+        const { accessToken } = await exchangeOAuthCode({
+          workerBaseUrl: result.workerBaseUrl,
+          code: result.code,
+          redirectUri: result.redirectUri,
+        });
+        await loginWithPat(accessToken);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'GitHub OAuth 授权登录失败', 'error');
+      } finally {
+        setOauthAuthenticating(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const logoutGitHub = useCallback(() => {
     verifiedTokenRef.current = null;
@@ -675,6 +750,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     githubUser,
     githubScopes,
     rateLimit,
+    oauthAuthenticating,
+    effectiveOAuthWorkerUrl,
+    effectiveOAuthClientId,
+    startGitHubOAuth,
     loginWithPat,
     logoutGitHub,
     aiApiKey,

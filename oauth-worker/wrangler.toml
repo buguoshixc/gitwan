@@ -1,0 +1,13 @@
+name = "gitwan-oauth-worker"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Replace with your GitHub OAuth App Client ID if self-hosting
+GITHUB_CLIENT_ID = "Ov23liDVFjowXjqd9X1G"
+# Comma-separated allowed frontend origins (no trailing slash)
+ALLOWED_ORIGINS = "https://buguoshixc.github.io"
+# Set to "true" during local Vite development (allows localhost:5173 / 127.0.0.1:5173 / localhost:4173)
+ALLOW_LOCAL_DEV = "false"
+
+# Run `npx wrangler secret put GITHUB_CLIENT_SECRET` before deploying (never commit the secret here!)

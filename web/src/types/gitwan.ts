@@ -162,6 +162,8 @@ export interface AppSettings {
   readerFontSize: number; // 14 ~ 20
   customDataBaseUrl: string;
   imageProxyTemplate: string;
+  oauthWorkerUrl: string;
+  oauthClientId: string;
   subscribedStacks: string[];
   privacyDisableInterestTracking: boolean;
   aiPresetId: string;

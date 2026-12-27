@@ -1,0 +1,14 @@
+{
+  "name": "gitwan-oauth-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Cloudflare Worker for GitWan Web Edition GitHub OAuth code exchange",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

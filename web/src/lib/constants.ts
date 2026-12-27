@@ -150,6 +150,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   readerFontSize: 15.5,
   customDataBaseUrl: '',
   imageProxyTemplate: '',
+  oauthWorkerUrl: '',
+  oauthClientId: '',
   subscribedStacks: ['ai', 'productivity', 'web', 'rust-sys'],
   privacyDisableInterestTracking: false,
   aiPresetId: 'deepseek',

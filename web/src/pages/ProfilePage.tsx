@@ -6,6 +6,8 @@ import {
   BookOpenText,
   Brain,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Database,
   Download,
@@ -13,9 +15,11 @@ import {
   Folder,
   Github,
   KeyRound,
+  Loader2,
   LogOut,
   Moon,
   Plus,
+  Settings2,
   ShieldCheck,
   Star,
   StickyNote,
@@ -30,6 +34,12 @@ import {
   formatCompactNumber,
 } from '../lib/constants';
 import { aiComplete } from '../lib/aiClient';
+import {
+  DEFAULT_GITHUB_OAUTH_CLIENT_ID,
+  GITHUB_PAT_CREATE_URL,
+  probeOAuthWorker,
+  type OAuthWorkerHealth,
+} from '../lib/githubOAuth';
 import { decayedWeight } from '../lib/interestEngine';
 import { isSafeHttpUrl } from '../lib/safeHtml';
 import { clearStaticFeedCache, probeDataSources, type SourceProbeResult } from '../lib/staticFeedApi';
@@ -58,6 +68,10 @@ export function ProfilePage() {
     githubUser,
     githubScopes,
     rateLimit,
+    oauthAuthenticating,
+    effectiveOAuthWorkerUrl,
+    effectiveOAuthClientId,
+    startGitHubOAuth,
     loginWithPat,
     logoutGitHub,
     aiApiKey,
@@ -83,6 +97,14 @@ export function ProfilePage() {
   const [patInput, setPatInput] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
+  const [oauthWorkerDraft, setOAuthWorkerDraft] = useState(settings.oauthWorkerUrl);
+  const [oauthClientIdDraft, setOAuthClientIdDraft] = useState(settings.oauthClientId);
+  const [showOAuthConfig, setShowOAuthConfig] = useState(false);
+  const [startingOAuth, setStartingOAuth] = useState(false);
+  const [probingOAuth, setProbingOAuth] = useState(false);
+  const [oauthHealth, setOAuthHealth] = useState<OAuthWorkerHealth | null>(null);
+  const oauthWorkerInputRef = useRef<HTMLInputElement | null>(null);
+
   const [dataUrlDraft, setDataUrlDraft] = useState(settings.customDataBaseUrl);
   const [proxyDraft, setProxyDraft] = useState(settings.imageProxyTemplate);
   const [probing, setProbing] = useState(false);
@@ -105,6 +127,14 @@ export function ProfilePage() {
   }, []);
 
   // Keep local form drafts in sync if context settings / keys update externally
+  useEffect(() => {
+    setOAuthWorkerDraft(settings.oauthWorkerUrl);
+  }, [settings.oauthWorkerUrl]);
+
+  useEffect(() => {
+    setOAuthClientIdDraft(settings.oauthClientId);
+  }, [settings.oauthClientId]);
+
   useEffect(() => {
     setDataUrlDraft(settings.customDataBaseUrl);
   }, [settings.customDataBaseUrl]);
@@ -174,6 +204,85 @@ export function ProfilePage() {
         .map((entry) => ({ repo: resolveRepo(entry.repoId), entry })),
     [offlineReadmes, resolveRepo],
   );
+
+  const handleOAuthLogin = async () => {
+    if (oauthAuthenticating || startingOAuth) return;
+    const candidateWorkerUrl = (oauthWorkerDraft.trim() || effectiveOAuthWorkerUrl).replace(/\/+$/, '');
+    const candidateClientId = oauthClientIdDraft.trim() || effectiveOAuthClientId;
+
+    if (!candidateWorkerUrl) {
+      setShowOAuthConfig(true);
+      showToast('请先配置 Cloudflare OAuth Worker 地址（部署指南见仓库 oauth-worker/ 目录）', 'info');
+      window.setTimeout(() => oauthWorkerInputRef.current?.focus(), 60);
+      return;
+    }
+
+    if (!isSafeHttpUrl(candidateWorkerUrl, { allowLocalHttp: true })) {
+      setShowOAuthConfig(true);
+      showToast('OAuth Worker 地址格式无效，请填写合法的 https:// 地址（本地开发允许 http://localhost）', 'error');
+      window.setTimeout(() => oauthWorkerInputRef.current?.focus(), 60);
+      return;
+    }
+
+    setStartingOAuth(true);
+    try {
+      await startGitHubOAuth(candidateWorkerUrl, candidateClientId || undefined);
+    } catch (err) {
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : '发起 GitHub OAuth 授权失败', 'error');
+        setStartingOAuth(false);
+      }
+    }
+  };
+
+  const handleSaveOAuthConfig = () => {
+    const cleanWorkerUrl = oauthWorkerDraft.trim().replace(/\/+$/, '');
+    const cleanClientId = oauthClientIdDraft.trim();
+
+    if (cleanWorkerUrl && !isSafeHttpUrl(cleanWorkerUrl, { allowLocalHttp: true })) {
+      showToast('OAuth Worker 地址必须为合法的 https:// 地址（本地开发允许 http://localhost）', 'error');
+      return;
+    }
+
+    updateSettings({
+      oauthWorkerUrl: cleanWorkerUrl,
+      oauthClientId: cleanClientId,
+    });
+    setOAuthHealth(null);
+    showToast(cleanWorkerUrl ? 'OAuth Worker 配置已保存' : '已清除自定义 OAuth Worker 地址', 'success');
+  };
+
+  const handleProbeOAuthWorker = async () => {
+    const targetUrl = (oauthWorkerDraft.trim() || effectiveOAuthWorkerUrl).replace(/\/+$/, '');
+    if (!targetUrl) {
+      showToast('请先填写 OAuth Worker 地址再测试连通性', 'error');
+      return;
+    }
+    if (!isSafeHttpUrl(targetUrl, { allowLocalHttp: true })) {
+      showToast('OAuth Worker 地址必须为合法的 https:// 地址（本地开发允许 http://localhost）', 'error');
+      return;
+    }
+    if (probingOAuth) return;
+    setProbingOAuth(true);
+    try {
+      const res = await probeOAuthWorker(targetUrl);
+      if (mountedRef.current) {
+        setOAuthHealth(res);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setOAuthHealth({
+          ok: false,
+          latencyMs: 0,
+          error: err instanceof Error ? err.message : '连接 OAuth Worker 失败',
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setProbingOAuth(false);
+      }
+    }
+  };
 
   const handlePatLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,19 +460,32 @@ export function ProfilePage() {
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="truncate text-lg font-extrabold">
-                {githubUser
-                  ? githubUser.name || `@${githubUser.login}`
-                  : githubToken
-                    ? '已配置 GitHub PAT（暂未验证/离线）'
-                    : '游客模式（免登录完整浏览）'}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-lg font-extrabold">
+                  {githubUser
+                    ? githubUser.name || `@${githubUser.login}`
+                    : githubToken
+                      ? '已配置 GitHub Token（暂未验证/离线）'
+                      : '游客模式（免登录完整浏览）'}
+                </h2>
+                {!githubUser && (
+                  <span
+                    className="shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-bold"
+                    style={{
+                      backgroundColor: effectiveOAuthWorkerUrl ? 'var(--gw-accent-soft)' : 'var(--gw-chip-bg)',
+                      color: effectiveOAuthWorkerUrl ? 'var(--gw-accent)' : 'var(--gw-ink-muted)',
+                    }}
+                  >
+                    {effectiveOAuthWorkerUrl ? 'OAuth 已就绪' : '未配置 Worker'}
+                  </span>
+                )}
+              </div>
               <p className="text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
                 {githubUser
                   ? `@${githubUser.login} · ${githubUser.publicRepos} 公开仓 · ${githubUser.followers} 粉丝`
                   : githubToken
-                    ? '检测到本地保存的 GitHub PAT 当前无法完成验证（可能离线或网络异常），可重新粘贴有效 Token 或清除旧 Token。'
-                    : '填入 GitHub Personal Access Token 即可同步真实 Star/关注，并开启 5,000 次/小时高配额与 GraphQL Release 雷达'}
+                    ? '检测到本地保存的 GitHub Token 当前无法完成验证（可能离线或网络异常），可重新授权、粘贴新 PAT 或清除旧 Token。'
+                    : '通过标准 GitHub OAuth 一键登录或填写 PAT，同步真实 Star/关注，解锁 5,000 次/小时高配额与 GraphQL Release 雷达'}
               </p>
               {rateLimit && (
                 <div
@@ -386,9 +508,9 @@ export function ProfilePage() {
 
           {githubUser ? (
             confirmAction?.type === 'logout' ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold" style={{ color: 'var(--gw-danger)' }}>
-                  确认清除本地 PAT？
+                  确认退出并清除本地 Token？
                 </span>
                 <button
                   type="button"
@@ -422,8 +544,182 @@ export function ProfilePage() {
               </button>
             )
           ) : (
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[320px]">
-              <form onSubmit={handlePatLogin} className="flex w-full gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <button
+                type="button"
+                onClick={() => void handleOAuthLogin()}
+                disabled={oauthAuthenticating || startingOAuth}
+                className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-92 disabled:opacity-65 sm:w-auto"
+                style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+              >
+                {oauthAuthenticating || startingOAuth ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                ) : (
+                  <Github className="h-4 w-4 shrink-0" />
+                )}
+                {oauthAuthenticating
+                  ? '正在完成 GitHub 授权…'
+                  : startingOAuth
+                    ? '正在跳转 GitHub…'
+                    : '使用 GitHub 一键授权登录'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowOAuthConfig((v) => !v)}
+                className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors hover:opacity-85 sm:w-auto"
+                style={{
+                  borderColor: showOAuthConfig ? 'var(--gw-accent)' : 'var(--gw-border)',
+                  backgroundColor: showOAuthConfig ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
+                  color: showOAuthConfig ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                }}
+              >
+                <Settings2 className="h-3.5 w-3.5 shrink-0" />
+                OAuth Worker 代理配置
+                {showOAuthConfig ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible OAuth Worker Config + PAT Fallback (Guest / Unverified) */}
+        {!githubUser && (
+          <div className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: 'var(--gw-border)' }}>
+            {showOAuthConfig && (
+              <div
+                className="space-y-2.5 rounded-xl border p-3.5"
+                style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold">OAuth Worker 代理配置（Cloudflare Worker）</div>
+                  <span
+                    className="rounded-md px-2 py-0.5 text-[10.5px] font-bold"
+                    style={{
+                      backgroundColor: effectiveOAuthWorkerUrl ? 'var(--gw-accent-soft)' : 'var(--gw-chip-bg)',
+                      color: effectiveOAuthWorkerUrl ? 'var(--gw-accent)' : 'var(--gw-ink-muted)',
+                    }}
+                  >
+                    {effectiveOAuthWorkerUrl ? '已就绪' : '未配置 Worker'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
+                  GitHub 标准 Web OAuth 换取 Token 需要后端代理保存 Client Secret，可零成本部署仓库内{' '}
+                  <code className="rounded px-1 py-0.5 font-mono" style={{ backgroundColor: 'var(--gw-chip-bg)' }}>
+                    oauth-worker/
+                  </code>{' '}
+                  至 Cloudflare Workers 后填入地址。
+                </p>
+                {effectiveOAuthWorkerUrl && !settings.oauthWorkerUrl && (
+                  <p className="break-all text-[11px]" style={{ color: 'var(--gw-ink-secondary)' }}>
+                    当前生效的构建内置 Worker：
+                    <span className="font-mono">{effectiveOAuthWorkerUrl}</span>
+                  </p>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveOAuthConfig();
+                  }}
+                  className="space-y-2"
+                >
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      ref={oauthWorkerInputRef}
+                      value={oauthWorkerDraft}
+                      onChange={(e) => setOAuthWorkerDraft(e.target.value)}
+                      placeholder="https://gitwan-oauth.<your-subdomain>.workers.dev"
+                      aria-label="OAuth Worker 地址"
+                      className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
+                      style={{
+                        borderColor: 'var(--gw-border)',
+                        backgroundColor: 'var(--gw-card)',
+                        color: 'var(--gw-ink-primary)',
+                      }}
+                    />
+                    <input
+                      value={oauthClientIdDraft}
+                      onChange={(e) => setOAuthClientIdDraft(e.target.value)}
+                      placeholder={`默认自动从 Worker 读取，或使用 ${DEFAULT_GITHUB_OAUTH_CLIENT_ID}`}
+                      aria-label="GitHub OAuth Client ID（可选）"
+                      className="w-full min-w-0 rounded-xl border px-3 py-2 text-xs outline-none"
+                      style={{
+                        borderColor: 'var(--gw-border)',
+                        backgroundColor: 'var(--gw-card)',
+                        color: 'var(--gw-ink-primary)',
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="submit"
+                      className="rounded-xl px-3.5 py-2 text-xs font-bold text-white"
+                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                    >
+                      保存 OAuth 配置
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleProbeOAuthWorker()}
+                      disabled={probingOAuth}
+                      className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold disabled:opacity-60"
+                      style={{
+                        borderColor: 'var(--gw-border)',
+                        backgroundColor: 'var(--gw-card)',
+                        color: 'var(--gw-ink-primary)',
+                      }}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {probingOAuth ? '测试中…' : '测试连通'}
+                    </button>
+                  </div>
+                </form>
+
+                {oauthHealth && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px]"
+                    style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
+                  >
+                    <span
+                      className="font-semibold"
+                      style={{ color: oauthHealth.ok ? 'var(--gw-success)' : 'var(--gw-danger)' }}
+                    >
+                      {oauthHealth.ok
+                        ? `连通正常 (${oauthHealth.latencyMs} ms)`
+                        : `连通失败：${oauthHealth.error || '请检查 Worker 地址与 CORS 配置'}`}
+                    </span>
+                    {oauthHealth.ok && (
+                      <span className="break-all" style={{ color: 'var(--gw-ink-muted)' }}>
+                        Client ID: {oauthHealth.clientId ? '已配置' : '未配置'} · Secret:{' '}
+                        {oauthHealth.secretConfigured ? '已配置' : '未配置'}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Personal Access Token (PAT) Fallback */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold" style={{ color: 'var(--gw-ink-secondary)' }}>
+                  Personal Access Token (PAT) 备用登录
+                </span>
+                <a
+                  href={GITHUB_PAT_CREATE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold hover:underline"
+                  style={{ color: 'var(--gw-accent)' }}
+                >
+                  前往 GitHub 一键生成 PAT
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <form onSubmit={handlePatLogin} autoComplete="off" className="flex w-full gap-2">
                 <input
                   type="password"
                   autoComplete="off"
@@ -440,19 +736,23 @@ export function ProfilePage() {
                 <button
                   type="submit"
                   disabled={loggingIn}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors hover:opacity-85 disabled:opacity-60"
+                  style={{
+                    borderColor: 'var(--gw-accent)',
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
                 >
                   <KeyRound className="h-3.5 w-3.5" />
-                  {loggingIn ? '验证中…' : '登录'}
+                  {loggingIn ? '验证中…' : 'PAT 登录'}
                 </button>
               </form>
               {githubToken && (
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   {confirmAction?.type === 'logout' ? (
                     <>
                       <span className="text-[11px] font-semibold" style={{ color: 'var(--gw-danger)' }}>
-                        确认清除已保存的 PAT？
+                        确认清除已保存的 Token？
                       </span>
                       <button
                         type="button"
@@ -488,8 +788,9 @@ export function ProfilePage() {
                 </div>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
+
         <div className="mt-3 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--gw-success)' }} />
           零后端纯前端架构：你的 GitHub Token 与 AI Key 仅保存于当前浏览器本地存储，直接与官方 API 通信。

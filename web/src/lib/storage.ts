@@ -145,6 +145,14 @@ export const storage = {
         typeof saved.imageProxyTemplate === 'string'
           ? saved.imageProxyTemplate
           : DEFAULT_SETTINGS.imageProxyTemplate,
+      oauthWorkerUrl:
+        typeof saved.oauthWorkerUrl === 'string'
+          ? saved.oauthWorkerUrl
+          : DEFAULT_SETTINGS.oauthWorkerUrl,
+      oauthClientId:
+        typeof saved.oauthClientId === 'string'
+          ? saved.oauthClientId
+          : DEFAULT_SETTINGS.oauthClientId,
       subscribedStacks,
       privacyDisableInterestTracking:
         typeof saved.privacyDisableInterestTracking === 'boolean'

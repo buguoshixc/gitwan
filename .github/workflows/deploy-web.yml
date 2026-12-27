@@ -59,6 +59,9 @@ jobs:
 
       - name: Typecheck & build web app
         working-directory: web
+        env:
+          VITE_OAUTH_WORKER_URL: ${{ vars.VITE_OAUTH_WORKER_URL }}
+          VITE_GITHUB_OAUTH_CLIENT_ID: ${{ vars.VITE_GITHUB_OAUTH_CLIENT_ID }}
         run: npm run build
 
       - name: Assemble unified GitHub Pages bundle (Web App + Static JSON Data)

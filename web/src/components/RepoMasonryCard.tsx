@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Star } from 'lucide-react';
 import type { RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
 import { isSafeHttpUrl } from '../lib/safeHtml';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
+import { CoverImage } from './CoverImage';
 
 export function RepoMasonryCard({
   repo,
@@ -16,10 +17,7 @@ export function RepoMasonryCard({
   onTopicClick?: (topic: string) => void;
 }) {
   const { starredIds, toggleStar, settings } = useApp();
-  const [loadedCoverUrl, setLoadedCoverUrl] = useState<string | null>(null);
-  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const coverImgRef = useRef<HTMLImageElement | null>(null);
 
   const isStarred = starredIds.has(repo.id);
   const isRealtimeRaw = Boolean(repo.isRealtimeSearch && !repo.aiEnriched);
@@ -27,35 +25,13 @@ export function RepoMasonryCard({
     repo.coverType !== 'poster' && repo.images && repo.images.length > 0
       ? rewriteImageUrl(repo.images[0], settings.imageProxyTemplate)
       : '';
-  const validCoverCandidate = isSafeHttpUrl(rawCoverCandidate) ? rawCoverCandidate : '';
-  const imgFailed = Boolean(validCoverCandidate && failedCoverUrl === validCoverCandidate);
-  const imgLoaded = Boolean(validCoverCandidate && loadedCoverUrl === validCoverCandidate);
-  const coverUrl = !imgFailed && validCoverCandidate ? validCoverCandidate : null;
+  const coverUrl = isSafeHttpUrl(rawCoverCandidate) ? rawCoverCandidate : '';
 
   const rawAvatarCandidate = repo.avatarUrl
     ? rewriteImageUrl(repo.avatarUrl, settings.imageProxyTemplate)
     : '';
   const avatarFailed = Boolean(rawAvatarCandidate && failedAvatarUrl === rawAvatarCandidate);
   const avatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarCandidate) ? rawAvatarCandidate : '';
-
-  // Handle browser-cached images that finish loading before React attaches/fires onLoad,
-  // and fall back to GeekPoster if a blocked/503 external host stalls longer than 6 seconds.
-  useEffect(() => {
-    const img = coverImgRef.current;
-    if (!coverUrl || imgLoaded) return;
-    if (img && img.complete) {
-      if (img.naturalWidth > 0) {
-        setLoadedCoverUrl(coverUrl);
-      } else {
-        setFailedCoverUrl(coverUrl);
-      }
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setFailedCoverUrl(coverUrl);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [coverUrl, imgLoaded]);
 
   const clampedAspect = isRealtimeRaw
     ? 1.18
@@ -82,7 +58,7 @@ export function RepoMasonryCard({
           onOpen(repo);
         }
       }}
-      className="group cursor-pointer overflow-hidden rounded-[14px] border transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gw-accent)]"
+      className="gw-card-interactive group cursor-pointer overflow-hidden rounded-[14px] border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gw-accent)]"
       style={{
         backgroundColor: 'var(--gw-card)',
         borderColor: 'var(--gw-border)',
@@ -94,31 +70,13 @@ export function RepoMasonryCard({
         className="relative w-full overflow-hidden"
         style={{ aspectRatio: String(clampedAspect), backgroundColor: 'var(--gw-chip-bg)' }}
       >
-        {coverUrl ? (
-          <>
-            {!imgLoaded && (
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 animate-pulse"
-                style={{ backgroundColor: 'var(--gw-chip-bg)' }}
-              />
-            )}
-            <img
-              ref={coverImgRef}
-              src={coverUrl}
-              alt={repo.name}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setLoadedCoverUrl(coverUrl)}
-              onError={() => setFailedCoverUrl(coverUrl)}
-              className={`h-full w-full object-cover transition-all duration-300 group-hover:scale-[1.03] ${
-                imgLoaded ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          </>
-        ) : (
-          <GeekPoster repo={repo} compact />
-        )}
+        <CoverImage src={coverUrl} alt={repo.name} fallback={<GeekPoster repo={repo} compact />} />
+
+        {/* Subtle top scrim keeps the stat pills legible over busy cover art */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/35 to-transparent"
+        />
 
         {/* Top badges row — flex prevents overlap on narrow 2-column mobile screens */}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-1">
@@ -150,6 +108,7 @@ export function RepoMasonryCard({
         <h3
           className="line-clamp-2 text-[13.5px] font-bold leading-snug"
           style={{ color: 'var(--gw-ink-primary)' }}
+          title={displayTitle}
         >
           {displayTitle}
         </h3>

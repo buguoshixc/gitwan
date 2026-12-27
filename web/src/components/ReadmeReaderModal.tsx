@@ -342,9 +342,23 @@ export function ReadmeReaderModal() {
       }
     };
 
+    // Hide images that fail to load (blocked/404 hosts) instead of showing broken-image icons.
+    // `error` doesn't bubble, so listen in the capture phase; also sweep already-failed images.
+    const onImgError = (e: Event) => {
+      const target = e.target;
+      if (target instanceof HTMLImageElement) target.classList.add('gw-img-broken');
+    };
+    el.addEventListener('error', onImgError, true);
+    for (const img of Array.from(el.querySelectorAll('img'))) {
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
+        img.classList.add('gw-img-broken');
+      }
+    }
+
     el.addEventListener('click', onClick);
     return () => {
       el.removeEventListener('click', onClick);
+      el.removeEventListener('error', onImgError, true);
       for (const id of timers) window.clearTimeout(id);
     };
   }, [renderedHtml, repo?.id, showToast]);

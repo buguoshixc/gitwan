@@ -122,6 +122,7 @@ function AppShell() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
                   className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
@@ -257,10 +258,16 @@ function AppShell() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className="flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold"
+              aria-current={active ? 'page' : undefined}
+              className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-2 text-[11px] font-bold transition-colors focus-visible:outline-offset-[-3px]"
               style={{ color: active ? 'var(--gw-accent)' : 'var(--gw-ink-muted)' }}
             >
-              <Icon className="h-5 w-5" />
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-1/2 h-[3px] w-8 -translate-x-1/2 rounded-b-full transition-opacity"
+                style={{ backgroundColor: 'var(--gw-accent)', opacity: active ? 1 : 0 }}
+              />
+              <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
               {item.label}
             </button>
           );

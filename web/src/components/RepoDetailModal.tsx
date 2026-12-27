@@ -272,7 +272,7 @@ export function RepoDetailModal() {
         >
           {/* Top bar */}
           <div
-            className="flex items-center justify-between gap-3 border-b px-4 py-3"
+            className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3"
             style={{ borderColor: 'var(--gw-border)' }}
           >
             <div className="flex min-w-0 items-center gap-2.5">
@@ -809,7 +809,7 @@ export function RepoDetailModal() {
 
         {/* Sticky bottom CTA */}
         <div
-          className="flex items-center justify-between gap-3 border-t px-4 py-3 sm:px-6"
+          className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3 sm:px-6"
           style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
         >
           <div className="hidden text-xs sm:block" style={{ color: 'var(--gw-ink-muted)' }}>

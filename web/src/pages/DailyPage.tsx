@@ -13,9 +13,11 @@ import {
 import type { DailyBriefing, FeedManifest, RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
 import { fetchReadmeWithChineseProbe } from '../lib/githubApi';
+import { isSafeHttpUrl } from '../lib/safeHtml';
 import { fetchDailyBriefing, fetchManifest } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from '../components/GeekPoster';
+import { CoverImage } from '../components/CoverImage';
 
 function dedupeRepos(items: RepoItem[]): RepoItem[] {
   const seen = new Set<string>();
@@ -28,6 +30,12 @@ function dedupeRepos(items: RepoItem[]): RepoItem[] {
     out.push(item);
   }
   return out;
+}
+
+function spaceCjkLatin(text: string): string {
+  return text
+    .replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2')
+    .replace(/([A-Za-z0-9])([\u4e00-\u9fff])/g, '$1 $2');
 }
 
 export function DailyPage() {
@@ -270,10 +278,10 @@ export function DailyPage() {
         ) : briefing ? (
           <>
             <h1 className="mt-4 text-xl font-extrabold leading-snug sm:text-2xl">
-              {briefing.headline}
+              {spaceCjkLatin(briefing.headline)}
             </h1>
             <p className="mt-2.5 text-sm leading-relaxed" style={{ color: 'var(--gw-ink-secondary)' }}>
-              {briefing.summary}
+              {spaceCjkLatin(briefing.summary)}
             </p>
             <div
               className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
@@ -366,7 +374,7 @@ export function DailyPage() {
                     openRepoDetail(repo);
                   }
                 }}
-                className="group grid cursor-pointer overflow-hidden rounded-2xl border transition-all hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 md:grid-cols-[290px_1fr]"
+                className="gw-card-interactive group grid cursor-pointer overflow-hidden rounded-2xl border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gw-accent)] md:grid-cols-[290px_1fr]"
                 style={{
                   backgroundColor: 'var(--gw-card)',
                   borderColor: 'var(--gw-border)',
@@ -378,17 +386,21 @@ export function DailyPage() {
                   className="relative aspect-[16/10] w-full overflow-hidden md:aspect-auto md:h-full"
                   style={{ backgroundColor: 'var(--gw-chip-bg)' }}
                 >
-                  {coverUrl ? (
-                    <img
+                  {coverUrl && isSafeHttpUrl(coverUrl) ? (
+                    <CoverImage
                       src={coverUrl}
                       alt={repo.name}
-                      loading="lazy"
-                      onError={() => setFailedImages((p) => ({ ...p, [repo.id]: true }))}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      fallback={<GeekPoster repo={repo} />}
+                      onFail={() => setFailedImages((p) => ({ ...p, [repo.id]: true }))}
                     />
                   ) : (
                     <GeekPoster repo={repo} />
                   )}
+
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/35 to-transparent"
+                  />
 
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
                     <span className="rounded-lg bg-black/65 px-2 py-0.5 font-mono text-xs font-extrabold text-white backdrop-blur-md">

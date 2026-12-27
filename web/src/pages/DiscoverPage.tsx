@@ -34,6 +34,20 @@ function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
 }
 
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : true,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
 function dedupeRepos(items: RepoItem[]): RepoItem[] {
   const seen = new Set<string>();
   const out: RepoItem[] = [];
@@ -83,6 +97,7 @@ function buildCuratedChannelLiveFallback(channel: string): LiveSearchContinuatio
 }
 
 export function DiscoverPage() {
+  const isWideScreen = useMediaQuery('(min-width: 640px)');
   const {
     settings,
     githubToken,
@@ -839,9 +854,14 @@ export function DiscoverPage() {
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={
               aiExploreMode
-                ? '用自然语言描述需求（如：轻量级本地离线 PDF 知识库工具）…'
-                : '搜索 GitHub 开源仓库、topic:rust 或语言关键字…'
+                ? isWideScreen
+                  ? '用自然语言描述需求（如：轻量级本地离线 PDF 知识库工具）…'
+                  : '描述需求，如：离线 PDF 知识库'
+                : isWideScreen
+                  ? '搜索 GitHub 开源仓库、topic:rust 或语言关键字…'
+                  : '搜索仓库 / topic:rust'
             }
+            aria-label={aiExploreMode ? 'AI 自然语言探索' : '搜索 GitHub 开源仓库'}
             className="w-full min-w-0 rounded-xl border py-2.5 pr-24 pl-10 text-sm outline-none transition-colors"
             style={{
               backgroundColor: 'var(--gw-card)',
@@ -908,7 +928,7 @@ export function DiscoverPage() {
       </div>
 
       {/* Channel pills */}
-      <div className="no-scrollbar mt-3.5 flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar gw-scroll-fade mt-3.5 flex items-center gap-2 overflow-x-auto pb-1">
         {[
           { id: 'recommend', label: '✨ 推荐' },
           { id: 'trending', label: '🔥 热榜' },

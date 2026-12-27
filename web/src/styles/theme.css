@@ -74,7 +74,75 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* Auto-insert a thin gap between CJK and Latin/digits ("AI & Agent 与 Rust"); no-op where unsupported */
+  text-autospace: normal;
+  text-rendering: optimizeLegibility;
   transition: background-color 180ms ease, color 180ms ease;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--gw-accent) 30%, transparent);
+}
+
+/* Focus: themed ring for keyboard users only; no harsh UA box after mouse/touch clicks */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--gw-accent);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gw-accent) 28%, transparent);
+}
+
+button:not(:disabled),
+[role="button"] {
+  cursor: pointer;
+}
+button,
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Interactive feed cards: gentle lift + accent edge on hover, press feedback on touch */
+.gw-card-interactive {
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+@media (hover: hover) {
+  .gw-card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--gw-accent) 45%, var(--gw-border)) !important;
+    box-shadow: 0 10px 28px -12px color-mix(in srgb, var(--gw-accent) 35%, transparent),
+      var(--gw-shadow) !important;
+  }
+}
+.gw-card-interactive:active {
+  transform: scale(0.985);
+}
+
+/* Horizontal scrollers: fade the edges so users can tell there is more to swipe */
+.gw-scroll-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 28px), transparent 100%);
+  padding-inline: 12px 28px;
+  margin-inline: -12px;
+  scroll-padding-inline: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Scrollbar polish */
@@ -197,6 +265,10 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   background: transparent !important;
   padding: 0;
+}
+/* Images that fail to load (blocked host, 404) are hidden instead of showing a broken icon */
+.gw-markdown img.gw-img-broken {
+  display: none;
 }
 .gw-markdown img {
   max-width: 100%;

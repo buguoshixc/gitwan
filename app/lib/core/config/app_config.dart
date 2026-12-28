@@ -7,7 +7,7 @@ class AppConfig {
 
   static const String appName = 'GitWan';
   static const String appChineseName = '极玩开源';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.4';
 
   static const String repoOwner = String.fromEnvironment(
     'GITWAN_REPO_OWNER',

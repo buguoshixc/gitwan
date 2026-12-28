@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/storage/backup_service.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -255,6 +258,114 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已彻底清除全部本地数据与凭证')),
       );
+    }
+  }
+
+  Future<void> _exportBackupJson() async {
+    final jsonText = await GitWanBackupService.exportBackupJson(
+      db: ref.read(appDatabaseProvider),
+      settings: ref.read(settingsProvider),
+    );
+    await Clipboard.setData(ClipboardData(text: jsonText));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已复制备份 JSON 到剪贴板（不含 Token 与 AI Key，可导入 Web 版）')),
+    );
+    await Share.share(jsonText, subject: 'GitWan 本地数据备份 JSON');
+  }
+
+  Future<void> _exportNotesMarkdown() async {
+    final md = await GitWanBackupService.exportNotesAsMarkdown(
+      db: ref.read(appDatabaseProvider),
+    );
+    await Clipboard.setData(ClipboardData(text: md));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已复制 Markdown 笔记与收藏夹到剪贴板')),
+    );
+    await Share.share(md, subject: 'GitWan 开源笔记与收藏夹 Markdown');
+  }
+
+  Future<void> _showImportBackupSheet() async {
+    final ctrl = TextEditingController();
+    final raw = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('导入本地备份 JSON', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text(
+              '支持导入由 GitWan Web 版或本客户端导出的 version: 1 JSON 备份（不会覆盖或导入任何密钥）。',
+              style: TextStyle(fontSize: 12, color: ctx.palette.inkMuted),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              minLines: 5,
+              maxLines: 10,
+              decoration: const InputDecoration(
+                hintText: '粘贴完整的 GitWan 备份 JSON…',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (clip?.text != null && clip!.text!.trim().isNotEmpty) {
+                      ctrl.text = clip.text!;
+                    }
+                  },
+                  icon: const Icon(Icons.paste_rounded, size: 16),
+                  label: const Text('从剪贴板粘贴'),
+                ),
+                const Spacer(),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                  child: const Text('校验并导入'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+
+    try {
+      final summary = await GitWanBackupService.importBackupJson(
+        rawJson: raw,
+        db: ref.read(appDatabaseProvider),
+        settingsNotifier: ref.read(settingsProvider.notifier),
+      );
+      ref.read(readLaterIdsProvider.notifier).refresh();
+      ref.read(followedLoginsProvider.notifier).refresh();
+      ref.invalidate(customChannelsProvider);
+      ref.invalidate(interestProfileProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '导入成功：${summary.collections} 个收藏夹、${summary.notes} 篇笔记、${summary.readLater} 条稍后读、${summary.customChannels} 个自定义频道',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('导入失败：$e')),
+        );
+      }
     }
   }
 
@@ -579,6 +690,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       );
                     }
                   },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('导出本地数据备份 JSON（互通 Web 版）'),
+                  subtitle: const Text('包含收藏夹、稍后读、私密笔记与自定义频道，严格不含密钥'),
+                  onTap: _exportBackupJson,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.restore_page_outlined),
+                  title: const Text('导入本地数据备份 JSON'),
+                  subtitle: const Text('从 Web 版或旧设备恢复收藏、笔记与频道配置'),
+                  onTap: _showImportBackupSheet,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('导出笔记与收藏夹为 Markdown'),
+                  subtitle: const Text('兼容 Obsidian / Notion 知识库归档'),
+                  onTap: _exportNotesMarkdown,
                 ),
                 const Divider(height: 1),
                 ListTile(

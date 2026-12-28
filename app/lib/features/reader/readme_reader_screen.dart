@@ -380,6 +380,22 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
             imageProxyTemplate: settings.imageProxyTemplate,
           );
 
+    final estimatedMinutes = activeRaw.isEmpty
+        ? null
+        : () {
+            final plain = activeRaw
+                .replaceAll(RegExp(r'```[\s\S]*?```'), ' code ')
+                .replaceAll(RegExp(r'<[^>]+>'), ' ');
+            final cjk = RegExp(r'[\u4e00-\u9fff]').allMatches(plain).length;
+            final words = plain
+                .replaceAll(RegExp(r'[\u4e00-\u9fff]'), ' ')
+                .trim()
+                .split(RegExp(r'\s+'))
+                .where((w) => w.isNotEmpty)
+                .length;
+            return (cjk / 350 + words / 220).round().clamp(1, 999);
+          }();
+
     return Theme(
       data: readerThemeData,
       child: Scaffold(
@@ -387,7 +403,25 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
         appBar: AppBar(
           backgroundColor: readerPalette.canvas,
           foregroundColor: readerPalette.inkPrimary,
-          title: Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                widget.repo.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+              ),
+              if (estimatedMinutes != null)
+                Text(
+                  hasOfficialZh && _useChineseVersion
+                      ? '官方中文 · 约 $estimatedMinutes 分钟阅读'
+                      : '约 $estimatedMinutes 分钟阅读',
+                  style: TextStyle(fontSize: 11, color: readerPalette.inkMuted),
+                ),
+            ],
+          ),
           actions: [
             if (hasOfficialZh && !_webViewMode)
               Padding(

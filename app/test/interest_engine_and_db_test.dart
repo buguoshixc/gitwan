@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gitwan/data/db/app_database.dart';
@@ -105,6 +106,86 @@ void main() {
         round: 1,
       );
       expect(ranked.first.id, 'org/ai-app');
+
+      // When 'llm' is blocked, preferred boost is removed so higher-star 'org/other' wins
+      final blockedProfile = InterestEngine.buildInterestProfile(
+        events: [
+          BehaviorSignal(
+            repoId: 'org/ai-app',
+            eventType: 'star',
+            topic: 'llm',
+            value: 1,
+            createdAt: DateTime(2026, 12, 26, 12, 0),
+          ),
+        ],
+        blockedTopics: const {'LLM'}, // uppercase input normalized
+        now: DateTime(2026, 12, 26, 12, 0),
+      );
+      expect(blockedProfile.single.topic, 'llm');
+      expect(blockedProfile.single.isBlocked, isTrue);
+
+      final repoOtherPopular = repoOther.copyWith(stars: 90000);
+      final rankedBlocked = InterestEngine.rerank(
+        candidates: [repoAi, repoOtherPopular],
+        profile: blockedProfile,
+        round: 1,
+      );
+      expect(rankedBlocked.first.id, 'org/other');
+    });
+
+    test('isolates unverified single-repo implicit evidence and cancels star via unstar', () {
+      final now = DateTime(2026, 12, 26, 12, 0);
+      final events = [
+        BehaviorSignal(
+          repoId: 'a/one',
+          eventType: 'star',
+          topic: 'rust',
+          value: 1,
+          createdAt: now,
+        ),
+        // Single implicit read (<2 distinct repos) must not leak into evidence/counts
+        BehaviorSignal(
+          repoId: 'b/noise',
+          eventType: 'read_seconds',
+          topic: 'rust',
+          value: 20,
+          createdAt: now,
+        ),
+        // NaN value must be safely ignored
+        BehaviorSignal(
+          repoId: 'c/nan',
+          eventType: 'read_seconds',
+          topic: 'rust',
+          value: double.nan,
+          createdAt: now,
+        ),
+        // Star + unstar on same topic cancels out cleanly
+        BehaviorSignal(
+          repoId: 'd/temp',
+          eventType: 'star',
+          topic: 'go',
+          value: 1,
+          createdAt: now,
+        ),
+        BehaviorSignal(
+          repoId: 'd/temp',
+          eventType: 'unstar',
+          topic: 'go',
+          value: 1,
+          createdAt: now,
+        ),
+      ];
+
+      final profile = InterestEngine.buildInterestProfile(
+        events: events,
+        blockedTopics: const {},
+        now: now,
+      );
+      expect(profile.length, 1);
+      expect(profile.first.topic, 'rust');
+      expect(profile.first.evidenceCount, 1);
+      expect(profile.first.sourceRepos, ['a/one']);
+      expect(profile.first.summaryReason, isNot(contains('深度阅读')));
     });
   });
 
@@ -163,6 +244,56 @@ void main() {
       expect(await db.getCachedRepo('acme/rocket'), isNull);
       expect(await db.listOfflineReadmes(), isEmpty);
       expect(await db.listCustomChannels(), isEmpty);
+    });
+
+    test('preserves caller ordering in getCachedReposByIds and deduplicates case-insensitively', () async {
+      const r1 = RepoItem(
+        id: 'Alpha/One',
+        name: 'One',
+        owner: 'Alpha',
+        avatarUrl: '',
+        zhTitle: 'First',
+        htmlUrl: 'https://github.com/Alpha/One',
+      );
+      const r2 = RepoItem(
+        id: 'Beta/Two',
+        name: 'Two',
+        owner: 'Beta',
+        avatarUrl: '',
+        zhTitle: 'Second',
+        htmlUrl: 'https://github.com/Beta/Two',
+      );
+      await db.upsertRepos([r1, r2]);
+
+      final ordered = await db.getCachedReposByIds(['beta/two', 'ALPHA/ONE']);
+      expect(ordered.map((e) => e.id).toList(), ['Beta/Two', 'Alpha/One']);
+
+      // Case-insensitive watched_releases deduplication
+      await db.setReleasePinned('Flutter/Flutter', true);
+      await db.upsertWatchedRelease(
+        const WatchedReleasesCompanion(
+          repoId: Value('flutter/flutter'),
+          isPinned: Value(true),
+          latestTag: Value('3.50.4'),
+        ),
+      );
+      final watched = await db.listWatchedReleases();
+      expect(watched.length, 1);
+      expect(watched.single.repoId, 'flutter/flutter');
+
+      // replaceSyncedFollowedLogins preserves local-only follows and removes unfollowed synced ones
+      await db.setFollowedOwner('localdev', true, synced: false);
+      await db.setFollowedOwner('oldgh', true, synced: true);
+      await db.replaceSyncedFollowedLogins(['newgh']);
+      final followed = await db.getFollowedLogins();
+      expect(followed, containsAll(['localdev', 'newgh']));
+      expect(followed.contains('oldgh'), isFalse);
+
+      // clearAuthSyncedData wipes account-scoped stars & GitHub-synced follows while keeping local-only follows
+      await db.setStarred('Alpha/One', true);
+      await db.clearAuthSyncedData();
+      expect(await db.getStarredIds(), isEmpty);
+      expect(await db.getFollowedLogins(), {'localdev'});
     });
   });
 }

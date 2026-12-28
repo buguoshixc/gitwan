@@ -63,7 +63,10 @@ class RepoItem {
 
   bool get hasCoverImage => images.isNotEmpty && coverType != 'poster';
 
-  double get clampedAspectRatio => aspectHint.clamp(0.78, 1.25);
+  double get clampedAspectRatio {
+    if (!aspectHint.isFinite || aspectHint <= 0) return 1.0;
+    return aspectHint.clamp(0.78, 1.25).toDouble();
+  }
 
   String get displayTitle {
     if (isRealtimeSearch && !aiEnriched) {
@@ -125,11 +128,14 @@ class RepoItem {
     final owner = (json['owner'] ?? '').toString();
     final name = (json['name'] ?? '').toString();
     final id = (json['id'] ?? '$owner/$name').toString();
-    final rawImages = (json['images'] as List<dynamic>? ?? const [])
+    final rawImages = (json['images'] is List ? json['images'] as List<dynamic> : const <dynamic>[])
         .map((e) => e.toString())
         .where((e) => e.isNotEmpty && !e.contains('opengraph.githubassets.com'))
         .toList();
-    final coverType = (json['coverType'] ?? (rawImages.isNotEmpty ? 'readme' : 'poster')).toString();
+    final rawCoverType = (json['coverType'] ?? (rawImages.isNotEmpty ? 'readme' : 'poster')).toString();
+    final coverType = rawImages.isEmpty ? 'poster' : rawCoverType;
+    final rawAspect = (json['aspectHint'] as num?)?.toDouble();
+    final aspectHint = (rawAspect != null && rawAspect.isFinite && rawAspect > 0) ? rawAspect : 1.0;
 
     return RepoItem(
       id: id,
@@ -142,15 +148,19 @@ class RepoItem {
       forks: (json['forks'] as num?)?.toInt() ?? 0,
       language: json['language']?.toString(),
       license: json['license']?.toString(),
-      topics: (json['topics'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      topics: (json['topics'] is List ? json['topics'] as List<dynamic> : const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
       category: (json['category'] ?? 'ai').toString(),
       zhTitle: (json['zhTitle'] ?? json['desc'] ?? id).toString(),
       painPoint: (json['painPoint'] ?? json['desc'] ?? '').toString(),
-      highlights: (json['highlights'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      highlights: (json['highlights'] is List ? json['highlights'] as List<dynamic> : const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
       desc: (json['desc'] ?? '').toString(),
       images: rawImages,
       coverType: coverType,
-      aspectHint: (json['aspectHint'] as num?)?.toDouble() ?? 1.0,
+      aspectHint: aspectHint,
       htmlUrl: (json['htmlUrl'] ?? 'https://github.com/$id').toString(),
       createdAt: json['createdAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
@@ -263,8 +273,9 @@ class FeedManifest {
       feedWeeks: (json['feedWeeks'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
-      stacks: (json['stacks'] as List<dynamic>? ?? const [])
-          .map((e) => StackSummary.fromJson(e as Map<String, dynamic>))
+      stacks: (json['stacks'] is List ? json['stacks'] as List<dynamic> : const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(StackSummary.fromJson)
           .toList(),
     );
   }
@@ -301,8 +312,9 @@ class DailyBriefing {
         date: (json['date'] ?? '').toString(),
         headline: (json['headline'] ?? '').toString(),
         summary: (json['summary'] ?? '').toString(),
-        items: (json['items'] as List<dynamic>? ?? const [])
-            .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
+        items: (json['items'] is List ? json['items'] as List<dynamic> : const <dynamic>[])
+            .whereType<Map<String, dynamic>>()
+            .map(RepoItem.fromJson)
             .toList(),
       );
 }
@@ -426,7 +438,12 @@ class CustomChannelRule {
   String buildGitHubQuery() {
     final parts = <String>[];
     if (query.trim().isNotEmpty) parts.add(query.trim());
-    if (lang.trim().isNotEmpty) parts.add('language:${lang.trim()}');
+    final trimmedLang = lang.trim();
+    if (trimmedLang.isNotEmpty) {
+      final sanitized = trimmedLang.replaceAll('"', '');
+      final formattedLang = sanitized.contains(RegExp(r'\s')) ? '"$sanitized"' : sanitized;
+      parts.add('language:$formattedLang');
+    }
     if (minStars > 0) parts.add('stars:>=$minStars');
     if (days > 0) {
       final since = DateTime.now().subtract(Duration(days: days)).toIso8601String().substring(0, 10);

@@ -37,6 +37,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   List<RepoItem> _curatedPool = [];
   final Set<String> _seenInSession = {};
   int _round = 0;
+  int _requestSeq = 0;
+  int _searchPage = 1;
+  int _customChannelPage = 1;
 
   @override
   void initState() {
@@ -51,7 +54,24 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     super.dispose();
   }
 
+  /// Deduplicates previous batch against the new [fresh] batch and itself so no
+  /// two visible cards ever share the same `Hero(tag: 'repo-cover-${repo.id}')`.
+  List<RepoItem> _mergePreviousBatch(List<RepoItem> fresh) {
+    final freshIds = fresh.map((e) => e.id).toSet();
+    final seenPrev = <String>{};
+    final merged = <RepoItem>[];
+    for (final r in [..._topBatch, ..._previousBatch]) {
+      if (freshIds.contains(r.id)) continue;
+      if (seenPrev.add(r.id)) {
+        merged.add(r);
+        if (merged.length >= 40) break;
+      }
+    }
+    return merged;
+  }
+
   Future<void> _loadChannelFeed({bool isShuffle = false, bool forceRefresh = false}) async {
+    final seq = ++_requestSeq;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -63,24 +83,52 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       final githubApi = ref.read(githubApiProvider);
       final profile = await ref.read(interestProfileProvider.future);
       final followed = ref.read(followedLoginsProvider);
+      var channel = _selectedChannel;
+      String? notice;
       List<RepoItem> items = [];
 
-      if (_selectedChannel.startsWith('custom:')) {
-        final id = int.tryParse(_selectedChannel.substring(7));
+      if (channel.startsWith('custom:')) {
+        final id = int.tryParse(channel.substring(7));
         final channels = await ref.read(appDatabaseProvider).listCustomChannels();
         final rule = channels.where((c) => c.id == id).firstOrNull;
         if (rule != null) {
-          items = await githubApi.searchRepositories(rule.buildGitHubQuery(), perPage: 24);
-          _statusNotice = '自定义频道「${rule.name}」实时检索结果';
+          final targetPage = isShuffle ? _customChannelPage + 1 : 1;
+          var fetched = await githubApi.searchRepositories(
+            rule.buildGitHubQuery(),
+            perPage: 24,
+            page: targetPage,
+          );
+          if (fetched.isEmpty && targetPage > 1) {
+            _customChannelPage = 1;
+            fetched = await githubApi.searchRepositories(
+              rule.buildGitHubQuery(),
+              perPage: 24,
+              page: 1,
+            );
+          } else {
+            _customChannelPage = targetPage;
+          }
+          items = fetched;
+          notice = '自定义频道「${rule.name}」实时检索结果';
+        } else {
+          // Selected custom channel was deleted; gracefully fall back to recommend
+          channel = 'recommend';
+          notice = '所选自定义频道已删除，已自动切回推荐流';
         }
-      } else if (_selectedChannel == 'recommend' || _selectedChannel == 'trending') {
+      }
+
+      if (channel == 'recommend' || channel == 'trending') {
         try {
           if (_curatedPool.isEmpty || forceRefresh) {
             _curatedPool = await feedApi.fetchRollingCuratedPool(forceRefresh: forceRefresh);
           }
           items = List<RepoItem>.from(_curatedPool);
-          if (_selectedChannel == 'trending') {
+          if (channel == 'trending') {
             items.sort((a, b) => (b.starsDelta24h * 20 + b.stars).compareTo(a.starsDelta24h * 20 + a.stars));
+            if (isShuffle && items.length > 20) {
+              final offset = (_round * 20) % items.length;
+              items = [...items.sublist(offset), ...items.sublist(0, offset)];
+            }
           } else {
             items = InterestEngine.rerank(
               candidates: items,
@@ -96,13 +144,18 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               .subtract(const Duration(days: 14))
               .toIso8601String()
               .substring(0, 10);
-          items = await githubApi.searchRepositories('created:>$since stars:>50', perPage: 24);
-          _statusNotice = '静态源暂未就绪，已自动切至 GitHub 实时热门（可在设置配置数据源）';
+          final page = isShuffle ? (_round % 5) + 1 : 1;
+          items = await githubApi.searchRepositories(
+            'created:>$since stars:>50',
+            perPage: 24,
+            page: page,
+          );
+          notice = '静态源暂未就绪，已自动切至 GitHub 实时热门（可在设置配置数据源）';
         }
-      } else {
+      } else if (!channel.startsWith('custom:')) {
         // Built-in stack channel
         try {
-          items = await feedApi.fetchChannel(_selectedChannel, forceRefresh: forceRefresh);
+          items = await feedApi.fetchChannel(channel, forceRefresh: forceRefresh);
           items = InterestEngine.rerank(
             candidates: items,
             profile: profile,
@@ -111,30 +164,45 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
             round: _round,
           );
         } catch (_) {
-          items = await githubApi.searchRepositories('topic:$_selectedChannel stars:>50', perPage: 24);
-          _statusNotice = '以下来自 GitHub 实时检索';
+          final page = isShuffle ? (_round % 5) + 1 : 1;
+          items = await githubApi.searchRepositories(
+            'topic:$channel stars:>50',
+            perPage: 24,
+            page: page,
+          );
+          notice = '以下来自 GitHub 实时检索';
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       const batchLimit = 20;
       if (isShuffle && _topBatch.isNotEmpty) {
-        final nextBatch = items
-            .where((r) => !_topBatch.any((old) => old.id == r.id))
+        final topIds = _topBatch.map((e) => e.id).toSet();
+        final prevIds = _previousBatch.map((e) => e.id).toSet();
+        var nextBatch = items
+            .where((r) => !topIds.contains(r.id) && !prevIds.contains(r.id))
             .take(batchLimit)
             .toList();
+        if (nextBatch.isEmpty) {
+          nextBatch = items.where((r) => !topIds.contains(r.id)).take(batchLimit).toList();
+        }
         final fresh = nextBatch.isNotEmpty ? nextBatch : items.take(batchLimit).toList();
+        final dedupPrev = _mergePreviousBatch(fresh);
         setState(() {
-          _previousBatch = [..._topBatch, ..._previousBatch].take(40).toList();
+          _selectedChannel = channel;
+          _previousBatch = dedupPrev;
           _topBatch = fresh;
+          _statusNotice = notice;
           _seenInSession.addAll(fresh.map((e) => e.id));
           _isLoading = false;
         });
       } else {
         final firstBatch = items.take(batchLimit).toList();
         setState(() {
+          _selectedChannel = channel;
           _topBatch = firstBatch;
           _previousBatch = [];
+          _statusNotice = notice;
           _seenInSession
             ..clear()
             ..addAll(firstBatch.map((e) => e.id));
@@ -142,7 +210,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _error = '加载失败：$e';
         _isLoading = false;
@@ -154,11 +222,15 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     HapticFeedback.selectionClick();
     _round++;
     if (_activeSearchQuery != null) {
-      await _runSearch(_activeSearchQuery!);
-      return;
+      if (_aiExploreMode) {
+        await _runSearch(_activeSearchQuery!);
+      } else {
+        await _runSearch(_activeSearchQuery!, isNextPage: true);
+      }
+    } else {
+      await _loadChannelFeed(isShuffle: true);
     }
-    await _loadChannelFeed(isShuffle: true);
-    if (_scrollController.hasClients) {
+    if (mounted && _scrollController.hasClients) {
       _scrollController.animateTo(
         0,
         duration: const Duration(milliseconds: 280),
@@ -167,9 +239,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     }
   }
 
-  Future<void> _runSearch(String rawInput) async {
+  Future<void> _runSearch(String rawInput, {bool isNextPage = false}) async {
     final q = rawInput.trim();
     if (q.isEmpty) {
+      _searchPage = 1;
       setState(() {
         _activeSearchQuery = null;
         _statusNotice = null;
@@ -178,6 +251,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       return;
     }
 
+    final seq = ++_requestSeq;
+    final targetPage = isNextPage ? _searchPage + 1 : 1;
     setState(() {
       _activeSearchQuery = q;
       _isLoading = true;
@@ -186,7 +261,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     });
 
     // Record tag click behavior if searching a #topic
-    if (q.startsWith('#') && q.length > 1) {
+    if (!isNextPage && q.startsWith('#') && q.length > 1) {
       await recordUserBehavior(
         ref,
         repoId: 'search:$q',
@@ -198,41 +273,51 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     try {
       final githubApi = ref.read(githubApiProvider);
       if (_aiExploreMode) {
-        await _runAiExplore(q);
+        await _runAiExplore(q, seq);
         return;
       }
 
-      // First match local 60-day curated Chinese pool, then append GitHub realtime search
+      // First match local 60-day curated Chinese pool on page 1, then append GitHub realtime search
       final lower = q.replaceFirst('#', '').toLowerCase();
-      final localHits = _curatedPool.where((r) {
-        if (q.startsWith('#')) {
-          return r.topics.any((t) => t.toLowerCase().contains(lower));
-        }
-        return r.id.toLowerCase().contains(lower) ||
-            r.zhTitle.toLowerCase().contains(lower) ||
-            r.desc.toLowerCase().contains(lower) ||
-            r.topics.any((t) => t.toLowerCase().contains(lower));
-      }).toList();
+      final localHits = targetPage == 1
+          ? _curatedPool.where((r) {
+              if (q.startsWith('#')) {
+                return r.topics.any((t) => t.toLowerCase().contains(lower));
+              }
+              return r.id.toLowerCase().contains(lower) ||
+                  r.zhTitle.toLowerCase().contains(lower) ||
+                  r.desc.toLowerCase().contains(lower) ||
+                  r.topics.any((t) => t.toLowerCase().contains(lower));
+            }).toList()
+          : const <RepoItem>[];
 
       final apiQuery = q.startsWith('#') ? 'topic:${q.substring(1)}' : q;
-      final remoteHits = await githubApi.searchRepositories(apiQuery, perPage: 20);
+      var remoteHits = await githubApi.searchRepositories(apiQuery, perPage: 20, page: targetPage);
+      if (remoteHits.isEmpty && targetPage > 1) {
+        _searchPage = 1;
+        remoteHits = await githubApi.searchRepositories(apiQuery, perPage: 20, page: 1);
+      } else {
+        _searchPage = targetPage;
+      }
+
       final localIds = localHits.map((e) => e.id.toLowerCase()).toSet();
       final merged = [
         ...localHits,
         ...remoteHits.where((r) => !localIds.contains(r.id.toLowerCase())),
       ];
 
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      final prevBatch = isNextPage && _topBatch.isNotEmpty ? _mergePreviousBatch(merged) : const <RepoItem>[];
       setState(() {
         _topBatch = merged;
-        _previousBatch = [];
+        _previousBatch = prevBatch;
         _statusNotice = remoteHits.isNotEmpty
-            ? '以下包含 GitHub 实时检索结果（原仓极客卡），可按需点右侧按钮批量翻中文'
+            ? '以下包含 GitHub 实时检索结果（第 $_searchPage 页 · 原仓极客卡），可按需点右侧按钮批量翻中文'
             : null;
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _error = '搜索失败：$e';
         _isLoading = false;
@@ -240,29 +325,33 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     }
   }
 
-  Future<void> _runAiExplore(String goal) async {
+  Future<void> _runAiExplore(String goal, int seq) async {
     final ai = ref.read(aiClientProvider);
     final githubApi = ref.read(githubApiProvider);
     try {
       final queries = await ai.extractExploreQueries(goal);
+      if (!mounted || seq != _requestSeq) return;
       final candidateMap = <String, RepoItem>{};
       for (final q in queries) {
         final found = await githubApi.searchRepositories(q, perPage: 12);
+        if (!mounted || seq != _requestSeq) return;
         for (final r in found) {
           candidateMap[r.id.toLowerCase()] = r;
         }
       }
       final candidates = candidateMap.values.toList();
       if (candidates.isEmpty) {
+        if (!mounted || seq != _requestSeq) return;
         setState(() {
           _topBatch = [];
+          _previousBatch = [];
           _statusNotice = 'AI 检索式 (${queries.join(' / ')}) 未命中仓库，请换个描述试试';
           _isLoading = false;
         });
         return;
       }
       final curated = await ai.curateExploreResults(goal, candidates);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _topBatch = curated;
         _previousBatch = [];
@@ -272,7 +361,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     } catch (e) {
       // Smooth degradation to local / standard search per DESIGN_BLUEPRINT Section 5.5
       final fallback = await githubApi.searchRepositories(goal, perPage: 18);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _topBatch = fallback;
         _previousBatch = [];
@@ -353,18 +442,21 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                             size: 19,
                             color: _aiExploreMode ? palette.accent : palette.inkMuted,
                           ),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 17),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _runSearch('');
-                                  },
-                                )
-                              : null,
+                          suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _searchController,
+                            builder: (_, value, _) {
+                              if (value.text.isEmpty) return const SizedBox.shrink();
+                              return IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 17),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _runSearch('');
+                                },
+                              );
+                            },
+                          ),
                           contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
                         ),
-                        onChanged: (_) => setState(() {}),
                       ),
                     ),
                   ),
@@ -394,7 +486,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                             Icon(
                               Icons.auto_awesome_rounded,
                               size: 16,
-                              color: _aiExploreMode ? Colors.white : palette.accent,
+                              color: _aiExploreMode ? palette.onAccent : palette.accent,
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -402,7 +494,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: _aiExploreMode ? Colors.white : palette.inkPrimary,
+                                color: _aiExploreMode ? palette.onAccent : palette.inkPrimary,
                               ),
                             ),
                           ],
@@ -426,6 +518,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                     selected: _selectedChannel == 'recommend' && _activeSearchQuery == null,
                     onTap: () {
                       _searchController.clear();
+                      _round = 0;
+                      _searchPage = 1;
+                      _customChannelPage = 1;
                       setState(() {
                         _activeSearchQuery = null;
                         _selectedChannel = 'recommend';
@@ -439,6 +534,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                     selected: _selectedChannel == 'trending' && _activeSearchQuery == null,
                     onTap: () {
                       _searchController.clear();
+                      _round = 0;
+                      _searchPage = 1;
+                      _customChannelPage = 1;
                       setState(() {
                         _activeSearchQuery = null;
                         _selectedChannel = 'trending';
@@ -452,6 +550,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       selected: _selectedChannel == s.id && _activeSearchQuery == null,
                       onTap: () {
                         _searchController.clear();
+                        _round = 0;
+                        _searchPage = 1;
+                        _customChannelPage = 1;
                         setState(() {
                           _activeSearchQuery = null;
                           _selectedChannel = s.id;
@@ -466,6 +567,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       selected: _selectedChannel == 'custom:${c.id}' && _activeSearchQuery == null,
                       onTap: () {
                         _searchController.clear();
+                        _round = 0;
+                        _searchPage = 1;
+                        _customChannelPage = 1;
                         setState(() {
                           _activeSearchQuery = null;
                           _selectedChannel = 'custom:${c.id}';
@@ -573,7 +677,13 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           const SizedBox(height: 16),
           Center(
             child: FilledButton.icon(
-              onPressed: () => _loadChannelFeed(forceRefresh: true),
+              onPressed: () {
+                if (_activeSearchQuery != null) {
+                  _runSearch(_activeSearchQuery!);
+                } else {
+                  _loadChannelFeed(forceRefresh: true);
+                }
+              },
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('重试加载'),
             ),
@@ -664,6 +774,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                 final repo = _previousBatch[index];
                 return RepoMasonryCard(
                   repo: repo,
+                  enableHero: false,
                   onTap: () => _openRepo(repo),
                   onTopicTap: (topic) {
                     if (topic == '热度再起') return;
@@ -716,7 +827,7 @@ class _ChannelPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 13.5, color: selected ? Colors.white : palette.warning),
+                Icon(icon, size: 13.5, color: selected ? palette.onAccent : palette.warning),
                 const SizedBox(width: 3),
               ],
               Text(
@@ -724,7 +835,7 @@ class _ChannelPill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? Colors.white : palette.inkSecondary,
+                  color: selected ? palette.onAccent : palette.inkSecondary,
                 ),
               ),
             ],

@@ -26,6 +26,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
   final Color inkSecondary;
   final Color inkMuted;
   final Color accent;
+  final Color onAccent;
   final Color accentSoft;
   final Color chipBg;
   final Color success;
@@ -40,6 +41,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
     required this.inkSecondary,
     required this.inkMuted,
     required this.accent,
+    required this.onAccent,
     required this.accentSoft,
     required this.chipBg,
     required this.success,
@@ -55,6 +57,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
     inkSecondary: Color(0xFF4B5563),
     inkMuted: Color(0xFF6B7280),
     accent: Color(0xFF2563EB),
+    onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0xFFEFF6FF),
     chipBg: Color(0xFFF1F3F6),
     success: Color(0xFF16A34A),
@@ -70,6 +73,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
     inkSecondary: Color(0xFFA3B1C2),
     inkMuted: Color(0xFF7D8590),
     accent: Color(0xFF58A6FF),
+    onAccent: Color(0xFF0A192F),
     accentSoft: Color(0xFF13233A),
     chipBg: Color(0xFF21262D),
     success: Color(0xFF3FB950),
@@ -85,6 +89,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
     inkSecondary: Color(0xFF64554B),
     inkMuted: Color(0xFF88766A),
     accent: Color(0xFFB45309),
+    onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0xFFFEF3C7),
     chipBg: Color(0xFFEDE4D5),
     success: Color(0xFF2E7D32),
@@ -101,6 +106,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
     Color? inkSecondary,
     Color? inkMuted,
     Color? accent,
+    Color? onAccent,
     Color? accentSoft,
     Color? chipBg,
     Color? success,
@@ -115,6 +121,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
       inkSecondary: inkSecondary ?? this.inkSecondary,
       inkMuted: inkMuted ?? this.inkMuted,
       accent: accent ?? this.accent,
+      onAccent: onAccent ?? this.onAccent,
       accentSoft: accentSoft ?? this.accentSoft,
       chipBg: chipBg ?? this.chipBg,
       success: success ?? this.success,
@@ -134,6 +141,7 @@ class GitWanPalette extends ThemeExtension<GitWanPalette> {
       inkSecondary: Color.lerp(inkSecondary, other.inkSecondary, t)!,
       inkMuted: Color.lerp(inkMuted, other.inkMuted, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
+      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       chipBg: Color.lerp(chipBg, other.chipBg, t)!,
       success: Color.lerp(success, other.success, t)!,
@@ -160,6 +168,7 @@ class AppTheme {
       surface: palette.card,
     ).copyWith(
       primary: palette.accent,
+      onPrimary: palette.onAccent,
       surface: palette.card,
       onSurface: palette.inkPrimary,
       outline: palette.cardBorder,

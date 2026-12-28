@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/theme/app_theme.dart';
 import 'domain/models/repo_item.dart';
 import 'features/daily/daily_screen.dart';
 import 'features/discover/discover_screen.dart';
@@ -13,8 +14,11 @@ import 'features/shared/onboarding_dialog.dart';
 import 'features/subscribe/subscribe_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/discover',
+    errorBuilder: (context, state) => _RouteFallbackScreen(
+      message: '页面不存在或链接无效（${state.uri.path}）',
+    ),
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => _MainShell(
@@ -58,15 +62,25 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/repo',
         builder: (_, state) {
-          final repo = state.extra as RepoItem;
-          return RepoDetailScreen(repo: repo);
+          final extra = state.extra;
+          if (extra is! RepoItem) {
+            return const _RouteFallbackScreen(
+              message: '项目信息已过期或参数无效，请返回发现页重新打开。',
+            );
+          }
+          return RepoDetailScreen(repo: extra);
         },
       ),
       GoRoute(
         path: '/reader',
         builder: (_, state) {
-          final repo = state.extra as RepoItem;
-          return ReadmeReaderScreen(repo: repo);
+          final extra = state.extra;
+          if (extra is! RepoItem) {
+            return const _RouteFallbackScreen(
+              message: 'README 阅读参数已失效，请返回发现页重新打开项目。',
+            );
+          }
+          return ReadmeReaderScreen(repo: extra);
         },
       ),
       GoRoute(
@@ -75,7 +89,46 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
+
+class _RouteFallbackScreen extends StatelessWidget {
+  final String message;
+
+  const _RouteFallbackScreen({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Scaffold(
+      appBar: AppBar(title: const Text('页面不可用')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.link_off_rounded, size: 48, color: palette.inkMuted),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, color: palette.inkSecondary, height: 1.5),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: () => context.go('/discover'),
+                icon: const Icon(Icons.explore_rounded, size: 18),
+                label: const Text('返回发现页'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _MainShell extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;

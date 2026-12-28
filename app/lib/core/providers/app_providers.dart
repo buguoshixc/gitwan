@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,13 @@ import '../../domain/recommender/interest_engine.dart';
 import '../network/dio_client.dart';
 import '../storage/preferences_service.dart';
 import '../storage/secure_storage_service.dart';
+
+Set<String> _caseInsensitiveRepoSet([Iterable<String> items = const []]) {
+  return HashSet<String>(
+    equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+    hashCode: (s) => s.toLowerCase().hashCode,
+  )..addAll(items);
+}
 
 /// Overridden in `main.dart` after SharedPreferences initialization.
 final sharedPreferencesProvider = Provider<SharedPreferences>(
@@ -34,17 +42,23 @@ final preferencesServiceProvider = Provider<PreferencesService>(
 class SettingsNotifier extends StateNotifier<AppSettings> {
   SettingsNotifier(this._service) : super(_service.load());
   final PreferencesService _service;
+  Future<void> _writeChain = Future<void>.value();
 
-  Future<void> update(AppSettings Function(AppSettings current) transform) async {
-    final next = transform(state);
+  Future<void> update(AppSettings Function(AppSettings current) transform) {
+    final prev = state;
+    final next = transform(prev);
     state = next;
-    await _service.save(next);
+    _writeChain = _writeChain
+        .catchError((_) {})
+        .then((_) => _service.save(next, previous: prev));
+    return _writeChain;
   }
 
   Future<void> addTokenUsage(int delta) async {
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+    if (delta <= 0) return;
+    final today = AppSettings.todayDateKey();
     await update((s) {
-      final base = s.aiTokenUsageDate == today ? s.aiUsedTokensToday : 0;
+      final base = s.aiTokenUsageDate == today ? (s.aiUsedTokensToday < 0 ? 0 : s.aiUsedTokensToday) : 0;
       return s.copyWith(
         aiTokenUsageDate: today,
         aiUsedTokensToday: base + delta,
@@ -52,9 +66,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     });
   }
 
-  Future<void> resetAll() async {
-    await _service.clearAll();
+  Future<void> resetAll() {
     state = const AppSettings();
+    _writeChain = _writeChain.catchError((_) {}).then((_) => _service.clearAll());
+    return _writeChain;
   }
 }
 
@@ -64,7 +79,9 @@ final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>(
 
 final dioProvider = Provider<Dio>((ref) {
   final proxy = ref.watch(settingsProvider.select((s) => s.customProxyAddress));
-  return createConfiguredDio(customProxyAddress: proxy);
+  final dio = createConfiguredDio(customProxyAddress: proxy);
+  ref.onDispose(() => dio.close(force: true));
+  return dio;
 });
 
 final multiSourceFeedClientProvider = Provider<MultiSourceFeedClient>(
@@ -104,7 +121,7 @@ final aiClientProvider = Provider<AiClient>(
         model: settings.aiModel,
         apiKey: key,
         requiresKey: preset.requiresKey,
-        usedTokens: settings.aiUsedTokensToday,
+        usedTokens: settings.effectiveUsedTokensToday,
         dailyBudget: settings.aiDailyTokenBudget,
       );
     },
@@ -151,43 +168,70 @@ class AuthState {
 
 class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier(this._ref) : super(const AuthState()) {
-    restoreSession();
+    unawaited(restoreSession());
   }
 
   final Ref _ref;
 
   Future<void> restoreSession() async {
-    final store = _ref.read(secureStoreProvider);
-    final token = await store.read(SecureKeys.githubToken);
-    if (token == null || token.trim().isEmpty) return;
-    final method = await store.read(SecureKeys.githubAuthMethod) ?? 'pat';
+    String? token;
+    String method = 'pat';
+    try {
+      final store = _ref.read(secureStoreProvider);
+      token = await store.read(SecureKeys.githubToken);
+      if (token == null || token.trim().isEmpty) return;
+      method = await store.read(SecureKeys.githubAuthMethod) ?? 'pat';
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final res = await _ref.read(githubApiProvider).fetchCurrentUser(overrideToken: token);
+      if (!mounted) return;
       state = AuthState(user: res.user, authMethod: method, scopes: res.scopes);
       unawaited(syncStarsAndFollowing());
-    } catch (e) {
-      final isUnauthorized = e is DioException && e.response?.statusCode == 401;
-      if (isUnauthorized) {
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (e.response?.statusCode == 401) {
         // Revoked/expired token: clear immediately so subsequent API/GraphQL/README calls
         // don't keep failing with 401 while the UI shows guest mode.
-        await store.delete(SecureKeys.githubToken);
-        await store.delete(SecureKeys.githubAuthMethod);
+        await _clearStoredCredentials();
         _ref.read(rateLimitProvider.notifier).state = null;
+        if (!mounted) return;
         state = const AuthState(error: 'GitHub 登录态已失效，已自动切回游客模式，请重新授权');
       } else {
-        state = state.copyWith(isLoading: false, error: '恢复登录态失败，请检查网络或重试');
+        state = state.copyWith(
+          isLoading: false,
+          error: '网络异常，暂无法校验登录状态（已保留本地令牌）',
+        );
       }
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        error: '恢复登录态失败，请检查网络后重试',
+      );
     }
+  }
+
+  Future<void> _clearStoredCredentials() async {
+    final store = _ref.read(secureStoreProvider);
+    await store.delete(SecureKeys.githubToken);
+    await store.delete(SecureKeys.githubAuthMethod);
   }
 
   Future<void> handleUnauthorizedToken() async {
     final store = _ref.read(secureStoreProvider);
-    await store.delete(SecureKeys.githubToken);
-    await store.delete(SecureKeys.githubAuthMethod);
+    final existing = await store.read(SecureKeys.githubToken);
+    if (existing == null || existing.trim().isEmpty) return;
+    await _clearStoredCredentials();
     _ref.read(rateLimitProvider.notifier).state = null;
-    state = const AuthState(error: 'GitHub 登录态已失效，已自动清除旧凭证，请重新授权');
+    if (!mounted) return;
+    state = const AuthState(error: 'GitHub 授权令牌已失效，已自动清除旧凭证，请重新授权');
   }
+
+  Future<void> handleUnauthorized() => handleUnauthorizedToken();
 
   Future<void> signInWithToken(String token, {required String method}) async {
     final cleaned = token.trim();
@@ -198,38 +242,53 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final store = _ref.read(secureStoreProvider);
       await store.write(SecureKeys.githubToken, cleaned);
       await store.write(SecureKeys.githubAuthMethod, method);
+      if (!mounted) return;
       state = AuthState(user: res.user, authMethod: method, scopes: res.scopes);
       await syncStarsAndFollowing();
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: '认证失败：$e');
+      if (mounted) {
+        state = state.copyWith(isLoading: false, error: '认证失败：$e');
+      }
       rethrow;
     }
   }
 
-  Future<void> syncStarsAndFollowing() async {
-    if (!state.isLoggedIn) return;
+  /// Syncs GitHub Stars and Following into local SQLite.
+  /// Returns `null` on complete success, or a concise error message if sync partially/fully failed.
+  Future<String?> syncStarsAndFollowing() async {
+    if (!state.isLoggedIn) return '当前未登录 GitHub';
     final api = _ref.read(githubApiProvider);
     final db = _ref.read(appDatabaseProvider);
+    final errors = <String>[];
+
     try {
       final starred = await api.fetchMyStarredRepos(perPage: 60);
       await db.upsertRepos(starred);
       await db.replaceStarredIds(starred.map((e) => e.id).toList());
-      _ref.read(starredIdsProvider.notifier).refresh();
-    } catch (_) {}
+      await _ref.read(starredIdsProvider.notifier).refresh();
+    } catch (_) {
+      errors.add('Stars 同步失败');
+    }
+
     try {
       final following = await api.fetchMyFollowingLogins(perPage: 100);
-      for (final login in following) {
-        await db.setFollowedOwner(login, true, synced: true);
-      }
-      _ref.read(followedLoginsProvider.notifier).refresh();
-    } catch (_) {}
+      await db.replaceSyncedFollowedLogins(following);
+      await _ref.read(followedLoginsProvider.notifier).refresh();
+    } catch (_) {
+      errors.add('Following 同步失败');
+    }
+
+    if (errors.isEmpty) return null;
+    return errors.join('；');
   }
 
   Future<void> signOut() async {
-    final store = _ref.read(secureStoreProvider);
-    await store.delete(SecureKeys.githubToken);
-    await store.delete(SecureKeys.githubAuthMethod);
+    await _clearStoredCredentials();
+    await _ref.read(appDatabaseProvider).clearAuthSyncedData();
+    await _ref.read(starredIdsProvider.notifier).refresh();
+    await _ref.read(followedLoginsProvider.notifier).refresh();
     _ref.read(rateLimitProvider.notifier).state = null;
+    if (!mounted) return;
     state = const AuthState();
   }
 }
@@ -240,54 +299,67 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>(
 
 // --- Starred & Followed & ReadLater reactive sets ---
 class StarredIdsNotifier extends StateNotifier<Set<String>> {
-  StarredIdsNotifier(this._ref) : super(const {}) {
-    refresh();
+  StarredIdsNotifier(this._ref) : super(_caseInsensitiveRepoSet()) {
+    unawaited(refresh());
   }
   final Ref _ref;
+  final Set<String> _inFlight = {};
 
   Future<void> refresh() async {
-    state = await _ref.read(appDatabaseProvider).getStarredIds();
+    try {
+      final ids = await _ref.read(appDatabaseProvider).getStarredIds();
+      if (!mounted) return;
+      state = _caseInsensitiveRepoSet(ids);
+    } catch (_) {}
   }
 
   Future<bool> toggleStar(RepoItem repo) async {
-    final isCurrentlyStarred = state.contains(repo.id);
-    final next = !isCurrentlyStarred;
-    final auth = _ref.read(authProvider);
-
-    // Optimistic local update
-    final updated = Set<String>.from(state);
-    if (next) {
-      updated.add(repo.id);
-    } else {
-      updated.remove(repo.id);
+    final key = repo.id.toLowerCase();
+    if (!_inFlight.add(key)) {
+      return state.contains(repo.id);
     }
-    state = updated;
+    try {
+      final isCurrentlyStarred = state.contains(repo.id);
+      final next = !isCurrentlyStarred;
+      final auth = _ref.read(authProvider);
 
-    final db = _ref.read(appDatabaseProvider);
-    await db.upsertRepos([repo]);
-    await db.setStarred(repo.id, next);
-
-    // Record local behavior event if tracking enabled
-    if (_ref.read(settingsProvider).trackingEnabled) {
-      await db.logActivity(
-        repoId: repo.id,
-        eventType: next ? 'star' : 'unstar',
-        topic: repo.primaryTopic,
-      );
-      _ref.invalidate(interestProfileProvider);
-    }
-
-    if (auth.isLoggedIn) {
-      try {
-        await _ref.read(githubApiProvider).setStarred(repo.id, next);
-      } catch (_) {
-        // Revert optimistic update on GitHub API failure
-        await db.setStarred(repo.id, isCurrentlyStarred);
-        await refresh();
-        rethrow;
+      // Optimistic local update
+      final updated = _caseInsensitiveRepoSet(state);
+      if (next) {
+        updated.add(repo.id);
+      } else {
+        updated.remove(repo.id);
       }
+      state = updated;
+
+      final db = _ref.read(appDatabaseProvider);
+      await db.upsertRepos([repo]);
+      await db.setStarred(repo.id, next);
+
+      // Record local behavior event if tracking enabled
+      if (_ref.read(settingsProvider).trackingEnabled) {
+        await db.logActivity(
+          repoId: repo.id,
+          eventType: next ? 'star' : 'unstar',
+          topic: repo.primaryTopic,
+        );
+        _ref.invalidate(interestProfileProvider);
+      }
+
+      if (auth.isLoggedIn) {
+        try {
+          await _ref.read(githubApiProvider).setStarred(repo.id, next);
+        } catch (_) {
+          // Revert optimistic update on GitHub API failure
+          await db.setStarred(repo.id, isCurrentlyStarred);
+          await refresh();
+          rethrow;
+        }
+      }
+      return next;
+    } finally {
+      _inFlight.remove(key);
     }
-    return next;
   }
 }
 
@@ -297,18 +369,24 @@ final starredIdsProvider = StateNotifierProvider<StarredIdsNotifier, Set<String>
 
 class FollowedLoginsNotifier extends StateNotifier<Set<String>> {
   FollowedLoginsNotifier(this._ref) : super(const {}) {
-    refresh();
+    unawaited(refresh());
   }
   final Ref _ref;
 
   Future<void> refresh() async {
-    state = await _ref.read(appDatabaseProvider).getFollowedLogins();
+    try {
+      final logins = await _ref.read(appDatabaseProvider).getFollowedLogins();
+      if (!mounted) return;
+      state = logins;
+    } catch (_) {}
   }
 
   Future<bool> toggleFollow(String login, {String avatarUrl = ''}) async {
-    final key = login.toLowerCase();
-    final next = !state.contains(key);
-    final syncGithub = _ref.read(settingsProvider).followSyncToGithub && _ref.read(authProvider).isLoggedIn;
+    final key = login.trim().toLowerCase();
+    final isCurrentlyFollowed = state.contains(key);
+    final next = !isCurrentlyFollowed;
+    final syncGithub =
+        _ref.read(settingsProvider).followSyncToGithub && _ref.read(authProvider).isLoggedIn;
 
     final updated = Set<String>.from(state);
     if (next) {
@@ -318,17 +396,25 @@ class FollowedLoginsNotifier extends StateNotifier<Set<String>> {
     }
     state = updated;
 
-    await _ref.read(appDatabaseProvider).setFollowedOwner(
-          key,
-          next,
-          avatarUrl: avatarUrl,
-          synced: syncGithub,
-        );
+    final db = _ref.read(appDatabaseProvider);
+    await db.setFollowedOwner(
+      key,
+      next,
+      avatarUrl: avatarUrl,
+      synced: syncGithub,
+    );
 
     if (syncGithub) {
       try {
         await _ref.read(githubApiProvider).setFollowingOwner(login, next);
       } catch (_) {
+        // Revert SQLite state before refreshing UI state on GitHub API failure
+        await db.setFollowedOwner(
+          key,
+          isCurrentlyFollowed,
+          avatarUrl: avatarUrl,
+          synced: syncGithub,
+        );
         await refresh();
         rethrow;
       }
@@ -342,19 +428,22 @@ final followedLoginsProvider = StateNotifierProvider<FollowedLoginsNotifier, Set
 );
 
 class ReadLaterIdsNotifier extends StateNotifier<Set<String>> {
-  ReadLaterIdsNotifier(this._ref) : super(const {}) {
-    refresh();
+  ReadLaterIdsNotifier(this._ref) : super(_caseInsensitiveRepoSet()) {
+    unawaited(refresh());
   }
   final Ref _ref;
 
   Future<void> refresh() async {
-    final ids = await _ref.read(appDatabaseProvider).getReadLaterRepoIds();
-    state = ids.toSet();
+    try {
+      final ids = await _ref.read(appDatabaseProvider).getReadLaterRepoIds();
+      if (!mounted) return;
+      state = _caseInsensitiveRepoSet(ids);
+    } catch (_) {}
   }
 
   Future<bool> toggle(RepoItem repo) async {
     final next = !state.contains(repo.id);
-    final updated = Set<String>.from(state);
+    final updated = _caseInsensitiveRepoSet(state);
     if (next) {
       updated.add(repo.id);
     } else {
@@ -388,7 +477,7 @@ final customChannelsProvider = FutureProvider<List<CustomChannelRule>>((ref) {
 });
 
 final interestProfileProvider = FutureProvider<List<InterestEvidence>>((ref) async {
-  final settings = ref.watch(settingsProvider);
+  final blockedTopics = ref.watch(settingsProvider.select((s) => s.blockedInterestTopics));
   final rows = await ref.watch(appDatabaseProvider).getRecentEvents(days: 30);
   final signals = rows
       .map(
@@ -403,7 +492,7 @@ final interestProfileProvider = FutureProvider<List<InterestEvidence>>((ref) asy
       .toList();
   return InterestEngine.buildInterestProfile(
     events: signals,
-    blockedTopics: settings.blockedInterestTopics.map((e) => e.toLowerCase()).toSet(),
+    blockedTopics: blockedTopics.map((e) => e.toLowerCase()).toSet(),
   );
 });
 
@@ -416,13 +505,14 @@ Future<void> recordUserBehavior(
   double value = 1.0,
 }) async {
   if (!ref.read(settingsProvider).trackingEnabled) return;
-  await ref.read(appDatabaseProvider).logActivity(
-        repoId: repoId,
-        eventType: eventType,
-        topic: topic,
-        value: value,
-      );
-  if (eventType != 'open') {
+  final db = ref.read(appDatabaseProvider);
+  await db.logActivity(
+    repoId: repoId,
+    eventType: eventType,
+    topic: topic,
+    value: value,
+  );
+  if (eventType != 'open' && ref.context.mounted) {
     ref.invalidate(interestProfileProvider);
   }
 }

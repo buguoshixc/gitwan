@@ -81,6 +81,14 @@ class AiClient {
 
   String _endpoint(String baseUrl) {
     final cleaned = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(cleaned);
+    if (cleaned.isEmpty ||
+        uri == null ||
+        !uri.hasScheme ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw const FormatException('AI Base URL 无效，请填写完整的 http(s):// 地址');
+    }
     if (cleaned.endsWith('/chat/completions')) return cleaned;
     return '$cleaned/chat/completions';
   }
@@ -93,6 +101,10 @@ class AiClient {
     if (cfg.dailyBudget > 0 && cfg.usedTokens >= cfg.dailyBudget) {
       throw AiBudgetExceededException(cfg.usedTokens, cfg.dailyBudget);
     }
+    final model = cfg.model.trim();
+    if (model.isEmpty) {
+      throw const FormatException('AI 模型名称（Model ID）不能为空');
+    }
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
@@ -101,9 +113,70 @@ class AiClient {
     }
     return (
       endpoint: _endpoint(cfg.baseUrl),
-      model: cfg.model.trim(),
+      model: model,
       headers: headers,
     );
+  }
+
+  Map<String, dynamic> _decodeJsonMap(dynamic rawData) {
+    if (rawData is Map<String, dynamic>) return rawData;
+    if (rawData is String && rawData.trim().isNotEmpty) {
+      final decoded = jsonDecode(rawData);
+      if (decoded is Map<String, dynamic>) return decoded;
+    }
+    throw const FormatException('AI 服务未返回合法 JSON 响应');
+  }
+
+  String _extractChoiceContent(Map<String, dynamic> data) {
+    final choices = data['choices'] as List<dynamic>? ?? const [];
+    if (choices.isEmpty || choices.first is! Map<String, dynamic>) return '';
+    final message = (choices.first as Map<String, dynamic>)['message'];
+    if (message is! Map<String, dynamic>) return '';
+    final content = message['content'];
+    if (content is String) return content.trim();
+    if (content is List) {
+      return content
+          .whereType<Map<String, dynamic>>()
+          .map((part) => (part['text'] ?? '').toString())
+          .join()
+          .trim();
+    }
+    return (content ?? '').toString().trim();
+  }
+
+  Future<String> _decodeStreamErrorBody(DioException e) async {
+    final data = e.response?.data;
+    if (data is ResponseBody) {
+      try {
+        final bytes = <int>[];
+        await for (final chunk in data.stream) {
+          bytes.addAll(chunk);
+          if (bytes.length >= 2048) break;
+        }
+        final text = utf8.decode(bytes, allowMalformed: true).trim();
+        if (text.isNotEmpty) {
+          try {
+            final parsed = jsonDecode(text);
+            if (parsed is Map<String, dynamic>) {
+              final errObj = parsed['error'];
+              if (errObj is Map<String, dynamic> && errObj['message'] != null) {
+                return errObj['message'].toString();
+              }
+              if (parsed['message'] != null) return parsed['message'].toString();
+            }
+          } catch (_) {}
+          return text.length > 240 ? '${text.substring(0, 240)}...' : text;
+        }
+      } catch (_) {}
+    } else if (data is Map<String, dynamic>) {
+      final errObj = data['error'];
+      if (errObj is Map<String, dynamic> && errObj['message'] != null) {
+        return errObj['message'].toString();
+      }
+    } else if (data is String && data.trim().isNotEmpty) {
+      return data.trim();
+    }
+    return e.message ?? 'HTTP ${e.response?.statusCode ?? 'error'}';
   }
 
   Future<AiCompletionResult> complete({
@@ -111,6 +184,7 @@ class AiClient {
     required String userPrompt,
     bool jsonMode = false,
     double temperature = 0.3,
+    CancelToken? cancelToken,
   }) async {
     final prep = await _prepareCall();
     final body = <String, dynamic>{
@@ -125,20 +199,40 @@ class AiClient {
       body['response_format'] = {'type': 'json_object'};
     }
 
-    final res = await _dio.post<Map<String, dynamic>>(
-      prep.endpoint,
-      data: body,
-      options: Options(
-        headers: prep.headers,
-        receiveTimeout: const Duration(seconds: 60),
-      ),
-    );
+    Response<dynamic> res;
+    try {
+      res = await _dio.post<dynamic>(
+        prep.endpoint,
+        data: body,
+        cancelToken: cancelToken,
+        options: Options(
+          headers: prep.headers,
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (jsonMode && (status == 400 || status == 422)) {
+        // Fallback retry without `response_format` for providers/models lacking JSON mode support
+        final fallbackBody = Map<String, dynamic>.from(body)..remove('response_format');
+        res = await _dio.post<dynamic>(
+          prep.endpoint,
+          data: fallbackBody,
+          cancelToken: cancelToken,
+          options: Options(
+            headers: prep.headers,
+            receiveTimeout: const Duration(seconds: 60),
+          ),
+        );
+      } else {
+        final msg = await _decodeStreamErrorBody(e);
+        throw Exception('AI 接口调用失败 ($status)：$msg');
+      }
+    }
 
-    final choices = res.data?['choices'] as List<dynamic>? ?? const [];
-    final content = ((choices.isNotEmpty ? choices.first : const {})['message']?['content'] ?? '')
-        .toString()
-        .trim();
-    final usage = res.data?['usage'] as Map<String, dynamic>?;
+    final dataMap = _decodeJsonMap(res.data);
+    final content = _extractChoiceContent(dataMap);
+    final usage = dataMap['usage'] as Map<String, dynamic>?;
     final tokens = (usage?['total_tokens'] as num?)?.toInt() ??
         (estimateTokens(systemPrompt) + estimateTokens(userPrompt) + estimateTokens(content));
     await _recordTokenUsage(tokens);
@@ -146,10 +240,13 @@ class AiClient {
   }
 
   /// Streams OpenAI-compatible Server-Sent Events (SSE) token deltas in real time.
+  /// Properly handles multi-byte UTF-8 sequences split across chunks, flushes trailing
+  /// buffered lines, supports cancellation, and guarantees token accounting in `finally`.
   Stream<String> streamChat({
     required String systemPrompt,
     required List<Map<String, String>> messages,
     double temperature = 0.35,
+    CancelToken? cancelToken,
   }) async* {
     final prep = await _prepareCall();
     final fullMessages = [
@@ -157,43 +254,60 @@ class AiClient {
       ...messages,
     ];
 
-    final res = await _dio.post<ResponseBody>(
-      prep.endpoint,
-      data: {
-        'model': prep.model,
-        'temperature': temperature,
-        'stream': true,
-        'messages': fullMessages,
-      },
-      options: Options(
-        headers: {...prep.headers, 'Accept': 'text/event-stream'},
-        responseType: ResponseType.stream,
-        receiveTimeout: const Duration(seconds: 90),
-      ),
-    );
+    Response<ResponseBody> res;
+    try {
+      res = await _dio.post<ResponseBody>(
+        prep.endpoint,
+        cancelToken: cancelToken,
+        data: {
+          'model': prep.model,
+          'temperature': temperature,
+          'stream': true,
+          'messages': fullMessages,
+        },
+        options: Options(
+          headers: {...prep.headers, 'Accept': 'text/event-stream'},
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 90),
+        ),
+      );
+    } on DioException catch (e) {
+      final msg = await _decodeStreamErrorBody(e);
+      throw Exception('AI 流式调用失败 (${e.response?.statusCode ?? 'network'})：$msg');
+    }
 
     final stream = res.data?.stream;
     if (stream == null) return;
 
     var outputChars = 0;
-    var buffer = '';
+    int? serverUsageTokens;
 
-    await for (final chunk in stream) {
-      buffer += utf8.decode(chunk, allowMalformed: true);
-      final lines = buffer.split('\n');
-      buffer = lines.removeLast();
+    try {
+      final lineStream = stream
+          .map<List<int>>((chunk) => chunk)
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter());
 
-      for (final rawLine in lines) {
+      await for (final rawLine in lineStream) {
         final line = rawLine.trim();
         if (!line.startsWith('data:')) continue;
         final data = line.substring(5).trim();
         if (data == '[DONE]' || data.isEmpty) continue;
         try {
-          final parsed = jsonDecode(data) as Map<String, dynamic>;
+          final parsed = jsonDecode(data);
+          if (parsed is! Map<String, dynamic>) continue;
+          final usage = parsed['usage'];
+          if (usage is Map<String, dynamic>) {
+            final total = (usage['total_tokens'] as num?)?.toInt();
+            if (total != null && total > 0) {
+              serverUsageTokens = total;
+            }
+          }
           final choices = parsed['choices'] as List<dynamic>? ?? const [];
-          if (choices.isEmpty) continue;
-          final delta = (choices.first as Map<String, dynamic>)['delta'] as Map<String, dynamic>?;
-          final token = delta?['content']?.toString();
+          if (choices.isEmpty || choices.first is! Map<String, dynamic>) continue;
+          final delta = (choices.first as Map<String, dynamic>)['delta'];
+          if (delta is! Map<String, dynamic>) continue;
+          final token = delta['content']?.toString();
           if (token != null && token.isNotEmpty) {
             outputChars += token.length;
             yield token;
@@ -202,21 +316,69 @@ class AiClient {
           // Ignore malformed keepalive chunks
         }
       }
+    } finally {
+      if (serverUsageTokens != null || outputChars > 0) {
+        final inputChars = fullMessages.fold<int>(0, (s, m) => s + (m['content']?.length ?? 0));
+        final tokens = serverUsageTokens ?? ((inputChars + outputChars) / 2.6).ceil();
+        if (tokens > 0) {
+          try {
+            await _recordTokenUsage(tokens);
+          } catch (_) {}
+        }
+      }
     }
-
-    final inputChars = fullMessages.fold<int>(0, (s, m) => s + (m['content']?.length ?? 0));
-    await _recordTokenUsage(((inputChars + outputChars) / 2.6).ceil());
   }
 
   static Map<String, dynamic> extractJsonObject(String raw) {
-    final fenced = RegExp(r'```(?:json)?\s*([\s\S]*?)```', caseSensitive: false).firstMatch(raw);
-    final candidate = (fenced?.group(1) ?? raw).trim();
-    final start = candidate.indexOf('{');
-    final end = candidate.lastIndexOf('}');
-    if (start == -1 || end == -1 || end <= start) {
-      throw const FormatException('AI 返回内容未包含合法 JSON 对象');
+    final fenceRegex = RegExp(r'```(?:json)?\s*([\s\S]*?)```', caseSensitive: false);
+    final candidates = <String>[
+      for (final m in fenceRegex.allMatches(raw))
+        if ((m.group(1) ?? '').trim().isNotEmpty) m.group(1)!.trim(),
+      raw.trim(),
+    ];
+
+    for (final candidate in candidates) {
+      final start = candidate.indexOf('{');
+      final end = candidate.lastIndexOf('}');
+      if (start == -1 || end == -1 || end <= start) continue;
+      try {
+        final decoded = jsonDecode(candidate.substring(start, end + 1));
+        if (decoded is Map<String, dynamic>) return decoded;
+      } catch (_) {
+        // Try balanced-brace extraction if trailing text contains '}'
+        var depth = 0;
+        var inString = false;
+        var escaped = false;
+        for (var i = start; i < candidate.length; i++) {
+          final ch = candidate.codeUnitAt(i);
+          if (inString) {
+            if (escaped) {
+              escaped = false;
+            } else if (ch == 92) {
+              escaped = true;
+            } else if (ch == 34) {
+              inString = false;
+            }
+          } else {
+            if (ch == 34) {
+              inString = true;
+            } else if (ch == 123) {
+              depth++;
+            } else if (ch == 125) {
+              depth--;
+              if (depth == 0) {
+                try {
+                  final decoded = jsonDecode(candidate.substring(start, i + 1));
+                  if (decoded is Map<String, dynamic>) return decoded;
+                } catch (_) {}
+                break;
+              }
+            }
+          }
+        }
+      }
     }
-    return jsonDecode(candidate.substring(start, end + 1)) as Map<String, dynamic>;
+    throw const FormatException('AI 返回内容未包含合法 JSON 对象');
   }
 
   // --- Scenario 1: AI Natural Language Explore ---

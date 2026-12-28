@@ -89,9 +89,28 @@ class AppSettings {
     );
   }
 
+  static String todayDateKey([DateTime? now]) =>
+      (now ?? DateTime.now()).toIso8601String().substring(0, 10);
+
+  /// Returns today's valid AI token usage, automatically resetting to 0 across midnight
+  /// even if the app process stays alive without restarting.
+  int get effectiveUsedTokensToday =>
+      aiTokenUsageDate == todayDateKey() ? (aiUsedTokensToday < 0 ? 0 : aiUsedTokensToday) : 0;
+
+  /// Normalized valid custom feed URL (http/https with non-empty host), or empty string.
+  String get normalizedCustomFeedUrl {
+    final custom = customFeedUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (custom.isEmpty) return '';
+    final uri = Uri.tryParse(custom);
+    if (uri == null || !uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return '';
+    }
+    return custom;
+  }
+
   List<String> get orderedFeedSources {
     final sources = <String>[];
-    final custom = customFeedUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final custom = normalizedCustomFeedUrl;
     if (custom.isNotEmpty) {
       sources.add(custom);
     }
@@ -107,15 +126,19 @@ class PreferencesService {
   final SharedPreferences _prefs;
 
   AppSettings load() {
-    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final today = AppSettings.todayDateKey();
     final savedDate = _prefs.getString('ai_token_usage_date') ?? '';
-    final usedToday = savedDate == today ? (_prefs.getInt('ai_used_tokens_today') ?? 0) : 0;
+    final rawUsed = _prefs.getInt('ai_used_tokens_today') ?? 0;
+    final usedToday = savedDate == today ? (rawUsed < 0 ? 0 : rawUsed) : 0;
+    final rawFont = _prefs.getDouble('reader_font_size') ?? 15.5;
+    final rawLine = _prefs.getDouble('reader_line_height') ?? 1.68;
+    final rawBudget = _prefs.getInt('ai_daily_token_budget') ?? 80000;
 
     return AppSettings(
       appTheme: AppThemeKind.fromKey(_prefs.getString('app_theme')),
       readerTheme: AppThemeKind.fromKey(_prefs.getString('reader_theme') ?? 'sepia'),
-      readerFontSize: _prefs.getDouble('reader_font_size') ?? 15.5,
-      readerLineHeight: _prefs.getDouble('reader_line_height') ?? 1.68,
+      readerFontSize: rawFont.isFinite ? rawFont.clamp(11.0, 26.0).toDouble() : 15.5,
+      readerLineHeight: rawLine.isFinite ? rawLine.clamp(1.2, 2.4).toDouble() : 1.68,
       preferChineseReadme: _prefs.getBool('prefer_zh_readme') ?? true,
       customFeedUrl: _prefs.getString('custom_feed_url') ?? '',
       imageProxyTemplate: _prefs.getString('image_proxy_template') ?? '',
@@ -129,32 +152,79 @@ class PreferencesService {
       aiPresetId: _prefs.getString('ai_preset_id') ?? 'deepseek',
       aiBaseUrl: _prefs.getString('ai_base_url') ?? 'https://api.deepseek.com/v1',
       aiModel: _prefs.getString('ai_model') ?? 'deepseek-chat',
-      aiDailyTokenBudget: _prefs.getInt('ai_daily_token_budget') ?? 80000,
+      aiDailyTokenBudget: rawBudget < 0 ? 80000 : rawBudget,
       aiUsedTokensToday: usedToday,
       aiTokenUsageDate: today,
     );
   }
 
-  Future<void> save(AppSettings s) async {
-    await _prefs.setString('app_theme', s.appTheme.key);
-    await _prefs.setString('reader_theme', s.readerTheme.key);
-    await _prefs.setDouble('reader_font_size', s.readerFontSize);
-    await _prefs.setDouble('reader_line_height', s.readerLineHeight);
-    await _prefs.setBool('prefer_zh_readme', s.preferChineseReadme);
-    await _prefs.setString('custom_feed_url', s.customFeedUrl);
-    await _prefs.setString('image_proxy_template', s.imageProxyTemplate);
-    await _prefs.setString('custom_proxy_address', s.customProxyAddress);
-    await _prefs.setBool('follow_sync_github', s.followSyncToGithub);
-    await _prefs.setBool('tracking_enabled', s.trackingEnabled);
-    await _prefs.setBool('onboarding_seen', s.onboardingSeen);
-    await _prefs.setStringList('subscribed_stacks', s.subscribedStacks);
-    await _prefs.setStringList('blocked_interest_topics', s.blockedInterestTopics);
-    await _prefs.setString('ai_preset_id', s.aiPresetId);
-    await _prefs.setString('ai_base_url', s.aiBaseUrl);
-    await _prefs.setString('ai_model', s.aiModel);
-    await _prefs.setInt('ai_daily_token_budget', s.aiDailyTokenBudget);
-    await _prefs.setInt('ai_used_tokens_today', s.aiUsedTokensToday);
-    await _prefs.setString('ai_token_usage_date', s.aiTokenUsageDate);
+  Future<void> save(AppSettings s, {AppSettings? previous}) async {
+    bool changed<T>(T next, T? prev) => previous == null || next != prev;
+    bool listChanged(List<String> next, List<String>? prev) {
+      if (previous == null || prev == null || next.length != prev.length) return true;
+      for (var i = 0; i < next.length; i++) {
+        if (next[i] != prev[i]) return true;
+      }
+      return false;
+    }
+
+    if (changed(s.appTheme, previous?.appTheme)) {
+      await _prefs.setString('app_theme', s.appTheme.key);
+    }
+    if (changed(s.readerTheme, previous?.readerTheme)) {
+      await _prefs.setString('reader_theme', s.readerTheme.key);
+    }
+    if (changed(s.readerFontSize, previous?.readerFontSize)) {
+      await _prefs.setDouble('reader_font_size', s.readerFontSize);
+    }
+    if (changed(s.readerLineHeight, previous?.readerLineHeight)) {
+      await _prefs.setDouble('reader_line_height', s.readerLineHeight);
+    }
+    if (changed(s.preferChineseReadme, previous?.preferChineseReadme)) {
+      await _prefs.setBool('prefer_zh_readme', s.preferChineseReadme);
+    }
+    if (changed(s.customFeedUrl, previous?.customFeedUrl)) {
+      await _prefs.setString('custom_feed_url', s.customFeedUrl);
+    }
+    if (changed(s.imageProxyTemplate, previous?.imageProxyTemplate)) {
+      await _prefs.setString('image_proxy_template', s.imageProxyTemplate);
+    }
+    if (changed(s.customProxyAddress, previous?.customProxyAddress)) {
+      await _prefs.setString('custom_proxy_address', s.customProxyAddress);
+    }
+    if (changed(s.followSyncToGithub, previous?.followSyncToGithub)) {
+      await _prefs.setBool('follow_sync_github', s.followSyncToGithub);
+    }
+    if (changed(s.trackingEnabled, previous?.trackingEnabled)) {
+      await _prefs.setBool('tracking_enabled', s.trackingEnabled);
+    }
+    if (changed(s.onboardingSeen, previous?.onboardingSeen)) {
+      await _prefs.setBool('onboarding_seen', s.onboardingSeen);
+    }
+    if (listChanged(s.subscribedStacks, previous?.subscribedStacks)) {
+      await _prefs.setStringList('subscribed_stacks', s.subscribedStacks);
+    }
+    if (listChanged(s.blockedInterestTopics, previous?.blockedInterestTopics)) {
+      await _prefs.setStringList('blocked_interest_topics', s.blockedInterestTopics);
+    }
+    if (changed(s.aiPresetId, previous?.aiPresetId)) {
+      await _prefs.setString('ai_preset_id', s.aiPresetId);
+    }
+    if (changed(s.aiBaseUrl, previous?.aiBaseUrl)) {
+      await _prefs.setString('ai_base_url', s.aiBaseUrl);
+    }
+    if (changed(s.aiModel, previous?.aiModel)) {
+      await _prefs.setString('ai_model', s.aiModel);
+    }
+    if (changed(s.aiDailyTokenBudget, previous?.aiDailyTokenBudget)) {
+      await _prefs.setInt('ai_daily_token_budget', s.aiDailyTokenBudget);
+    }
+    if (changed(s.aiUsedTokensToday, previous?.aiUsedTokensToday)) {
+      await _prefs.setInt('ai_used_tokens_today', s.aiUsedTokensToday);
+    }
+    if (changed(s.aiTokenUsageDate, previous?.aiTokenUsageDate)) {
+      await _prefs.setString('ai_token_usage_date', s.aiTokenUsageDate);
+    }
   }
 
   Future<void> clearAll() => _prefs.clear();

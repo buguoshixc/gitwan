@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../../core/network/dio_client.dart';
@@ -8,33 +9,83 @@ class StaticFeedApi {
   StaticFeedApi({
     required MultiSourceFeedClient feedClient,
     required AppDatabase db,
+    Duration snapshotTtl = const Duration(hours: 6),
   })  : _feedClient = feedClient,
-        _db = db;
+        _db = db,
+        _snapshotTtl = snapshotTtl;
 
   final MultiSourceFeedClient _feedClient;
   final AppDatabase _db;
+  final Duration _snapshotTtl;
+
+  /// Updated when a fresh manifest is fetched from network so stale channels/weeks auto-refresh.
+  DateTime? _freshManifestUpdatedAt;
 
   String? get activeSource => _feedClient.lastHealthySource;
 
+  bool _isSnapshotFresh(FeedSnapshot entry, {Duration? ttlOverride}) {
+    final ttl = ttlOverride ?? _snapshotTtl;
+    final age = DateTime.now().difference(entry.updatedAt);
+    if (age >= ttl) return false;
+    final manifestAt = _freshManifestUpdatedAt;
+    if (manifestAt != null && manifestAt.isAfter(entry.updatedAt.toUtc())) {
+      return false;
+    }
+    return true;
+  }
+
+  Future<T?> _tryDecodeSnapshot<T>(
+    String cacheKey,
+    String raw,
+    T Function(Map<String, dynamic> map) parser,
+  ) async {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        await _db.deleteFeedSnapshot(cacheKey);
+        return null;
+      }
+      return parser(decoded);
+    } catch (_) {
+      await _db.deleteFeedSnapshot(cacheKey);
+      return null;
+    }
+  }
+
+  void _recordFreshManifestTimestamp(FeedManifest manifest) {
+    final parsed = DateTime.tryParse(manifest.updatedAt);
+    if (parsed != null) {
+      _freshManifestUpdatedAt = parsed.toUtc();
+    }
+  }
+
   Future<FeedManifest> fetchManifest({bool forceRefresh = false}) async {
     const cacheKey = 'manifest';
+    FeedManifest? cachedManifest;
     if (!forceRefresh) {
-      final cached = await _db.getFeedSnapshot(cacheKey);
-      if (cached != null) {
-        // Trigger background refresh silently when cached exists
-        _refreshSnapshotInBackground(cacheKey, 'manifest.json');
-        return FeedManifest.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      final entry = await _db.getFeedSnapshotEntry(cacheKey);
+      if (entry != null) {
+        cachedManifest = await _tryDecodeSnapshot(cacheKey, entry.payloadJson, FeedManifest.fromJson);
+        if (cachedManifest != null) {
+          unawaited(_refreshSnapshotInBackground(cacheKey, 'manifest.json'));
+          return cachedManifest;
+        }
       }
     }
 
     try {
       final res = await _feedClient.fetchJson('manifest.json');
+      final decoded = jsonDecode(res.rawText) as Map<String, dynamic>;
+      final manifest = FeedManifest.fromJson(decoded);
       await _db.saveFeedSnapshot(cacheKey, res.rawText);
-      return FeedManifest.fromJson(jsonDecode(res.rawText) as Map<String, dynamic>);
+      _recordFreshManifestTimestamp(manifest);
+      return manifest;
     } catch (_) {
+      if (cachedManifest != null) return cachedManifest;
       final cached = await _db.getFeedSnapshot(cacheKey);
       if (cached != null) {
-        return FeedManifest.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+        final fallback = await _tryDecodeSnapshot(cacheKey, cached, FeedManifest.fromJson);
+        if (fallback != null) return fallback;
       }
       rethrow;
     }
@@ -42,89 +93,102 @@ class StaticFeedApi {
 
   Future<DailyBriefing> fetchDaily(String date, {bool forceRefresh = false}) async {
     final cacheKey = 'daily:$date';
+    DailyBriefing? cachedBriefing;
     if (!forceRefresh) {
-      final cached = await _db.getFeedSnapshot(cacheKey);
-      if (cached != null) {
-        return DailyBriefing.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      final entry = await _db.getFeedSnapshotEntry(cacheKey);
+      if (entry != null) {
+        cachedBriefing = await _tryDecodeSnapshot(cacheKey, entry.payloadJson, DailyBriefing.fromJson);
+        if (cachedBriefing != null) {
+          return cachedBriefing;
+        }
       }
     }
 
     try {
       final res = await _feedClient.fetchJson('daily/$date.json');
-      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       final briefing = DailyBriefing.fromJson(jsonDecode(res.rawText) as Map<String, dynamic>);
+      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       await _db.upsertRepos(briefing.items);
       return briefing;
     } catch (_) {
+      if (cachedBriefing != null) return cachedBriefing;
       final cached = await _db.getFeedSnapshot(cacheKey);
       if (cached != null) {
-        return DailyBriefing.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+        final fallback = await _tryDecodeSnapshot(cacheKey, cached, DailyBriefing.fromJson);
+        if (fallback != null) return fallback;
       }
       rethrow;
     }
   }
 
+  List<RepoItem> _parseItemsList(Map<String, dynamic> map) {
+    final raw = map['items'];
+    if (raw is! List) return const [];
+    return raw.whereType<Map<String, dynamic>>().map(RepoItem.fromJson).toList();
+  }
+
   Future<List<RepoItem>> fetchChannel(String stackId, {bool forceRefresh = false}) async {
     final cacheKey = 'channel:$stackId';
+    List<RepoItem>? cachedItems;
     if (!forceRefresh) {
-      final cached = await _db.getFeedSnapshot(cacheKey);
-      if (cached != null) {
-        final map = jsonDecode(cached) as Map<String, dynamic>;
-        return (map['items'] as List<dynamic>? ?? const [])
-            .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+      final entry = await _db.getFeedSnapshotEntry(cacheKey);
+      if (entry != null) {
+        cachedItems = await _tryDecodeSnapshot(cacheKey, entry.payloadJson, _parseItemsList);
+        if (cachedItems != null && _isSnapshotFresh(entry)) {
+          return cachedItems;
+        }
       }
     }
 
     try {
       final res = await _feedClient.fetchJson('channels/$stackId.json');
-      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       final map = jsonDecode(res.rawText) as Map<String, dynamic>;
-      final items = (map['items'] as List<dynamic>? ?? const [])
-          .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final items = _parseItemsList(map);
+      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       await _db.upsertRepos(items);
       return items;
     } catch (_) {
+      if (cachedItems != null) return cachedItems;
       final cached = await _db.getFeedSnapshot(cacheKey);
       if (cached != null) {
-        final map = jsonDecode(cached) as Map<String, dynamic>;
-        return (map['items'] as List<dynamic>? ?? const [])
-            .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+        final fallback = await _tryDecodeSnapshot(cacheKey, cached, _parseItemsList);
+        if (fallback != null) return fallback;
       }
       rethrow;
     }
   }
 
-  Future<List<RepoItem>> fetchFeedWeek(String weekKey, {bool forceRefresh = false}) async {
+  Future<List<RepoItem>> fetchFeedWeek(
+    String weekKey, {
+    bool forceRefresh = false,
+    bool isLatestWeek = false,
+  }) async {
     final cacheKey = 'week:$weekKey';
+    List<RepoItem>? cachedItems;
     if (!forceRefresh) {
-      final cached = await _db.getFeedSnapshot(cacheKey);
-      if (cached != null) {
-        final map = jsonDecode(cached) as Map<String, dynamic>;
-        return (map['items'] as List<dynamic>? ?? const [])
-            .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+      final entry = await _db.getFeedSnapshotEntry(cacheKey);
+      if (entry != null) {
+        cachedItems = await _tryDecodeSnapshot(cacheKey, entry.payloadJson, _parseItemsList);
+        final ttl = isLatestWeek ? _snapshotTtl : const Duration(days: 7);
+        if (cachedItems != null && _isSnapshotFresh(entry, ttlOverride: ttl)) {
+          return cachedItems;
+        }
       }
     }
 
     try {
       final res = await _feedClient.fetchJson('feed/weeks/$weekKey.json');
-      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       final map = jsonDecode(res.rawText) as Map<String, dynamic>;
-      final items = (map['items'] as List<dynamic>? ?? const [])
-          .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final items = _parseItemsList(map);
+      await _db.saveFeedSnapshot(cacheKey, res.rawText);
       await _db.upsertRepos(items);
       return items;
     } catch (_) {
+      if (cachedItems != null) return cachedItems;
       final cached = await _db.getFeedSnapshot(cacheKey);
       if (cached != null) {
-        final map = jsonDecode(cached) as Map<String, dynamic>;
-        return (map['items'] as List<dynamic>? ?? const [])
-            .map((e) => RepoItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+        final fallback = await _tryDecodeSnapshot(cacheKey, cached, _parseItemsList);
+        if (fallback != null) return fallback;
       }
       rethrow;
     }
@@ -146,6 +210,7 @@ class StaticFeedApi {
         final items = await fetchFeedWeek(
           targetWeeks[i],
           forceRefresh: forceRefresh && i == 0,
+          isLatestWeek: i == 0,
         );
         for (final item in items) {
           if (seen.add(item.id.toLowerCase())) {
@@ -161,16 +226,20 @@ class StaticFeedApi {
 
   Future<Map<String, int?>> pingAllSources() => _feedClient.pingAllSources();
 
-  void _refreshSnapshotInBackground(String cacheKey, String path) {
-    _feedClient.fetchJson(path).then((res) {
+  Future<void> _refreshSnapshotInBackground(String cacheKey, String path) async {
+    try {
+      final res = await _feedClient.fetchJson(path);
       final decoded = jsonDecode(res.rawText);
       if (cacheKey == 'manifest') {
         if (decoded is! Map<String, dynamic> ||
             (decoded['latestDaily']?.toString().isEmpty ?? true)) {
           return;
         }
+        _recordFreshManifestTimestamp(FeedManifest.fromJson(decoded));
       }
-      _db.saveFeedSnapshot(cacheKey, res.rawText);
-    }).catchError((_) {});
+      await _db.saveFeedSnapshot(cacheKey, res.rawText);
+    } catch (_) {
+      // Background refresh errors are intentionally swallowed
+    }
   }
 }

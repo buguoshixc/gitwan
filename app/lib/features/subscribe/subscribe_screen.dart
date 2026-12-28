@@ -27,11 +27,13 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
 
   // Track 1: Stack Discovery
   bool _loadingStacks = true;
+  int _stackSeq = 0;
   List<RepoItem> _stackFeed = [];
   String? _stackError;
 
   // Track 2: Release Radar
   bool _loadingRadar = false;
+  bool _cachedRadarLoaded = false;
   bool _includePrerelease = false;
   bool _showMuted = false;
   List<ReleaseRadarItem> _releases = [];
@@ -48,6 +50,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   }
 
   Future<void> _loadStackDiscovery({bool forceRefresh = false}) async {
+    final seq = ++_stackSeq;
     setState(() {
       _loadingStacks = true;
       _stackError = null;
@@ -70,7 +73,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
         } catch (_) {}
       }
 
-      // Also include custom channels when online
+      // Also include custom channels when online and built-in feed is empty
       final customChannels = await ref.read(appDatabaseProvider).listCustomChannels();
       if (merged.isEmpty && customChannels.isNotEmpty) {
         final gh = ref.read(githubApiProvider);
@@ -85,15 +88,15 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
       }
 
       merged.sort((a, b) => (b.starsDelta24h * 20 + b.stars).compareTo(a.starsDelta24h * 20 + a.stars));
-      if (!mounted) return;
+      if (!mounted || seq != _stackSeq) return;
       setState(() {
         _stackFeed = merged;
         _loadingStacks = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _stackSeq) return;
       setState(() {
-        _stackError = '加载技术栈动态失败：$e';
+        _stackError = '加载技术栈动态失败：${GitHubApi.formatError(e)}';
         _loadingStacks = false;
       });
     }
@@ -103,6 +106,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
     final rows = await ref.read(appDatabaseProvider).listWatchedReleases();
     if (!mounted) return;
     setState(() {
+      _cachedRadarLoaded = true;
       _releases = rows
           .where((r) => r.latestTag != null && r.latestTag!.isNotEmpty)
           .map(
@@ -134,6 +138,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
     try {
       final db = ref.read(appDatabaseProvider);
       final gh = ref.read(githubApiProvider);
+      final isLoggedIn = ref.read(authProvider).isLoggedIn;
       final existingRows = await db.listWatchedReleases();
       final existingById = {for (final r in existingRows) r.repoId.toLowerCase(): r};
 
@@ -158,13 +163,16 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
         ]);
       }
 
+      final queriedIds = (isLoggedIn ? targetIds.take(75) : targetIds.take(8)).toList();
       final fetched = await gh.fetchBatchReleases(
-        targetIds.take(75).toList(),
+        queriedIds,
         includePrerelease: _includePrerelease,
         batchSize: 45,
       );
 
+      final fetchedLower = <String>{};
       for (final rel in fetched) {
+        fetchedLower.add(rel.repoId.toLowerCase());
         final prev = existingById[rel.repoId.toLowerCase()];
         final tagChanged = prev?.latestTag != rel.tagName;
         await db.upsertWatchedRelease(
@@ -182,6 +190,32 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
             checkedAt: Value(DateTime.now()),
           ),
         );
+      }
+
+      // When prereleases are excluded, clear stale cached release info for queried repos
+      // that returned no eligible stable release so old prereleases do not linger.
+      if (!_includePrerelease) {
+        for (final id in queriedIds) {
+          final lower = id.toLowerCase();
+          final prev = existingById[lower];
+          if (prev != null && !fetchedLower.contains(lower) && (prev.latestTag?.isNotEmpty ?? false)) {
+            await db.upsertWatchedRelease(
+              WatchedReleasesCompanion(
+                repoId: Value(prev.repoId),
+                isPinned: Value(prev.isPinned),
+                isMuted: Value(prev.isMuted),
+                lastReadTag: Value(prev.lastReadTag),
+                latestTag: const Value(null),
+                latestName: const Value(null),
+                latestBody: const Value(null),
+                latestHtmlUrl: const Value(null),
+                latestPublishedAt: const Value(null),
+                aiSummaryJson: const Value(null),
+                checkedAt: Value(DateTime.now()),
+              ),
+            );
+          }
+        }
       }
 
       await _loadCachedRadar();
@@ -222,211 +256,123 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   }
 
   Future<void> _openCreateCustomChannelSheet({CustomChannelRule? editing}) async {
-    final nameCtrl = TextEditingController(text: editing?.name ?? '');
-    final queryCtrl = TextEditingController(text: editing?.query ?? '');
-    final langCtrl = TextEditingController(text: editing?.lang ?? '');
-    final minStarsCtrl = TextEditingController(text: '${editing?.minStars ?? 50}');
-    final daysCtrl = TextEditingController(text: '${editing?.days ?? 30}');
-    final aiPromptCtrl = TextEditingController();
-    var generatingAi = false;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CustomChannelEditorSheet(editing: editing),
+    );
+    if (saved == true && mounted) {
+      ref.invalidate(customChannelsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(editing == null ? '自定义频道已创建，可在发现页或下方点击浏览' : '自定义频道已更新')),
+      );
+    }
+  }
 
+  Future<void> _openCustomChannelPreview(CustomChannelRule rule) async {
+    final future = ref.read(githubApiProvider).searchRepositories(rule.buildGitHubQuery(), perPage: 20);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (_, scrollCtrl) => FutureBuilder<List<RepoItem>>(
+          future: future,
+          builder: (ctx, snap) {
             final palette = ctx.palette;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                6,
-                18,
-                MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      editing == null ? '新建自定义技术栈频道' : '编辑自定义频道',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: palette.inkPrimary,
+            final repos = snap.data ?? const [];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '✦ ${rule.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    // Scenario 4: AI Generate Custom Channel Rule (JSON-only -> local validation -> zero future AI cost)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: palette.accentSoft,
-                        borderRadius: BorderRadius.circular(12),
+                      const SizedBox(height: 2),
+                      Text(
+                        rule.buildGitHubQuery(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, fontFamily: 'monospace', color: palette.inkMuted),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.auto_awesome_rounded, size: 16, color: palette.accent),
-                              const SizedBox(width: 6),
-                              Text(
-                                'AI 一句话生成频道规则（永久本地生效，后续零 Token）',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.accent,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: aiPromptCtrl,
-                                  decoration: const InputDecoration(
-                                    hintText: '例：最近活跃的 Rust 终端效率与 TUI 工具',
-                                    isDense: true,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton(
-                                onPressed: generatingAi
-                                    ? null
-                                    : () async {
-                                        if (aiPromptCtrl.text.trim().isEmpty) return;
-                                        setModalState(() => generatingAi = true);
-                                        try {
-                                          final rule = await ref
-                                              .read(aiClientProvider)
-                                              .generateCustomChannelRule(aiPromptCtrl.text.trim());
-                                          nameCtrl.text = rule.name;
-                                          queryCtrl.text = rule.query;
-                                          langCtrl.text = rule.lang;
-                                          minStarsCtrl.text = '${rule.minStars}';
-                                          daysCtrl.text = '${rule.days}';
-                                        } catch (e) {
-                                          if (ctx.mounted) {
-                                            ScaffoldMessenger.of(ctx).showSnackBar(
-                                              SnackBar(content: Text('AI 生成失败：$e')),
-                                            );
-                                          }
-                                        } finally {
-                                          setModalState(() => generatingAi = false);
-                                        }
-                                      },
-                                child: generatingAi
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                      )
-                                    : const Text('生成'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: '频道名称（如：Rust TUI）'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: queryCtrl,
-                      decoration: const InputDecoration(labelText: 'GitHub 检索词（如：topic:tui OR terminal）'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: langCtrl,
-                            decoration: const InputDecoration(labelText: '语言（可选）'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: minStarsCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: '最低 Stars'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: daysCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: '近 N 天活跃'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(
-                      onPressed: () async {
-                        final name = nameCtrl.text.trim();
-                        final query = queryCtrl.text.trim();
-                        if (name.isEmpty || query.isEmpty) return;
-                        final rule = CustomChannelRule(
-                          id: editing?.id,
-                          name: name,
-                          query: query,
-                          lang: langCtrl.text.trim(),
-                          minStars: int.tryParse(minStarsCtrl.text.trim()) ?? 50,
-                          days: int.tryParse(daysCtrl.text.trim()) ?? 30,
-                        );
-                        await ref.read(appDatabaseProvider).saveCustomChannel(rule);
-                        ref.invalidate(customChannelsProvider);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                      icon: const Icon(Icons.check_rounded),
-                      label: const Text('保存频道规则'),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+                Expanded(
+                  child: snap.connectionState == ConnectionState.waiting
+                      ? const Center(child: CircularProgressIndicator())
+                      : snap.hasError
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  '检索失败：${GitHubApi.formatError(snap.error!)}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                                ),
+                              ),
+                            )
+                          : repos.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    '当前规则暂未匹配到仓库，可点击编辑调整条件',
+                                    style: TextStyle(color: palette.inkMuted),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  controller: scrollCtrl,
+                                  itemCount: repos.length,
+                                  itemBuilder: (_, idx) {
+                                    final r = repos[idx];
+                                    return ListTile(
+                                      title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      subtitle: Text('${r.id} · ★ ${formatCompactNumber(r.stars)}'),
+                                      trailing: const Icon(Icons.chevron_right_rounded),
+                                      onTap: () {
+                                        ref.read(appDatabaseProvider).upsertRepos([r]);
+                                        Navigator.pop(ctx);
+                                        context.push('/repo', extra: r);
+                                      },
+                                    );
+                                  },
+                                ),
+                ),
+              ],
             );
           },
-        );
-      },
+        ),
+      ),
     );
   }
 
   Future<void> _openPinRepoDialog() async {
-    final ctrl = TextEditingController();
-    await showDialog<void>(
+    final pinnedRepoId = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('置顶核心雷达仓库'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            hintText: '输入 owner/repo（如 flutter/flutter）',
-          ),
+      builder: (_) => const _PinRepoDialog(),
+    );
+    if (pinnedRepoId == null || !mounted) return;
+    await ref.read(appDatabaseProvider).setReleasePinned(pinnedRepoId, true);
+    await _refreshReleaseRadar();
+    if (!mounted) return;
+    final hasRelease = _releases.any((r) => r.repoId.toLowerCase() == pinnedRepoId.toLowerCase());
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          hasRelease
+              ? '已置顶并同步 $pinnedRepoId 最新 Release'
+              : '已置顶 $pinnedRepoId（该仓库暂未发布符合条件的 Release）',
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () async {
-              final repoId = ctrl.text.trim();
-              if (!repoId.contains('/')) return;
-              await ref.read(appDatabaseProvider).setReleasePinned(repoId, true);
-              if (ctx.mounted) Navigator.pop(ctx);
-              await _refreshReleaseRadar();
-            },
-            child: const Text('置顶并追踪'),
-          ),
-        ],
       ),
     );
   }
@@ -484,11 +430,16 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                 ),
               ],
               selected: {_segment},
-              onSelectionChanged: (sel) {
+              onSelectionChanged: (sel) async {
                 HapticFeedback.selectionClick();
                 setState(() => _segment = sel.first);
-                if (_segment == 1 && _releases.isEmpty && !_loadingRadar) {
-                  _refreshReleaseRadar();
+                if (_segment == 1) {
+                  if (!_cachedRadarLoaded) {
+                    await _loadCachedRadar();
+                  }
+                  if (mounted && _releases.isEmpty && !_loadingRadar) {
+                    _refreshReleaseRadar();
+                  }
                 }
               },
             ),
@@ -521,15 +472,18 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        '已订阅技术栈（${subscribed.length}/8）',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: palette.inkPrimary,
+                      Expanded(
+                        child: Text(
+                          '已订阅技术栈（${subscribed.length}/${AppConfig.builtInStacks.length}）',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.inkPrimary,
+                          ),
                         ),
                       ),
-                      const Spacer(),
                       TextButton.icon(
                         onPressed: () => _openCreateCustomChannelSheet(),
                         icon: const Icon(Icons.auto_awesome_rounded, size: 15),
@@ -552,6 +506,11 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                             next.add(stack.id);
                           } else if (!val && next.length > 1) {
                             next.remove(stack.id);
+                          } else if (!val && next.length <= 1) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('至少保留 1 个已订阅技术栈')),
+                            );
+                            return;
                           }
                           await ref
                               .read(settingsProvider.notifier)
@@ -586,6 +545,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11, fontFamily: 'monospace', color: palette.inkMuted),
                         ),
+                        onTap: () => _openCustomChannelPreview(c),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -621,7 +581,38 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
           else if (_stackError != null && _stackFeed.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(_stackError!, textAlign: TextAlign.center),
+              child: Column(
+                children: [
+                  Text(_stackError!, textAlign: TextAlign.center, style: TextStyle(color: palette.inkSecondary)),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => _loadStackDiscovery(forceRefresh: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('重试加载'),
+                  ),
+                ],
+              ),
+            )
+          else if (_stackFeed.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                children: [
+                  Icon(Icons.layers_clear_outlined, size: 42, color: palette.inkMuted),
+                  const SizedBox(height: 8),
+                  Text(
+                    '暂无技术栈项目动态（可能处于离线或数据源暂不可达）',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: palette.inkMuted, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => _loadStackDiscovery(forceRefresh: true),
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('刷新重试'),
+                  ),
+                ],
+              ),
             )
           else
             ..._stackFeed.map(
@@ -699,33 +690,40 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'GraphQL 批量雷达 · 未读 $unreadCount',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: palette.inkPrimary,
-                      ),
+                  Text(
+                    'GraphQL 批量雷达 · 未读 $unreadCount',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.inkPrimary,
                     ),
                   ),
-                  FilterChip(
-                    label: const Text('含预发布', style: TextStyle(fontSize: 11)),
-                    visualDensity: VisualDensity.compact,
-                    selected: _includePrerelease,
-                    onSelected: (v) {
-                      setState(() => _includePrerelease = v);
-                      _refreshReleaseRadar();
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  FilterChip(
-                    label: const Text('含已静默', style: TextStyle(fontSize: 11)),
-                    visualDensity: VisualDensity.compact,
-                    selected: _showMuted,
-                    onSelected: (v) => setState(() => _showMuted = v),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      FilterChip(
+                        label: const Text('含预发布', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        selected: _includePrerelease,
+                        onSelected: (v) {
+                          setState(() => _includePrerelease = v);
+                          _refreshReleaseRadar();
+                        },
+                      ),
+                      FilterChip(
+                        label: const Text('含已静默', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        selected: _showMuted,
+                        onSelected: (v) => setState(() => _showMuted = v),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -797,6 +795,8 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                             Expanded(
                               child: Text(
                                 rel.repoId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w800,
@@ -804,19 +804,25 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                                 ),
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: palette.accentSoft,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                rel.tagName,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.accent,
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 130),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: palette.accentSoft,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  rel.tagName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.accent,
+                                  ),
                                 ),
                               ),
                             ),
@@ -963,6 +969,316 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
             }),
         ],
       ),
+    );
+  }
+}
+
+class _CustomChannelEditorSheet extends ConsumerStatefulWidget {
+  final CustomChannelRule? editing;
+
+  const _CustomChannelEditorSheet({this.editing});
+
+  @override
+  ConsumerState<_CustomChannelEditorSheet> createState() => _CustomChannelEditorSheetState();
+}
+
+class _CustomChannelEditorSheetState extends ConsumerState<_CustomChannelEditorSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _queryCtrl;
+  late final TextEditingController _langCtrl;
+  late final TextEditingController _minStarsCtrl;
+  late final TextEditingController _daysCtrl;
+  final _aiPromptCtrl = TextEditingController();
+
+  bool _generatingAi = false;
+  bool _saving = false;
+  String? _formError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.editing;
+    _nameCtrl = TextEditingController(text: e?.name ?? '');
+    _queryCtrl = TextEditingController(text: e?.query ?? '');
+    _langCtrl = TextEditingController(text: e?.lang ?? '');
+    _minStarsCtrl = TextEditingController(text: '${e?.minStars ?? 50}');
+    _daysCtrl = TextEditingController(text: '${e?.days ?? 30}');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _queryCtrl.dispose();
+    _langCtrl.dispose();
+    _minStarsCtrl.dispose();
+    _daysCtrl.dispose();
+    _aiPromptCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _generateWithAi() async {
+    final prompt = _aiPromptCtrl.text.trim();
+    if (prompt.isEmpty) {
+      setState(() => _formError = '请先输入想关注的领域或工具描述');
+      return;
+    }
+    setState(() {
+      _generatingAi = true;
+      _formError = null;
+    });
+    try {
+      final rule = await ref.read(aiClientProvider).generateCustomChannelRule(prompt);
+      if (!mounted) return;
+      _nameCtrl.text = rule.name;
+      _queryCtrl.text = rule.query;
+      _langCtrl.text = rule.lang;
+      _minStarsCtrl.text = '${rule.minStars}';
+      _daysCtrl.text = '${rule.days}';
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _formError = 'AI 生成失败：$e');
+    } finally {
+      if (mounted) {
+        setState(() => _generatingAi = false);
+      }
+    }
+  }
+
+  Future<void> _saveRule() async {
+    final name = _nameCtrl.text.trim();
+    final query = _queryCtrl.text.trim();
+    if (name.isEmpty || query.isEmpty) {
+      setState(() => _formError = '频道名称和 GitHub 检索词均为必填项');
+      return;
+    }
+    final minStars = (int.tryParse(_minStarsCtrl.text.trim()) ?? 50).clamp(0, 50000);
+    final days = (int.tryParse(_daysCtrl.text.trim()) ?? 30).clamp(1, 365);
+
+    setState(() {
+      _saving = true;
+      _formError = null;
+    });
+    try {
+      final rule = CustomChannelRule(
+        id: widget.editing?.id,
+        name: name.length > 24 ? name.substring(0, 24) : name,
+        query: query,
+        lang: _langCtrl.text.trim(),
+        minStars: minStars,
+        days: days,
+      );
+      await ref.read(appDatabaseProvider).saveCustomChannel(rule);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _formError = '保存失败：$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        6,
+        18,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.editing == null ? '新建自定义技术栈频道' : '编辑自定义频道',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: palette.inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Scenario 4: AI Generate Custom Channel Rule (JSON-only -> local validation -> zero future AI cost)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: palette.accentSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.auto_awesome_rounded, size: 16, color: palette.accent),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'AI 一句话生成频道规则（永久本地生效，后续零 Token）',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: palette.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _aiPromptCtrl,
+                          decoration: const InputDecoration(
+                            hintText: '例：最近活跃的 Rust 终端效率与 TUI 工具',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _generatingAi ? null : _generateWithAi,
+                        child: _generatingAi
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: palette.onAccent,
+                                ),
+                              )
+                            : const Text('生成'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: '频道名称（如：Rust TUI）'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _queryCtrl,
+              decoration: const InputDecoration(labelText: 'GitHub 检索词（如：topic:tui OR terminal）'),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _langCtrl,
+                    decoration: const InputDecoration(labelText: '语言（可选）'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _minStarsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '最低 Stars'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _daysCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '近 N 天活跃'),
+                  ),
+                ),
+              ],
+            ),
+            if (_formError != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _formError!,
+                style: TextStyle(fontSize: 12, color: palette.danger),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: _saving ? null : _saveRule,
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('保存频道规则'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PinRepoDialog extends StatefulWidget {
+  const _PinRepoDialog();
+
+  @override
+  State<_PinRepoDialog> createState() => _PinRepoDialogState();
+}
+
+class _PinRepoDialogState extends State<_PinRepoDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  static final _repoIdRegex = RegExp(r'^[\w.-]+/[\w.-]+$');
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    var raw = _ctrl.text.trim();
+    raw = raw.replaceFirst(RegExp(r'^https?://github\.com/', caseSensitive: false), '');
+    raw = raw.replaceAll(RegExp(r'/+$'), '');
+    if (raw.endsWith('.git')) {
+      raw = raw.substring(0, raw.length - 4);
+    }
+    if (!_repoIdRegex.hasMatch(raw)) {
+      setState(() => _error = '请输入合法的 owner/repo 格式（如 flutter/flutter）');
+      return;
+    }
+    Navigator.pop(context, raw);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('置顶核心雷达仓库'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(
+              hintText: '输入 owner/repo（如 flutter/flutter）',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(fontSize: 12, color: context.palette.danger)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('置顶并追踪'),
+        ),
+      ],
     );
   }
 }

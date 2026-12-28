@@ -24,8 +24,10 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
   String? _selectedDate;
   bool _isLoading = true;
   bool _isCachingOffline = false;
+  String? _cachingDate;
   int _cachedDone = 0;
   int _cachedTotal = 0;
+  int _loadSeq = 0;
   String? _error;
 
   @override
@@ -35,6 +37,7 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
   }
 
   Future<void> _loadDaily({String? date, bool forceRefresh = false}) async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -42,9 +45,21 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
     try {
       final feedApi = ref.read(staticFeedApiProvider);
       final manifest = await feedApi.fetchManifest(forceRefresh: forceRefresh);
-      final targetDate = date ?? manifest.latestDaily;
+      final fallbackDate = manifest.availableDailies.isNotEmpty ? manifest.availableDailies.first : '';
+      final targetDate = (date != null && date.isNotEmpty)
+          ? date
+          : (manifest.latestDaily.isNotEmpty ? manifest.latestDaily : fallbackDate);
+      if (targetDate.isEmpty) {
+        if (!mounted || seq != _loadSeq) return;
+        setState(() {
+          _manifest = manifest;
+          _error = '当前数据源暂无已发布的开源早报，请稍后再试。';
+          _isLoading = false;
+        });
+        return;
+      }
       final briefing = await feedApi.fetchDaily(targetDate, forceRefresh: forceRefresh);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _manifest = manifest;
         _selectedDate = targetDate;
@@ -52,11 +67,17 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      final errText = '未能获取每日早报：$e';
       setState(() {
-        _error = '未能获取每日早报：$e\n请确认网络或前往「设置 → 数据源」检查静态源地址。';
+        _error = '$errText\n请确认网络或前往「设置 → 数据源」检查静态源地址。';
         _isLoading = false;
       });
+      if (_briefing != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errText)),
+        );
+      }
     }
   }
 
@@ -64,8 +85,10 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
     final items = _briefing?.items ?? const [];
     if (items.isEmpty || _isCachingOffline) return;
 
+    final targetDate = _selectedDate;
     setState(() {
       _isCachingOffline = true;
+      _cachingDate = targetDate;
       _cachedDone = 0;
       _cachedTotal = items.length;
     });
@@ -74,32 +97,40 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
     final db = ref.read(appDatabaseProvider);
     var successCount = 0;
 
-    for (final repo in items) {
-      try {
-        final bundle = await githubApi.fetchReadmeWithChineseProbe(
-          owner: repo.owner,
-          repo: repo.name,
-          defaultBranch: repo.defaultBranch,
-        );
-        await db.saveOfflineReadme(
-          repoId: repo.id,
-          rawMarkdown: bundle.originalMarkdown,
-          zhMarkdown: bundle.chineseMarkdown,
-          zhPath: bundle.chineseFilePath,
-        );
-        await db.upsertRepos([repo]);
-        successCount++;
-      } catch (_) {}
-      if (mounted) {
+    try {
+      for (final repo in items) {
+        if (!mounted) break;
+        try {
+          final bundle = await githubApi.fetchReadmeWithChineseProbe(
+            owner: repo.owner,
+            repo: repo.name,
+            defaultBranch: repo.defaultBranch,
+          );
+          await db.saveOfflineReadme(
+            repoId: repo.id,
+            rawMarkdown: bundle.originalMarkdown,
+            zhMarkdown: bundle.chineseMarkdown,
+            zhPath: bundle.chineseFilePath,
+          );
+          await db.upsertRepos([repo]);
+          successCount++;
+        } catch (_) {}
+        if (!mounted) break;
         setState(() => _cachedDone++);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCachingOffline = false;
+          _cachingDate = null;
+        });
       }
     }
 
     if (!mounted) return;
-    setState(() => _isCachingOffline = false);
     HapticFeedback.mediumImpact();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已离线缓存 $successCount / ${items.length} 篇本期 README，无网也可精读')),
+      SnackBar(content: Text('已离线缓存 $successCount / ${items.length} 篇${targetDate != null ? ' ($targetDate)' : ''} README，无网也可精读')),
     );
   }
 
@@ -195,10 +226,12 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('开源早报'),
+        title: const Text('开源早报', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: '上一期',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             onPressed: canGoOlder ? () => _stepDate(1) : null,
             icon: const Icon(Icons.chevron_left_rounded),
           ),
@@ -206,7 +239,7 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
             borderRadius: BorderRadius.circular(10),
             onTap: _pickDateFromCalendar,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               decoration: BoxDecoration(
                 color: palette.card,
                 borderRadius: BorderRadius.circular(10),
@@ -215,12 +248,12 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.calendar_today_rounded, size: 14, color: palette.accent),
-                  const SizedBox(width: 5),
+                  Icon(Icons.calendar_today_rounded, size: 13, color: palette.accent),
+                  const SizedBox(width: 4),
                   Text(
                     _selectedDate ?? '加载中',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: palette.inkPrimary,
                     ),
@@ -231,14 +264,24 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
           ),
           IconButton(
             tooltip: '下一期',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             onPressed: canGoNewer ? () => _stepDate(-1) : null,
             icon: const Icon(Icons.chevron_right_rounded),
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () => _loadDaily(date: _selectedDate, forceRefresh: true),
-        child: _buildBody(palette),
+      body: Column(
+        children: [
+          if (_isLoading && _briefing != null)
+            const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _loadDaily(date: _selectedDate, forceRefresh: true),
+              child: _buildBody(palette),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -304,12 +347,12 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
                       color: palette.accent,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Text(
+                    child: Text(
                       '今日趋势速览',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: palette.onAccent,
                       ),
                     ),
                   ),
@@ -408,7 +451,7 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '正在缓存 $_cachedDone / $_cachedTotal ...',
+                  '正在缓存${_cachingDate != null ? ' $_cachingDate' : ''}：$_cachedDone / $_cachedTotal ...',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11.5, color: palette.inkMuted),
                 ),
@@ -468,57 +511,66 @@ class _DailyBriefingCard extends StatelessWidget {
                   Positioned(
                     top: 10,
                     left: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '#${index.toString().padLeft(2, '0')} · ${AppConfig.stackDisplayName(repo.category)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 10,
                     right: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.star_rounded, size: 13, color: Color(0xFFFBBF24)),
-                          const SizedBox(width: 3),
-                          Text(
-                            formatCompactNumber(repo.stars),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          if (repo.starsDelta24h > 0) ...[
-                            const SizedBox(width: 5),
-                            Text(
-                              '+${repo.starsDelta24h}',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF4ADE80),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '#${index.toString().padLeft(2, '0')} · ${AppConfig.stackDisplayName(repo.category)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
-                          ],
-                        ],
-                      ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded, size: 13, color: Color(0xFFFBBF24)),
+                              const SizedBox(width: 3),
+                              Text(
+                                formatCompactNumber(repo.stars),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              if (repo.starsDelta24h > 0) ...[
+                                const SizedBox(width: 5),
+                                Text(
+                                  '+${repo.starsDelta24h}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF4ADE80),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -534,6 +586,8 @@ class _DailyBriefingCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           repo.id,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
                             fontFamily: 'monospace',

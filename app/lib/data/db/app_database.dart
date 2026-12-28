@@ -157,6 +157,36 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 1;
 
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        beforeOpen: (details) async {
+          try {
+            await customStatement('PRAGMA journal_mode = WAL');
+            await customStatement('PRAGMA busy_timeout = 5000');
+          } catch (_) {
+            // In-memory SQLite may not support WAL; safe to ignore
+          }
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_activity_events_created_at ON activity_events(created_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_activity_events_type_created ON activity_events(event_type, created_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_collection_items_collection_id ON collection_items(collection_id)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_collection_items_read_later ON collection_items(is_read_later, added_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_repos_cache_fetched_at ON repos_cache(fetched_at)',
+          );
+          try {
+            await pruneOldData();
+          } catch (_) {}
+        },
+      );
+
   // --- Feed Snapshots ---
   Future<void> saveFeedSnapshot(String key, String payloadJson) async {
     await into(feedSnapshots).insertOnConflictUpdate(
@@ -174,8 +204,17 @@ class AppDatabase extends _$AppDatabase {
     return row?.payloadJson;
   }
 
+  Future<FeedSnapshot?> getFeedSnapshotEntry(String key) {
+    return (select(feedSnapshots)..where((t) => t.cacheKey.equals(key))).getSingleOrNull();
+  }
+
+  Future<void> deleteFeedSnapshot(String key) async {
+    await (delete(feedSnapshots)..where((t) => t.cacheKey.equals(key))).go();
+  }
+
   // --- Repos Cache ---
   Future<void> upsertRepos(List<RepoItem> items) async {
+    if (items.isEmpty) return;
     await batch((b) {
       b.insertAllOnConflictUpdate(
         reposCache,
@@ -195,18 +234,50 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<RepoItem?> getCachedRepo(String repoId) async {
-    final row = await (select(reposCache)..where((t) => t.repoId.equals(repoId)))
-        .getSingleOrNull();
-    if (row == null) return null;
-    return RepoItem.fromJson(jsonDecode(row.payloadJson) as Map<String, dynamic>);
+    final lower = repoId.trim().toLowerCase();
+    final rows = await (select(reposCache)
+          ..where((t) => t.repoId.equals(repoId) | t.repoId.lower().equals(lower))
+          ..orderBy([(t) => OrderingTerm.desc(t.fetchedAt)])
+          ..limit(1))
+        .get();
+    if (rows.isEmpty) return null;
+    try {
+      return RepoItem.fromJson(jsonDecode(rows.first.payloadJson) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
   }
 
+  /// Fetches cached repositories matching [ids] (case-insensitively), chunked under
+  /// SQLite's variable limit, resilient to corrupted rows, and preserving [ids] order.
   Future<List<RepoItem>> getCachedReposByIds(List<String> ids) async {
     if (ids.isEmpty) return [];
-    final rows = await (select(reposCache)..where((t) => t.repoId.isIn(ids))).get();
-    return rows
-        .map((r) => RepoItem.fromJson(jsonDecode(r.payloadJson) as Map<String, dynamic>))
-        .toList();
+    final byLower = <String, RepoItem>{};
+    const chunkSize = 450;
+    final lowerIds = ids.map((e) => e.trim().toLowerCase()).where((e) => e.isNotEmpty).toSet().toList();
+
+    for (var i = 0; i < lowerIds.length; i += chunkSize) {
+      final chunk = lowerIds.sublist(i, (i + chunkSize).clamp(0, lowerIds.length));
+      final rows = await (select(reposCache)..where((t) => t.repoId.lower().isIn(chunk))).get();
+      for (final row in rows) {
+        try {
+          final parsed = RepoItem.fromJson(jsonDecode(row.payloadJson) as Map<String, dynamic>);
+          byLower[row.repoId.toLowerCase()] = parsed;
+        } catch (_) {
+          // Skip corrupted cache entry rather than breaking the whole list
+        }
+      }
+    }
+
+    final ordered = <RepoItem>[];
+    final emitted = <String>{};
+    for (final id in ids) {
+      final key = id.trim().toLowerCase();
+      if (!emitted.add(key)) continue;
+      final item = byLower[key];
+      if (item != null) ordered.add(item);
+    }
+    return ordered;
   }
 
   // --- Offline README ---
@@ -217,22 +288,34 @@ class AppDatabase extends _$AppDatabase {
     String? zhPath,
     String cleanedText = '',
   }) async {
-    final bytes = utf8.encode(rawMarkdown).length + utf8.encode(zhMarkdown ?? '').length;
-    await into(readmeOffline).insertOnConflictUpdate(
-      ReadmeOfflineCompanion.insert(
-        repoId: repoId,
-        rawMarkdown: rawMarkdown,
-        zhMarkdown: Value(zhMarkdown),
-        zhPath: Value(zhPath),
-        cleanedText: Value(cleanedText),
-        sizeBytes: Value(bytes),
-        cachedAt: Value(DateTime.now()),
-      ),
-    );
+    final bytes = utf8.encode(rawMarkdown).length +
+        utf8.encode(zhMarkdown ?? '').length +
+        utf8.encode(cleanedText).length;
+    await transaction(() async {
+      final existing = await (select(readmeOffline)
+            ..where((t) => t.repoId.lower().equals(repoId.trim().toLowerCase())))
+          .getSingleOrNull();
+      final targetId = existing?.repoId ?? repoId;
+      await into(readmeOffline).insertOnConflictUpdate(
+        ReadmeOfflineCompanion.insert(
+          repoId: targetId,
+          rawMarkdown: rawMarkdown,
+          zhMarkdown: Value(zhMarkdown),
+          zhPath: Value(zhPath),
+          cleanedText: Value(cleanedText),
+          sizeBytes: Value(bytes),
+          cachedAt: Value(DateTime.now()),
+        ),
+      );
+    });
   }
 
-  Future<ReadmeOfflineData?> getOfflineReadme(String repoId) {
-    return (select(readmeOffline)..where((t) => t.repoId.equals(repoId))).getSingleOrNull();
+  Future<ReadmeOfflineData?> getOfflineReadme(String repoId) async {
+    final rows = await (select(readmeOffline)
+          ..where((t) => t.repoId.equals(repoId) | t.repoId.lower().equals(repoId.trim().toLowerCase()))
+          ..limit(1))
+        .get();
+    return rows.isEmpty ? null : rows.first;
   }
 
   Future<List<ReadmeOfflineData>> listOfflineReadmes() {
@@ -240,8 +323,10 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<int> totalOfflineReadmeBytes() async {
-    final rows = await select(readmeOffline).get();
-    return rows.fold<int>(0, (sum, r) => sum + r.sizeBytes);
+    final sumExpr = readmeOffline.sizeBytes.sum();
+    final query = selectOnly(readmeOffline)..addColumns([sumExpr]);
+    final row = await query.getSingleOrNull();
+    return row?.read(sumExpr) ?? 0;
   }
 
   Future<void> clearOfflineReadmes() => delete(readmeOffline).go();
@@ -255,6 +340,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> replaceStarredIds(List<String> repoIds) async {
     await transaction(() async {
       await delete(starredRepos).go();
+      if (repoIds.isEmpty) return;
       await batch((b) {
         b.insertAllOnConflictUpdate(
           starredRepos,
@@ -265,12 +351,16 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> setStarred(String repoId, bool starred) async {
+    final lower = repoId.trim().toLowerCase();
     if (starred) {
-      await into(starredRepos).insertOnConflictUpdate(
-        StarredReposCompanion.insert(repoId: repoId, starredAt: Value(DateTime.now())),
-      );
+      await transaction(() async {
+        await (delete(starredRepos)..where((t) => t.repoId.lower().equals(lower))).go();
+        await into(starredRepos).insertOnConflictUpdate(
+          StarredReposCompanion.insert(repoId: repoId, starredAt: Value(DateTime.now())),
+        );
+      });
     } else {
-      await (delete(starredRepos)..where((t) => t.repoId.equals(repoId))).go();
+      await (delete(starredRepos)..where((t) => t.repoId.lower().equals(lower))).go();
     }
   }
 
@@ -281,18 +371,60 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> setFollowedOwner(String login, bool follow, {String avatarUrl = '', bool synced = false}) async {
+    final key = login.trim().toLowerCase();
+    if (key.isEmpty) return;
     if (follow) {
       await into(followedOwners).insertOnConflictUpdate(
         FollowedOwnersCompanion.insert(
-          login: login.toLowerCase(),
+          login: key,
           avatarUrl: Value(avatarUrl),
           syncedToGithub: Value(synced),
           followedAt: Value(DateTime.now()),
         ),
       );
     } else {
-      await (delete(followedOwners)..where((t) => t.login.equals(login.toLowerCase()))).go();
+      await (delete(followedOwners)..where((t) => t.login.equals(key))).go();
     }
+  }
+
+  /// Syncs GitHub-followed authors while preserving local-only follows (`syncedToGithub == false`).
+  Future<void> replaceSyncedFollowedLogins(List<String> logins) async {
+    final normalized = logins.map((e) => e.trim().toLowerCase()).where((e) => e.isNotEmpty).toSet();
+    await transaction(() async {
+      final existingSynced = await (select(followedOwners)
+            ..where((t) => t.syncedToGithub.equals(true)))
+          .get();
+      for (final row in existingSynced) {
+        if (!normalized.contains(row.login.toLowerCase())) {
+          await (delete(followedOwners)..where((t) => t.login.equals(row.login))).go();
+        }
+      }
+      if (normalized.isNotEmpty) {
+        await batch((b) {
+          b.insertAllOnConflictUpdate(
+            followedOwners,
+            normalized
+                .map(
+                  (login) => FollowedOwnersCompanion.insert(
+                    login: login,
+                    syncedToGithub: const Value(true),
+                    followedAt: Value(DateTime.now()),
+                  ),
+                )
+                .toList(),
+          );
+        });
+      }
+    });
+  }
+
+  /// Clears account-scoped GitHub Stars and GitHub-synced Followed Owners on sign out,
+  /// preserving local-only follows (`syncedToGithub == false`).
+  Future<void> clearAuthSyncedData() async {
+    await transaction(() async {
+      await delete(starredRepos).go();
+      await (delete(followedOwners)..where((t) => t.syncedToGithub.equals(true))).go();
+    });
   }
 
   // --- Collections & Read Later ---
@@ -307,32 +439,43 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteCollection(int id) async {
-    await (delete(collectionItems)..where((t) => t.collectionId.equals(id))).go();
-    await (delete(userCollections)..where((t) => t.id.equals(id))).go();
+    if (id <= 0) return;
+    await transaction(() async {
+      await (delete(collectionItems)..where((t) => t.collectionId.equals(id))).go();
+      await (delete(userCollections)..where((t) => t.id.equals(id))).go();
+    });
   }
 
   Future<void> setReadLater(String repoId, bool readLater) async {
+    final lower = repoId.trim().toLowerCase();
     if (readLater) {
-      await into(collectionItems).insertOnConflictUpdate(
-        CollectionItemsCompanion.insert(
-          repoId: repoId,
-          collectionId: const Value(0),
-          isReadLater: const Value(true),
-          addedAt: Value(DateTime.now()),
-        ),
-      );
+      await transaction(() async {
+        await (delete(collectionItems)
+              ..where((t) => t.repoId.lower().equals(lower) & t.collectionId.equals(0)))
+            .go();
+        await into(collectionItems).insertOnConflictUpdate(
+          CollectionItemsCompanion.insert(
+            repoId: repoId,
+            collectionId: const Value(0),
+            isReadLater: const Value(true),
+            addedAt: Value(DateTime.now()),
+          ),
+        );
+      });
     } else {
       await (delete(collectionItems)
-            ..where((t) => t.repoId.equals(repoId) & t.collectionId.equals(0)))
+            ..where((t) => t.repoId.lower().equals(lower) & t.collectionId.equals(0)))
           .go();
     }
   }
 
   Future<bool> isReadLater(String repoId) async {
-    final row = await (select(collectionItems)
-          ..where((t) => t.repoId.equals(repoId) & t.collectionId.equals(0) & t.isReadLater.equals(true)))
-        .getSingleOrNull();
-    return row != null;
+    final lower = repoId.trim().toLowerCase();
+    final rows = await (select(collectionItems)
+          ..where((t) => t.repoId.lower().equals(lower) & t.collectionId.equals(0) & t.isReadLater.equals(true))
+          ..limit(1))
+        .get();
+    return rows.isNotEmpty;
   }
 
   Future<List<String>> getReadLaterRepoIds() async {
@@ -340,7 +483,14 @@ class AppDatabase extends _$AppDatabase {
           ..where((t) => t.isReadLater.equals(true))
           ..orderBy([(t) => OrderingTerm.desc(t.addedAt)]))
         .get();
-    return rows.map((e) => e.repoId).toSet().toList();
+    final seen = <String>{};
+    final out = <String>[];
+    for (final e in rows) {
+      if (seen.add(e.repoId.toLowerCase())) {
+        out.add(e.repoId);
+      }
+    }
+    return out;
   }
 
   Future<void> addRepoToCollection(String repoId, int collectionId) async {
@@ -355,8 +505,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> removeRepoFromCollection(String repoId, int collectionId) async {
+    final lower = repoId.trim().toLowerCase();
     await (delete(collectionItems)
-          ..where((t) => t.repoId.equals(repoId) & t.collectionId.equals(collectionId)))
+          ..where((t) => t.repoId.lower().equals(lower) & t.collectionId.equals(collectionId)))
         .go();
   }
 
@@ -369,8 +520,13 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // --- Notes ---
-  Future<RepoNote?> getNote(String repoId) {
-    return (select(repoNotes)..where((t) => t.repoId.equals(repoId))).getSingleOrNull();
+  Future<RepoNote?> getNote(String repoId) async {
+    final lower = repoId.trim().toLowerCase();
+    final rows = await (select(repoNotes)
+          ..where((t) => t.repoId.equals(repoId) | t.repoId.lower().equals(lower))
+          ..limit(1))
+        .get();
+    return rows.isEmpty ? null : rows.first;
   }
 
   Future<List<RepoNote>> listNotes() {
@@ -378,36 +534,49 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> saveNote(String repoId, String content) async {
+    final lower = repoId.trim().toLowerCase();
     if (content.trim().isEmpty) {
-      await (delete(repoNotes)..where((t) => t.repoId.equals(repoId))).go();
+      await (delete(repoNotes)..where((t) => t.repoId.lower().equals(lower))).go();
       return;
     }
-    await into(repoNotes).insertOnConflictUpdate(
-      RepoNotesCompanion.insert(
-        repoId: repoId,
-        content: content,
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    await transaction(() async {
+      final existing = await (select(repoNotes)
+            ..where((t) => t.repoId.lower().equals(lower))
+            ..limit(1))
+          .get();
+      final targetId = existing.isNotEmpty ? existing.first.repoId : repoId;
+      await into(repoNotes).insertOnConflictUpdate(
+        RepoNotesCompanion.insert(
+          repoId: targetId,
+          content: content,
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    });
   }
 
   // --- Custom Channels ---
   Future<List<CustomChannelRule>> listCustomChannels() async {
     final rows = await (select(customChannels)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
-    return rows
-        .map(
-          (r) => CustomChannelRule(
-            id: r.id,
-            name: r.name,
-            query: r.query,
-            lang: r.lang,
-            days: r.days,
-            minStars: r.minStars,
-            popularityWeight: r.popularityWeight,
-            boostWords: (jsonDecode(r.boostWordsJson) as List<dynamic>).map((e) => e.toString()).toList(),
-          ),
-        )
-        .toList();
+    return rows.map((r) {
+      var boostWords = const <String>[];
+      try {
+        final decoded = jsonDecode(r.boostWordsJson);
+        if (decoded is List) {
+          boostWords = decoded.map((e) => e.toString()).toList();
+        }
+      } catch (_) {}
+      return CustomChannelRule(
+        id: r.id,
+        name: r.name,
+        query: r.query,
+        lang: r.lang,
+        days: r.days,
+        minStars: r.minStars,
+        popularityWeight: r.popularityWeight,
+        boostWords: boostWords,
+      );
+    }).toList();
   }
 
   Future<int> saveCustomChannel(CustomChannelRule rule) {
@@ -451,41 +620,76 @@ class AppDatabase extends _$AppDatabase {
         .get();
   }
 
-  Future<void> upsertWatchedRelease(WatchedReleasesCompanion entry) {
-    return into(watchedReleases).insertOnConflictUpdate(entry);
+  /// Atomically upserts a watched release while deduplicating differently-cased `repoId` rows.
+  Future<void> upsertWatchedRelease(WatchedReleasesCompanion entry) async {
+    if (!entry.repoId.present) {
+      await into(watchedReleases).insertOnConflictUpdate(entry);
+      return;
+    }
+    final incomingId = entry.repoId.value.trim();
+    final lower = incomingId.toLowerCase();
+    await transaction(() async {
+      final existingRows = await (select(watchedReleases)
+            ..where((t) => t.repoId.lower().equals(lower)))
+          .get();
+      for (final row in existingRows) {
+        if (row.repoId != incomingId) {
+          await (delete(watchedReleases)..where((t) => t.repoId.equals(row.repoId))).go();
+        }
+      }
+      await into(watchedReleases).insertOnConflictUpdate(entry);
+    });
   }
 
   Future<void> markReleaseRead(String repoId, String tagName) async {
-    await (update(watchedReleases)..where((t) => t.repoId.equals(repoId)))
+    final lower = repoId.trim().toLowerCase();
+    await (update(watchedReleases)..where((t) => t.repoId.lower().equals(lower)))
         .write(WatchedReleasesCompanion(lastReadTag: Value(tagName)));
   }
 
   Future<void> setReleasePinned(String repoId, bool pinned) async {
-    final existing = await (select(watchedReleases)..where((t) => t.repoId.equals(repoId))).getSingleOrNull();
-    if (existing == null) {
-      await into(watchedReleases).insert(
-        WatchedReleasesCompanion.insert(repoId: repoId, isPinned: Value(pinned)),
-      );
-    } else {
-      await (update(watchedReleases)..where((t) => t.repoId.equals(repoId)))
-          .write(WatchedReleasesCompanion(isPinned: Value(pinned)));
-    }
+    final trimmed = repoId.trim();
+    final lower = trimmed.toLowerCase();
+    await transaction(() async {
+      final existing = await (select(watchedReleases)
+            ..where((t) => t.repoId.lower().equals(lower))
+            ..limit(1))
+          .get();
+      if (existing.isEmpty) {
+        await into(watchedReleases).insert(
+          WatchedReleasesCompanion.insert(repoId: trimmed, isPinned: Value(pinned)),
+          mode: InsertMode.insertOrReplace,
+        );
+      } else {
+        await (update(watchedReleases)..where((t) => t.repoId.equals(existing.first.repoId)))
+            .write(WatchedReleasesCompanion(isPinned: Value(pinned)));
+      }
+    });
   }
 
   Future<void> setReleaseMuted(String repoId, bool muted) async {
-    final existing = await (select(watchedReleases)..where((t) => t.repoId.equals(repoId))).getSingleOrNull();
-    if (existing == null) {
-      await into(watchedReleases).insert(
-        WatchedReleasesCompanion.insert(repoId: repoId, isMuted: Value(muted)),
-      );
-    } else {
-      await (update(watchedReleases)..where((t) => t.repoId.equals(repoId)))
-          .write(WatchedReleasesCompanion(isMuted: Value(muted)));
-    }
+    final trimmed = repoId.trim();
+    final lower = trimmed.toLowerCase();
+    await transaction(() async {
+      final existing = await (select(watchedReleases)
+            ..where((t) => t.repoId.lower().equals(lower))
+            ..limit(1))
+          .get();
+      if (existing.isEmpty) {
+        await into(watchedReleases).insert(
+          WatchedReleasesCompanion.insert(repoId: trimmed, isMuted: Value(muted)),
+          mode: InsertMode.insertOrReplace,
+        );
+      } else {
+        await (update(watchedReleases)..where((t) => t.repoId.equals(existing.first.repoId)))
+            .write(WatchedReleasesCompanion(isMuted: Value(muted)));
+      }
+    });
   }
 
   Future<void> saveReleaseAiSummary(String repoId, String summaryJson) async {
-    await (update(watchedReleases)..where((t) => t.repoId.equals(repoId)))
+    final lower = repoId.trim().toLowerCase();
+    await (update(watchedReleases)..where((t) => t.repoId.lower().equals(lower)))
         .write(WatchedReleasesCompanion(aiSummaryJson: Value(summaryJson)));
   }
 
@@ -501,7 +705,7 @@ class AppDatabase extends _$AppDatabase {
         repoId: repoId,
         eventType: eventType,
         topic: Value(topic.toLowerCase()),
-        value: Value(value),
+        value: Value(value.isFinite ? value : 1.0),
         createdAt: Value(DateTime.now()),
       ),
     );
@@ -516,20 +720,36 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<String>> getRecentViewedRepoIds({int limit = 60}) async {
-    final rows = await (select(activityEvents)
-          ..where((t) => t.eventType.equals('open'))
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
-          ..limit(limit * 2))
-        .get();
-    final seen = <String>{};
-    final result = <String>[];
-    for (final r in rows) {
-      if (seen.add(r.repoId)) {
-        result.add(r.repoId);
-        if (result.length >= limit) break;
-      }
-    }
-    return result;
+    final rows = await customSelect(
+      'SELECT repo_id, MAX(created_at) AS last_seen '
+      'FROM activity_events '
+      'WHERE event_type = ? '
+      'GROUP BY LOWER(repo_id) '
+      'ORDER BY last_seen DESC '
+      'LIMIT ?',
+      variables: [
+        Variable.withString('open'),
+        Variable.withInt(limit),
+      ],
+      readsFrom: {activityEvents},
+    ).get();
+    return rows.map((r) => r.read<String>('repo_id')).toList();
+  }
+
+  /// Periodically trims old activity events and expired non-manifest feed snapshots.
+  Future<void> pruneOldData({int keepEventDays = 90, int keepSnapshotDays = 90}) async {
+    final eventCutoff = DateTime.now().subtract(Duration(days: keepEventDays));
+    final snapshotCutoff = DateTime.now().subtract(Duration(days: keepSnapshotDays));
+    await transaction(() async {
+      await (delete(activityEvents)..where((t) => t.createdAt.isSmallerThanValue(eventCutoff))).go();
+      await (delete(feedSnapshots)
+            ..where(
+              (t) =>
+                  t.cacheKey.equals('manifest').not() &
+                  t.updatedAt.isSmallerThanValue(snapshotCutoff),
+            ))
+          .go();
+    });
   }
 
   Future<void> clearAllLocalData() async {

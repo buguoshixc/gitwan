@@ -23,6 +23,20 @@ class DeviceCodeResponse {
   });
 }
 
+class DevicePollResult {
+  const DevicePollResult({
+    this.accessToken,
+    this.isPending = false,
+    this.isSlowDown = false,
+    this.intervalSeconds,
+  });
+
+  final String? accessToken;
+  final bool isPending;
+  final bool isSlowDown;
+  final int? intervalSeconds;
+}
+
 class ReadmeFetchBundle {
   final String originalMarkdown;
   final String? chineseMarkdown;
@@ -42,7 +56,7 @@ class GitHubApi {
     required Dio dio,
     required Future<String?> Function() readToken,
     void Function(GitHubRateLimit limit)? onRateLimit,
-    Future<void> Function()? onUnauthorized,
+    FutureOr<void> Function()? onUnauthorized,
   })  : _dio = dio,
         _readToken = readToken,
         _onRateLimit = onRateLimit,
@@ -51,7 +65,19 @@ class GitHubApi {
   final Dio _dio;
   final Future<String?> Function() _readToken;
   final void Function(GitHubRateLimit limit)? _onRateLimit;
-  final Future<void> Function()? _onUnauthorized;
+  final FutureOr<void> Function()? _onUnauthorized;
+
+  static final RegExp _validRepoSegmentPattern = RegExp(r'^[A-Za-z0-9._-]+$');
+
+  static bool isValidRepoSegment(String segment) {
+    final s = segment.trim();
+    return s.isNotEmpty && s != '.' && s != '..' && _validRepoSegmentPattern.hasMatch(s);
+  }
+
+  static bool isValidRepoId(String repoId) {
+    final parts = repoId.trim().split('/');
+    return parts.length == 2 && isValidRepoSegment(parts[0]) && isValidRepoSegment(parts[1]);
+  }
 
   static String formatError(Object error) {
     if (error is DioException) {
@@ -78,6 +104,69 @@ class GitHubApi {
       }
     }
     return error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+  }
+
+  /// Validates and converts a candidate Chinese README path/URL into a safe
+  /// `https://raw.githubusercontent.com/...` URL, blocking SSRF and path traversal.
+  static String? sanitizeChineseReadmeUrl(
+    String candidate, {
+    required String owner,
+    required String repo,
+    required String defaultBranch,
+  }) {
+    final trimmed = candidate.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (RegExp(r'^https?://', caseSensitive: false).hasMatch(trimmed)) {
+      final uri = Uri.tryParse(trimmed);
+      if (uri == null || uri.scheme != 'https') return null;
+      final host = uri.host.toLowerCase();
+      if (uri.pathSegments.any((seg) => seg == '..' || seg == '.')) return null;
+
+      if (host == 'raw.githubusercontent.com') {
+        if (uri.pathSegments.length < 4) return null;
+        return uri.replace(fragment: '').toString();
+      }
+      if (host == 'github.com') {
+        final blobMatch = RegExp(
+          r'^/([^/]+)/([^/]+)/(?:blob|raw)/([^/]+)/(.+)$',
+          caseSensitive: false,
+        ).firstMatch(uri.path);
+        if (blobMatch == null) return null;
+        final targetOwner = blobMatch.group(1)!;
+        final targetRepo = blobMatch.group(2)!;
+        final targetRef = blobMatch.group(3)!;
+        final targetPath = blobMatch.group(4)!;
+        if (!isValidRepoSegment(targetOwner) || !isValidRepoSegment(targetRepo)) return null;
+        if (targetPath.split('/').any((seg) => seg == '..' || seg == '.')) return null;
+        return 'https://raw.githubusercontent.com/$targetOwner/$targetRepo/$targetRef/$targetPath';
+      }
+      // Block arbitrary third-party hosts and private/loopback URLs
+      return null;
+    }
+
+    if (trimmed.startsWith('//') || trimmed.contains('\\')) return null;
+    final cleaned = trimmed.replaceFirst(RegExp(r'^\.?/'), '').split('#').first.split('?').first;
+    if (cleaned.isEmpty) return null;
+    final segments = cleaned.split('/');
+    if (segments.any((seg) => seg.isEmpty || seg == '.' || seg == '..')) return null;
+    final encodedPath = segments.map(Uri.encodeComponent).join('/');
+    return 'https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/$encodedPath';
+  }
+
+  static String? _rawToJsDelivrUrl(String safeRawUrl) {
+    final uri = Uri.tryParse(safeRawUrl);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.toLowerCase() != 'raw.githubusercontent.com' ||
+        uri.pathSegments.length < 4) {
+      return null;
+    }
+    final targetOwner = uri.pathSegments[0];
+    final targetRepo = uri.pathSegments[1];
+    final targetRef = Uri.encodeComponent(uri.pathSegments[2]);
+    final targetPath = uri.pathSegments.sublist(3).map(Uri.encodeComponent).join('/');
+    return 'https://cdn.jsdelivr.net/gh/$targetOwner/$targetRepo@$targetRef/$targetPath';
   }
 
   Options _publicOptions({String accept = 'application/vnd.github+json'}) {
@@ -156,6 +245,26 @@ class GitHubApi {
     return completer.future;
   }
 
+  Future<Response<T>> _executeWithHooks<T>(
+    Future<Response<T>> Function() request, {
+    bool notifyUnauthorized = true,
+  }) async {
+    try {
+      final res = await request();
+      _captureRateLimit(res.headers);
+      return res;
+    } on DioException catch (e) {
+      final resp = e.response;
+      if (resp != null) {
+        _captureRateLimit(resp.headers);
+        if (notifyUnauthorized && resp.statusCode == 401) {
+          await _onUnauthorized?.call();
+        }
+      }
+      rethrow;
+    }
+  }
+
   Future<Options> _authOptions({String accept = 'application/vnd.github+json'}) async {
     final token = await _readToken();
     final headers = <String, dynamic>{
@@ -211,14 +320,17 @@ class GitHubApi {
     );
   }
 
-  /// Polls once for Device Flow access token.
-  /// Returns token string on success, null if authorization_pending/slow_down,
-  /// or throws on terminal error (expired_token, access_denied).
-  Future<String?> pollDeviceAccessToken(String deviceCode) async {
+  /// Polls once for Device Flow access token with full RFC 8628 `slow_down` support.
+  Future<DevicePollResult> pollDeviceAccessTokenResult({
+    required String clientId,
+    required String deviceCode,
+  }) async {
+    final effectiveClientId =
+        clientId.trim().isNotEmpty ? clientId.trim() : AppConfig.githubOAuthClientId;
     final res = await _dio.post<Map<String, dynamic>>(
       'https://github.com/login/oauth/access_token',
       data: {
-        'client_id': AppConfig.githubOAuthClientId,
+        'client_id': effectiveClientId,
         'device_code': deviceCode,
         'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
       },
@@ -229,13 +341,32 @@ class GitHubApi {
     );
     final data = res.data ?? const {};
     if (data['access_token'] != null) {
-      return data['access_token'].toString();
+      return DevicePollResult(accessToken: data['access_token'].toString());
     }
     final err = data['error']?.toString();
-    if (err == 'authorization_pending' || err == 'slow_down') {
-      return null;
+    if (err == 'authorization_pending') {
+      return const DevicePollResult(isPending: true);
+    }
+    if (err == 'slow_down') {
+      final nextInterval = (data['interval'] as num?)?.toInt();
+      return DevicePollResult(
+        isPending: true,
+        isSlowDown: true,
+        intervalSeconds: nextInterval,
+      );
     }
     throw Exception(data['error_description'] ?? err ?? 'GitHub authorization failed');
+  }
+
+  /// Legacy helper polling once for Device Flow access token.
+  /// Returns token string on success, null if authorization_pending/slow_down,
+  /// or throws on terminal error (expired_token, access_denied).
+  Future<String?> pollDeviceAccessToken(String deviceCode) async {
+    final result = await pollDeviceAccessTokenResult(
+      clientId: AppConfig.githubOAuthClientId,
+      deviceCode: deviceCode,
+    );
+    return result.accessToken;
   }
 
   // --- User Profile & Quota ---
@@ -245,14 +376,17 @@ class GitHubApi {
     final opts = overrideToken != null
         ? Options(headers: {
             'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
             'Authorization': 'Bearer ${overrideToken.trim()}',
           })
         : await _authOptions();
-    final res = await _dio.get<Map<String, dynamic>>(
-      'https://api.github.com/user',
-      options: opts,
+    final res = await _executeWithHooks(
+      () => _dio.get<Map<String, dynamic>>(
+        'https://api.github.com/user',
+        options: opts,
+      ),
+      notifyUnauthorized: overrideToken == null,
     );
-    _captureRateLimit(res.headers);
     final scopesHeader = res.headers.value('x-oauth-scopes') ?? '';
     final scopes = scopesHeader
         .split(',')
@@ -269,107 +403,136 @@ class GitHubApi {
     int perPage = 24,
     int page = 1,
   }) async {
-    final res = await _dio.get<Map<String, dynamic>>(
-      'https://api.github.com/search/repositories',
-      queryParameters: {
-        'q': query,
-        'sort': sort,
-        'order': 'desc',
-        'per_page': perPage,
-        'page': page,
-      },
-      options: await _authOptions(),
+    final opts = await _authOptions();
+    final res = await _executeWithHooks(
+      () => _dio.get<Map<String, dynamic>>(
+        'https://api.github.com/search/repositories',
+        queryParameters: {
+          'q': query,
+          'sort': sort,
+          'order': 'desc',
+          'per_page': perPage,
+          'page': page,
+        },
+        options: opts,
+      ),
     );
-    _captureRateLimit(res.headers);
     final items = (res.data?['items'] as List<dynamic>? ?? const []);
-    return items.map((e) => RepoItem.fromGitHubApi(e as Map<String, dynamic>)).toList();
+    return items.whereType<Map<String, dynamic>>().map(RepoItem.fromGitHubApi).toList();
   }
 
   Future<RepoItem> fetchRepoDetail(String repoId) async {
-    final res = await _dio.get<Map<String, dynamic>>(
-      'https://api.github.com/repos/$repoId',
-      options: await _authOptions(),
+    if (!isValidRepoId(repoId)) {
+      throw ArgumentError.value(repoId, 'repoId', 'Invalid owner/repo format');
+    }
+    final opts = await _authOptions();
+    final res = await _executeWithHooks(
+      () => _dio.get<Map<String, dynamic>>(
+        'https://api.github.com/repos/$repoId',
+        options: opts,
+      ),
     );
-    _captureRateLimit(res.headers);
     return RepoItem.fromGitHubApi(res.data!);
   }
 
   Future<List<RepoItem>> fetchOwnerRepos(String login, {int perPage = 20}) async {
-    final res = await _dio.get<List<dynamic>>(
-      'https://api.github.com/users/$login/repos',
-      queryParameters: {
-        'sort': 'updated',
-        'per_page': perPage,
-      },
-      options: await _authOptions(),
+    if (!isValidRepoSegment(login)) {
+      throw ArgumentError.value(login, 'login', 'Invalid GitHub login');
+    }
+    final opts = await _authOptions();
+    final res = await _executeWithHooks(
+      () => _dio.get<List<dynamic>>(
+        'https://api.github.com/users/$login/repos',
+        queryParameters: {
+          'sort': 'updated',
+          'per_page': perPage,
+        },
+        options: opts,
+      ),
     );
-    _captureRateLimit(res.headers);
     return (res.data ?? const [])
-        .map((e) => RepoItem.fromGitHubApi(e as Map<String, dynamic>))
+        .whereType<Map<String, dynamic>>()
+        .map(RepoItem.fromGitHubApi)
         .toList();
   }
 
   // --- Star & Following Real GitHub Sync ---
   Future<List<RepoItem>> fetchMyStarredRepos({int perPage = 60}) async {
-    final res = await _dio.get<List<dynamic>>(
-      'https://api.github.com/user/starred',
-      queryParameters: {
-        'sort': 'created',
-        'direction': 'desc',
-        'per_page': perPage,
-      },
-      options: await _authOptions(),
+    final opts = await _authOptions();
+    final res = await _executeWithHooks(
+      () => _dio.get<List<dynamic>>(
+        'https://api.github.com/user/starred',
+        queryParameters: {
+          'sort': 'created',
+          'direction': 'desc',
+          'per_page': perPage,
+        },
+        options: opts,
+      ),
     );
-    _captureRateLimit(res.headers);
     return (res.data ?? const [])
-        .map((e) => RepoItem.fromGitHubApi(e as Map<String, dynamic>))
+        .whereType<Map<String, dynamic>>()
+        .map(RepoItem.fromGitHubApi)
         .toList();
   }
 
   Future<void> setStarred(String repoId, bool star) async {
+    if (!isValidRepoId(repoId)) {
+      throw ArgumentError.value(repoId, 'repoId', 'Invalid owner/repo format');
+    }
     final opts = await _authOptions();
     if (star) {
-      final res = await _dio.put<void>(
-        'https://api.github.com/user/starred/$repoId',
-        options: opts,
+      await _executeWithHooks(
+        () => _dio.put<void>(
+          'https://api.github.com/user/starred/$repoId',
+          options: opts,
+        ),
       );
-      _captureRateLimit(res.headers);
     } else {
-      final res = await _dio.delete<void>(
-        'https://api.github.com/user/starred/$repoId',
-        options: opts,
+      await _executeWithHooks(
+        () => _dio.delete<void>(
+          'https://api.github.com/user/starred/$repoId',
+          options: opts,
+        ),
       );
-      _captureRateLimit(res.headers);
     }
   }
 
   Future<List<String>> fetchMyFollowingLogins({int perPage = 100}) async {
-    final res = await _dio.get<List<dynamic>>(
-      'https://api.github.com/user/following',
-      queryParameters: {'per_page': perPage},
-      options: await _authOptions(),
+    final opts = await _authOptions();
+    final res = await _executeWithHooks(
+      () => _dio.get<List<dynamic>>(
+        'https://api.github.com/user/following',
+        queryParameters: {'per_page': perPage},
+        options: opts,
+      ),
     );
-    _captureRateLimit(res.headers);
     return (res.data ?? const [])
-        .map((e) => ((e as Map<String, dynamic>)['login'] ?? '').toString().toLowerCase())
+        .whereType<Map<String, dynamic>>()
+        .map((e) => (e['login'] ?? '').toString().toLowerCase())
         .where((e) => e.isNotEmpty)
         .toList();
   }
 
   Future<void> setFollowingOwner(String login, bool follow) async {
+    if (!isValidRepoSegment(login)) {
+      throw ArgumentError.value(login, 'login', 'Invalid GitHub login');
+    }
     final opts = await _authOptions();
     if (follow) {
-      final res = await _dio.put<void>(
-        'https://api.github.com/user/following/$login',
-        options: opts,
+      await _executeWithHooks(
+        () => _dio.put<void>(
+          'https://api.github.com/user/following/$login',
+          options: opts,
+        ),
       );
-      _captureRateLimit(res.headers);
     } else {
-      final res = await _dio.delete<void>(
-        'https://api.github.com/user/following/$login',
-        options: opts,
+      await _executeWithHooks(
+        () => _dio.delete<void>(
+          'https://api.github.com/user/following/$login',
+          options: opts,
+        ),
       );
-      _captureRateLimit(res.headers);
     }
   }
 
@@ -379,6 +542,10 @@ class GitHubApi {
     required String repo,
     required String defaultBranch,
   }) async {
+    if (!isValidRepoSegment(owner) || !isValidRepoSegment(repo)) {
+      throw ArgumentError('Invalid repository identifier: $owner/$repo');
+    }
+
     String original = '';
     final branch = defaultBranch.trim().isEmpty ? 'main' : defaultBranch.trim();
 
@@ -401,11 +568,14 @@ class GitHubApi {
     // 2. Fallback to GitHub REST /readme API (auto-retries anonymously if stored token is 401)
     if (original.isEmpty) {
       Future<String> fetchViaApi({required bool anonymous}) async {
-        final res = await _dio.get<Map<String, dynamic>>(
-          'https://api.github.com/repos/$owner/$repo/readme',
-          options: anonymous ? _publicOptions() : await _authOptions(),
+        final opts = anonymous ? _publicOptions() : await _authOptions();
+        final res = await _executeWithHooks(
+          () => _dio.get<Map<String, dynamic>>(
+            'https://api.github.com/repos/$owner/$repo/readme',
+            options: opts,
+          ),
+          notifyUnauthorized: false,
         );
-        _captureRateLimit(res.headers);
         final content = res.data?['content']?.toString();
         if (content != null) {
           return utf8.decode(base64.decode(content.replaceAll('\n', '')), allowMalformed: true);
@@ -429,10 +599,9 @@ class GitHubApi {
       throw Exception('无法加载 $owner/$repo 的 README 文档，请检查网络连接或点击下方 WebView 查看原文');
     }
 
-    // 3. Probe official Chinese README in parallel (all candidates concurrently, <=3s total)
-    //    Prefer jsDelivr first in parallel so 404s resolve in ~150ms without waiting on blocked
-    //    raw.githubusercontent.com; only fall back to raw.githubusercontent.com if jsDelivr
-    //    had a transport error rather than clean 404s.
+    // 3. Probe official Chinese README in parallel with strict SSRF allowlist & blob->raw rewrite.
+    //    Gate all candidates through sanitizeChineseReadmeUrl() first, then prefer jsDelivr CDN
+    //    and fall back to raw.githubusercontent.com on transport errors.
     final detectedLinkPath = ReadmePreprocessor.detectChineseReadmePath(original);
     final zhCandidates = <String>{
       ?detectedLinkPath,
@@ -444,20 +613,28 @@ class GitHubApi {
       'README_zh-CN.md',
     }.toList();
 
+    final sanitizedCandidates = <({String path, String rawUrl, String? jsDelivrUrl})>[];
+    final seenRawUrls = <String>{};
+    for (final path in zhCandidates) {
+      final safeRawUrl = sanitizeChineseReadmeUrl(
+        path,
+        owner: owner,
+        repo: repo,
+        defaultBranch: branch,
+      );
+      if (safeRawUrl == null || !seenRawUrls.add(safeRawUrl)) continue;
+      sanitizedCandidates.add((
+        path: path,
+        rawUrl: safeRawUrl,
+        jsDelivrUrl: _rawToJsDelivrUrl(safeRawUrl),
+      ));
+    }
+
     Future<({String? content, String? path, bool hadNetworkError})> probeBatch(bool useJsDelivr) async {
       var hadNetworkError = false;
-      final futures = zhCandidates.map((path) async {
-        final cleanPath = path.trim().replaceFirst(RegExp(r'^\.?/+'), '');
-        final isExternalUrl = path.startsWith('http://') || path.startsWith('https://');
-        if (useJsDelivr && isExternalUrl) return null;
-        final url = useJsDelivr
-            ? 'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/$cleanPath'
-            : ReadmePreprocessor.resolveAssetUrl(
-                path,
-                owner: owner,
-                repo: repo,
-                defaultBranch: branch,
-              );
+      final futures = sanitizedCandidates.map((candidate) async {
+        final url = useJsDelivr ? candidate.jsDelivrUrl : candidate.rawUrl;
+        if (url == null) return null;
         final cancelToken = CancelToken();
         try {
           final res = await _dio
@@ -473,7 +650,7 @@ class GitHubApi {
               .timeout(const Duration(seconds: 3));
           final body = res.data ?? '';
           if (res.statusCode == 200 && _looksLikeMarkdown(body, minLength: 60)) {
-            return (content: body, path: path);
+            return (content: body, path: candidate.path);
           }
         } on DioException catch (e) {
           if (!cancelToken.isCancelled) cancelToken.cancel('zh_probe_failed');
@@ -513,15 +690,17 @@ class GitHubApi {
 
   /// Builds a batched GitHub GraphQL query using field aliases (`r0`, `r1`, ...)
   /// fetching the latest 5 releases per repo so prereleases/drafts can be filtered cleanly.
+  /// Returns an empty string if no valid `owner/repo` entries exist in [repoIds].
   static String buildBatchReleasesGraphQLQuery(List<String> repoIds) {
-    final buffer = StringBuffer('query GitWanReleaseRadar {\n');
+    final entries = <String>[];
     for (var i = 0; i < repoIds.length; i++) {
-      final parts = repoIds[i].split('/');
+      final parts = repoIds[i].trim().split('/');
       if (parts.length != 2) continue;
-      final owner = parts[0].replaceAll('"', '');
-      final name = parts[1].replaceAll('"', '');
-      buffer.writeln('''
-  r$i: repository(owner: "$owner", name: "$name") {
+      final owner = parts[0].trim();
+      final name = parts[1].trim();
+      if (!isValidRepoSegment(owner) || !isValidRepoSegment(name)) continue;
+      entries.add('''
+  r$i: repository(owner: ${jsonEncode(owner)}, name: ${jsonEncode(name)}) {
     nameWithOwner
     releases(first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
@@ -536,8 +715,8 @@ class GitHubApi {
     }
   }''');
     }
-    buffer.writeln('}');
-    return buffer.toString();
+    if (entries.isEmpty) return '';
+    return 'query GitWanReleaseRadar {\n${entries.join('\n')}\n}\n';
   }
 
   /// Parses batched GraphQL response into filtered [ReleaseRadarItem] list.
@@ -580,7 +759,7 @@ class GitHubApi {
   }
 
   /// Fetches releases for up to 60+ repos in batches of 45 via GitHub GraphQL API.
-  /// Falls back to REST `/repos/{id}/releases/latest` for guest users without token.
+  /// Falls back to anonymous REST `/repos/{id}/releases` for guest users or after a 401 token expiry.
   Future<List<ReleaseRadarItem>> fetchBatchReleases(
     List<String> repoIds, {
     bool includePrerelease = false,
@@ -595,24 +774,34 @@ class GitHubApi {
         for (var i = 0; i < repoIds.length; i += batchSize) {
           final chunk = repoIds.sublist(i, (i + batchSize).clamp(0, repoIds.length));
           final query = buildBatchReleasesGraphQLQuery(chunk);
-          final res = await _dio.post<Map<String, dynamic>>(
-            'https://api.github.com/graphql',
-            data: {'query': query},
-            options: await _authOptions(),
+          if (query.isEmpty) continue;
+          final opts = await _authOptions();
+          final res = await _executeWithHooks(
+            () => _dio.post<Map<String, dynamic>>(
+              'https://api.github.com/graphql',
+              data: {'query': query},
+              options: opts,
+            ),
+            notifyUnauthorized: false,
           );
-          _captureRateLimit(res.headers);
           final payload = res.data?['data'] as Map<String, dynamic>?;
+          final errors = res.data?['errors'] as List<dynamic>?;
           if (payload != null) {
             allReleases.addAll(
               parseBatchReleasesResponse(payload, includePrerelease: includePrerelease),
             );
+          } else if (errors != null && errors.isNotEmpty) {
+            final firstMsg = errors.first is Map<String, dynamic>
+                ? (errors.first as Map<String, dynamic>)['message']?.toString()
+                : errors.first.toString();
+            throw Exception('GitHub GraphQL 错误：${firstMsg ?? '未知错误'}');
           }
         }
         allReleases.sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
         return allReleases;
       } on DioException catch (e) {
         if (e.response?.statusCode == 401) {
-          // Stored token expired/revoked: clear it and gracefully degrade to guest REST fallback
+          // Stored token expired/revoked: notify once and gracefully degrade to anonymous REST fallback
           await _onUnauthorized?.call();
         } else {
           rethrow;
@@ -620,27 +809,51 @@ class GitHubApi {
       }
     }
 
-    // Guest fallback: fetch top 8 pinned/recent repos via anonymous REST so radar still works cleanly
+    // Guest / degraded fallback: fetch top 8 pinned/recent valid repos via anonymous REST
     final fallbackResults = <ReleaseRadarItem>[];
-    for (final repoId in repoIds.take(8)) {
+    for (final repoId in repoIds.where(isValidRepoId).take(8)) {
       try {
-        final res = await _dio.get<Map<String, dynamic>>(
-          'https://api.github.com/repos/$repoId/releases/latest',
-          options: _publicOptions(),
-        );
-        _captureRateLimit(res.headers);
-        final d = res.data;
-        if (d != null && d['draft'] != true && (includePrerelease || d['prerelease'] != true)) {
+        final opts = _publicOptions();
+        Map<String, dynamic>? chosen;
+        if (includePrerelease) {
+          final res = await _executeWithHooks(
+            () => _dio.get<List<dynamic>>(
+              'https://api.github.com/repos/$repoId/releases',
+              queryParameters: {'per_page': 5},
+              options: opts,
+            ),
+            notifyUnauthorized: false,
+          );
+          for (final raw in (res.data ?? const []).whereType<Map<String, dynamic>>()) {
+            if (raw['draft'] == true) continue;
+            chosen = raw;
+            break;
+          }
+        } else {
+          final res = await _executeWithHooks(
+            () => _dio.get<Map<String, dynamic>>(
+              'https://api.github.com/repos/$repoId/releases/latest',
+              options: opts,
+            ),
+            notifyUnauthorized: false,
+          );
+          final d = res.data;
+          if (d != null && d['draft'] != true && d['prerelease'] != true) {
+            chosen = d;
+          }
+        }
+
+        if (chosen != null) {
           fallbackResults.add(
             ReleaseRadarItem(
               repoId: repoId,
-              tagName: (d['tag_name'] ?? '').toString(),
-              releaseName: (d['name'] ?? d['tag_name'] ?? '').toString(),
-              body: (d['body'] ?? '').toString(),
-              publishedAt: (d['published_at'] ?? '').toString(),
-              htmlUrl: (d['html_url'] ?? 'https://github.com/$repoId/releases').toString(),
-              isPrerelease: d['prerelease'] == true,
-              isDraft: d['draft'] == true,
+              tagName: (chosen['tag_name'] ?? '').toString(),
+              releaseName: (chosen['name'] ?? chosen['tag_name'] ?? '').toString(),
+              body: (chosen['body'] ?? '').toString(),
+              publishedAt: (chosen['published_at'] ?? '').toString(),
+              htmlUrl: (chosen['html_url'] ?? 'https://github.com/$repoId/releases').toString(),
+              isPrerelease: chosen['prerelease'] == true,
+              isDraft: chosen['draft'] == true,
             ),
           );
         }

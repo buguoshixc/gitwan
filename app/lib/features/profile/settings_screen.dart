@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/storage/preferences_service.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/repo_item.dart';
@@ -26,7 +27,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Map<String, int?> _pingResults = {};
   bool _pinging = false;
+  bool _obscureAiKey = true;
   int _offlineBytes = 0;
+  int? _draggingBudget;
 
   @override
   void initState() {
@@ -58,15 +61,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _loadAiKey(String presetId) async {
     final key = await ref.read(secureStoreProvider).read(SecureKeys.aiApiKey(presetId)) ?? '';
-    if (mounted) _aiKeyCtrl.text = key;
+    if (!mounted || ref.read(settingsProvider).aiPresetId != presetId) return;
+    _aiKeyCtrl.text = key;
+  }
+
+  String? _validateHttpUrl(String value, {required String fieldName}) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return '$fieldName 须以 http:// 或 https:// 开头且包含有效域名/地址';
+    }
+    return null;
+  }
+
+  String? _validateProxyAddress(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    if (RegExp(r'^socks\d*h?://', caseSensitive: false).hasMatch(trimmed)) {
+      return '暂不支持 SOCKS 代理，请填写 HTTP 代理地址（如 127.0.0.1:7890）';
+    }
+    if (RegExp(r'[\s;]').hasMatch(trimmed)) {
+      return '代理地址不能包含空格或分号';
+    }
+    final cleaned = trimmed.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+    if (cleaned.contains('/') || cleaned.contains('?')) {
+      return '代理地址格式应为 host:port（如 127.0.0.1:7890）';
+    }
+    final idx = cleaned.lastIndexOf(':');
+    if (idx <= 0 || idx >= cleaned.length - 1) {
+      return '代理地址格式应为 host:port（如 127.0.0.1:7890）';
+    }
+    final port = int.tryParse(cleaned.substring(idx + 1));
+    if (port == null || port < 1 || port > 65535) {
+      return '代理端口号须在 1 ~ 65535 之间';
+    }
+    return null;
   }
 
   Future<void> _saveAiConfig() async {
+    final baseUrl = _aiBaseUrlCtrl.text.trim();
+    final model = _aiModelCtrl.text.trim();
+    if (baseUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写 OpenAI 兼容 Base URL')),
+      );
+      return;
+    }
+    final urlErr = _validateHttpUrl(baseUrl, fieldName: 'AI Base URL');
+    if (urlErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(urlErr)));
+      return;
+    }
+    if (model.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写模型名称（Model ID）')),
+      );
+      return;
+    }
+
     final s = ref.read(settingsProvider);
     await ref.read(settingsProvider.notifier).update(
           (cur) => cur.copyWith(
-            aiBaseUrl: _aiBaseUrlCtrl.text.trim(),
-            aiModel: _aiModelCtrl.text.trim(),
+            aiBaseUrl: baseUrl,
+            aiModel: model,
           ),
         );
     final key = _aiKeyCtrl.text.trim();
@@ -83,30 +141,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Future<void> _saveNetworkConfig() async {
+  Future<bool> _saveNetworkConfig({bool showToast = true}) async {
+    final feedUrl = _feedUrlCtrl.text.trim();
+    final imgProxy = _imgProxyCtrl.text.trim();
+    final netProxy = _netProxyCtrl.text.trim();
+
+    final feedErr = _validateHttpUrl(feedUrl, fieldName: '自定义静态数据源 URL');
+    if (feedErr != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(feedErr)));
+      }
+      return false;
+    }
+    if (imgProxy.isNotEmpty) {
+      final probe = imgProxy.replaceAll('{url}', 'https://example.com').replaceAll('{encoded_url}', 'https%3A%2F%2Fexample.com');
+      final imgErr = _validateHttpUrl(probe, fieldName: '图片加速前缀模板');
+      if (imgErr != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(imgErr)));
+        }
+        return false;
+      }
+    }
+    final proxyErr = _validateProxyAddress(netProxy);
+    if (proxyErr != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(proxyErr)));
+      }
+      return false;
+    }
+
     await ref.read(settingsProvider.notifier).update(
           (cur) => cur.copyWith(
-            customFeedUrl: _feedUrlCtrl.text.trim(),
-            imageProxyTemplate: _imgProxyCtrl.text.trim(),
-            customProxyAddress: _netProxyCtrl.text.trim(),
+            customFeedUrl: feedUrl,
+            imageProxyTemplate: imgProxy,
+            customProxyAddress: netProxy,
           ),
         );
-    if (mounted) {
+    ref.read(multiSourceFeedClientProvider).resetHealthCache();
+    if (showToast && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('网络与数据源配置已生效')),
       );
     }
+    return true;
   }
 
   Future<void> _pingSources() async {
+    final valid = await _saveNetworkConfig(showToast: false);
+    if (!valid || !mounted) return;
     setState(() => _pinging = true);
-    await _saveNetworkConfig();
-    final res = await ref.read(staticFeedApiProvider).pingAllSources();
-    if (!mounted) return;
-    setState(() {
-      _pingResults = res;
-      _pinging = false;
-    });
+    try {
+      final res = await ref.read(staticFeedApiProvider).pingAllSources();
+      if (!mounted) return;
+      setState(() {
+        _pingResults = res;
+        _pinging = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _pinging = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('测速失败：$e')),
+      );
+    }
   }
 
   Future<void> _confirmClearAllData() async {
@@ -132,12 +230,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(secureStoreProvider).deleteAll();
     await ref.read(settingsProvider.notifier).resetAll();
     await ref.read(authProvider.notifier).signOut();
+    ref.read(multiSourceFeedClientProvider).resetHealthCache();
     ref.read(starredIdsProvider.notifier).refresh();
+    ref.read(followedLoginsProvider.notifier).refresh();
     ref.read(readLaterIdsProvider.notifier).refresh();
+    ref.read(rateLimitProvider.notifier).state = null;
     ref.invalidate(interestProfileProvider);
     ref.invalidate(customChannelsProvider);
+
+    const defaults = AppSettings();
+    _feedUrlCtrl.text = defaults.customFeedUrl;
+    _imgProxyCtrl.text = defaults.imageProxyTemplate;
+    _netProxyCtrl.text = defaults.customProxyAddress;
+    _aiBaseUrlCtrl.text = defaults.aiBaseUrl;
+    _aiModelCtrl.text = defaults.aiModel;
+    _aiKeyCtrl.clear();
+
     if (mounted) {
-      setState(() => _offlineBytes = 0);
+      setState(() {
+        _offlineBytes = 0;
+        _pingResults = {};
+        _draggingBudget = null;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已彻底清除全部本地数据与凭证')),
       );
@@ -148,9 +262,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final settings = ref.watch(settingsProvider);
-    final budgetRatio = settings.aiDailyTokenBudget <= 0
+    final usedToday = settings.effectiveUsedTokensToday;
+    final displayBudget = _draggingBudget ?? settings.aiDailyTokenBudget;
+    final budgetRatio = displayBudget <= 0
         ? 0.0
-        : (settings.aiUsedTokensToday / settings.aiDailyTokenBudget).clamp(0.0, 1.0);
+        : (usedToday / displayBudget).clamp(0.0, 1.0);
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
@@ -168,8 +284,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Text('应用主题（三套极客视觉）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   SegmentedButton<AppThemeKind>(
+                    showSelectedIcon: false,
                     segments: AppThemeKind.values
-                        .map((k) => ButtonSegment(value: k, label: Text(k.label)))
+                        .map(
+                          (k) => ButtonSegment(
+                            value: k,
+                            label: Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
                         .toList(),
                     selected: {settings.appTheme},
                     onSelectionChanged: (sel) => ref
@@ -180,8 +302,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Text('README 沉浸阅读器默认主题', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   SegmentedButton<AppThemeKind>(
+                    showSelectedIcon: false,
                     segments: AppThemeKind.values
-                        .map((k) => ButtonSegment(value: k, label: Text(k.label)))
+                        .map(
+                          (k) => ButtonSegment(
+                            value: k,
+                            label: Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
                         .toList(),
                     selected: {settings.readerTheme},
                     onSelectionChanged: (sel) => ref
@@ -253,20 +381,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _aiKeyCtrl,
-                    obscureText: true,
+                    obscureText: _obscureAiKey,
                     decoration: InputDecoration(
                       labelText: settings.aiPresetId == 'ollama'
                           ? 'API Key（本地 Ollama 可留空）'
-                          : 'API Key（使用 Android Keystore 加密）',
+                          : 'API Key（通过系统安全存储加密）',
                       isDense: true,
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureAiKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          size: 18,
+                        ),
+                        onPressed: () => setState(() => _obscureAiKey = !_obscureAiKey),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Text(
-                        '今日 Token 用量：${settings.aiUsedTokensToday} / ${settings.aiDailyTokenBudget}',
-                        style: TextStyle(fontSize: 12, color: palette.inkSecondary),
+                      Expanded(
+                        child: Text(
+                          '今日 Token 用量：$usedToday / $displayBudget',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: palette.inkSecondary),
+                        ),
                       ),
                     ],
                   ),
@@ -280,11 +419,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     min: 10000,
                     max: 500000,
                     divisions: 49,
-                    label: '${settings.aiDailyTokenBudget} Tokens/日',
-                    value: settings.aiDailyTokenBudget.toDouble().clamp(10000, 500000),
-                    onChanged: (v) => ref
-                        .read(settingsProvider.notifier)
-                        .update((s) => s.copyWith(aiDailyTokenBudget: v.round())),
+                    label: '$displayBudget Tokens/日',
+                    value: displayBudget.toDouble().clamp(10000, 500000),
+                    onChanged: (v) => setState(() => _draggingBudget = v.round()),
+                    onChangeEnd: (v) {
+                      final nextBudget = v.round();
+                      setState(() => _draggingBudget = null);
+                      ref
+                          .read(settingsProvider.notifier)
+                          .update((s) => s.copyWith(aiDailyTokenBudget: nextBudget));
+                    },
                   ),
                   Align(
                     alignment: Alignment.centerRight,

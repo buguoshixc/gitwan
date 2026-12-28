@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/db/app_database.dart';
 import '../../domain/models/repo_item.dart';
 import '../shared/widgets/geek_poster_card.dart';
 
@@ -60,128 +61,80 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
   }
 
   Future<void> _openNoteEditor() async {
-    final ctrl = TextEditingController(text: _noteText);
-    await showModalBottomSheet<void>(
+    final savedText = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('本地私密笔记（仅存于本机 SQLite）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                hintText: '记录使用灵感、部署踩坑或改造想法（支持 Markdown）…',
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () async {
-                await ref.read(appDatabaseProvider).saveNote(widget.repo.id, ctrl.text);
-                if (mounted) setState(() => _noteText = ctrl.text);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('保存笔记'),
-            ),
-          ],
-        ),
+      builder: (_) => _NoteEditorSheet(
+        initialText: _noteText,
+        onSave: (text) => ref.read(appDatabaseProvider).saveNote(widget.repo.id, text),
       ),
     );
+    if (mounted && savedText != null) {
+      setState(() => _noteText = savedText);
+    }
   }
 
   Future<void> _openCollectionPicker() async {
     final db = ref.read(appDatabaseProvider);
-    var collections = await db.listCollections();
+    final initialCollections = await db.listCollections();
     if (!mounted) return;
-    final newNameCtrl = TextEditingController();
 
-    await showModalBottomSheet<void>(
+    final pickedName = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('加入本地收藏夹（与 GitHub Star 清晰分离）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              if (collections.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('还没有本地分组，下面直接新建一个吧'),
-                )
-              else
-                ...collections.map(
-                  (c) => ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.folder_outlined),
-                    title: Text(c.name),
-                    onTap: () async {
-                      await db.upsertRepos([widget.repo]);
-                      await db.addRepoToCollection(widget.repo.id, c.id);
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('已收藏到「${c.name}」')),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: newNameCtrl,
-                      decoration: const InputDecoration(
-                        hintText: '新建分组名（如：周末折腾）',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () async {
-                      final name = newNameCtrl.text.trim();
-                      if (name.isEmpty) return;
-                      await db.createCollection(name);
-                      newNameCtrl.clear();
-                      collections = await db.listCollections();
-                      setModalState(() {});
-                    },
-                    child: const Text('新建'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _CollectionPickerSheet(
+        initialCollections: initialCollections,
+        onPickCollection: (collectionId, collectionName) async {
+          await db.upsertRepos([widget.repo]);
+          await db.addRepoToCollection(widget.repo.id, collectionId);
+          return collectionName;
+        },
+        onCreateCollection: (name) async {
+          await db.createCollection(name);
+          return db.listCollections();
+        },
       ),
     );
+    if (mounted && pickedName != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已收藏到「$pickedName」')),
+      );
+    }
   }
 
   Future<void> _openOwnerReposSheet() async {
     final owner = widget.repo.owner;
+    final future = ref.read(githubApiProvider).fetchOwnerRepos(owner, perPage: 15);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => FutureBuilder<List<RepoItem>>(
-        future: ref.read(githubApiProvider).fetchOwnerRepos(owner, perPage: 15),
+        future: future,
         builder: (ctx, snap) {
+          final palette = ctx.palette;
           if (snap.connectionState == ConnectionState.waiting) {
             return const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()));
+          }
+          if (snap.hasError) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 36, color: palette.danger),
+                    const SizedBox(height: 8),
+                    Text(
+                      '加载 @$owner 的仓库失败：${snap.error}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: palette.inkSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            );
           }
           final repos = snap.data ?? const [];
           return SafeArea(
@@ -192,31 +145,46 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: Row(
                     children: [
-                      Text(
-                        '@$owner 的公开仓库',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Text(
+                          '@$owner 的公开仓库 (${repos.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: repos.length,
-                    itemBuilder: (_, i) {
-                      final r = repos[i];
-                      return ListTile(
-                        title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(r.desc, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        trailing: Text('★ ${formatCompactNumber(r.stars)}'),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          context.push('/repo', extra: r);
-                        },
-                      );
-                    },
+                if (repos.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('该作者暂无公开仓库', style: TextStyle(color: palette.inkMuted)),
+                  )
+                else
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: repos.length,
+                      itemBuilder: (_, i) {
+                        final r = repos[i];
+                        return ListTile(
+                          title: Text(
+                            r.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(r.desc, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          trailing: Text('★ ${formatCompactNumber(r.stars)}'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            context.push('/repo', extra: r);
+                          },
+                        );
+                      },
+                    ),
                   ),
-                ),
               ],
             ),
           );
@@ -253,22 +221,9 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
   void _openFullScreenGallery(List<String> urls, int initialIndex) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.black,
-            foregroundColor: Colors.white,
-            title: Text('${initialIndex + 1} / ${urls.length}'),
-          ),
-          body: PhotoViewGallery.builder(
-            itemCount: urls.length,
-            pageController: PageController(initialPage: initialIndex),
-            builder: (_, idx) => PhotoViewGalleryPageOptions(
-              imageProvider: CachedNetworkImageProvider(urls[idx]),
-              minScale: PhotoViewComputedScale.contained,
-              maxScale: PhotoViewComputedScale.covered * 2.5,
-            ),
-          ),
+        builder: (_) => _FullScreenGalleryPage(
+          urls: urls,
+          initialIndex: initialIndex,
         ),
       ),
     );
@@ -278,9 +233,9 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final repo = widget.repo;
-    final starred = ref.watch(starredIdsProvider).contains(repo.id);
-    final isReadLater = ref.watch(readLaterIdsProvider).contains(repo.id);
-    final followed = ref.watch(followedLoginsProvider).contains(repo.owner.toLowerCase());
+    final starred = ref.watch(starredIdsProvider.select((s) => s.contains(repo.id)));
+    final isReadLater = ref.watch(readLaterIdsProvider.select((s) => s.contains(repo.id)));
+    final followed = ref.watch(followedLoginsProvider.select((s) => s.contains(repo.owner.toLowerCase())));
     final imageProxy = ref.watch(settingsProvider.select((s) => s.imageProxyTemplate));
     final galleryUrls = repo.images.map((u) => rewriteImageUrl(u, imageProxy)).toList();
 
@@ -359,42 +314,65 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                 // Author Bar + Real Follow button
                 Row(
                   children: [
-                    GestureDetector(
-                      onTap: _openOwnerReposSheet,
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 17,
-                            backgroundColor: palette.chipBg,
-                            backgroundImage: repo.avatarUrl.isNotEmpty
-                                ? CachedNetworkImageProvider(rewriteImageUrl(repo.avatarUrl, imageProxy))
-                                : null,
-                            child: repo.avatarUrl.isEmpty
-                                ? Text(repo.owner.isNotEmpty ? repo.owner[0].toUpperCase() : 'G')
-                                : null,
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                repo.owner,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.inkPrimary,
-                                ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _openOwnerReposSheet,
+                        child: Row(
+                          children: [
+                            ClipOval(
+                              child: repo.avatarUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: rewriteImageUrl(repo.avatarUrl, imageProxy),
+                                      width: 34,
+                                      height: 34,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, _, _) => CircleAvatar(
+                                        radius: 17,
+                                        backgroundColor: palette.chipBg,
+                                        child: Text(
+                                          repo.owner.isNotEmpty ? repo.owner[0].toUpperCase() : 'G',
+                                          style: TextStyle(color: palette.inkSecondary),
+                                        ),
+                                      ),
+                                    )
+                                  : CircleAvatar(
+                                      radius: 17,
+                                      backgroundColor: palette.chipBg,
+                                      child: Text(
+                                        repo.owner.isNotEmpty ? repo.owner[0].toUpperCase() : 'G',
+                                        style: TextStyle(color: palette.inkSecondary),
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    repo.owner,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.inkPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    '点击查看作者项目列表',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11, color: palette.inkMuted),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                '点击查看作者项目列表',
-                                style: TextStyle(fontSize: 11, color: palette.inkMuted),
-                              ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     FilledButton.tonal(
                       style: FilledButton.styleFrom(
                         visualDensity: VisualDensity.compact,
@@ -501,59 +479,68 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _QuickActionButton(
-                          icon: starred ? Icons.star_rounded : Icons.star_outline_rounded,
-                          color: starred ? const Color(0xFFF59E0B) : palette.inkSecondary,
-                          label: starred ? '已 Star' : 'Star',
-                          onTap: () async {
-                            HapticFeedback.mediumImpact();
-                            try {
-                              await ref.read(starredIdsProvider.notifier).toggleStar(repo);
-                            } catch (e) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('GitHub Star 同步失败：$e')),
-                                );
+                        Expanded(
+                          child: _QuickActionButton(
+                            icon: starred ? Icons.star_rounded : Icons.star_outline_rounded,
+                            color: starred ? const Color(0xFFF59E0B) : palette.inkSecondary,
+                            label: starred ? '已 Star' : 'Star',
+                            onTap: () async {
+                              HapticFeedback.mediumImpact();
+                              try {
+                                await ref.read(starredIdsProvider.notifier).toggleStar(repo);
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('GitHub Star 同步失败：$e')),
+                                  );
+                                }
                               }
-                            }
-                          },
+                            },
+                          ),
                         ),
-                        _QuickActionButton(
-                          icon: isReadLater ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                          color: isReadLater ? palette.accent : palette.inkSecondary,
-                          label: isReadLater ? '已稍后读' : '稍后读',
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            ref.read(readLaterIdsProvider.notifier).toggle(repo);
-                          },
+                        Expanded(
+                          child: _QuickActionButton(
+                            icon: isReadLater ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                            color: isReadLater ? palette.accent : palette.inkSecondary,
+                            label: isReadLater ? '已稍后读' : '稍后读',
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              ref.read(readLaterIdsProvider.notifier).toggle(repo);
+                            },
+                          ),
                         ),
-                        _QuickActionButton(
-                          icon: Icons.folder_copy_outlined,
-                          color: palette.inkSecondary,
-                          label: '收藏夹',
-                          onTap: _openCollectionPicker,
+                        Expanded(
+                          child: _QuickActionButton(
+                            icon: Icons.folder_copy_outlined,
+                            color: palette.inkSecondary,
+                            label: '收藏夹',
+                            onTap: _openCollectionPicker,
+                          ),
                         ),
-                        _QuickActionButton(
-                          icon: _noteText.isNotEmpty ? Icons.edit_note_rounded : Icons.note_add_outlined,
-                          color: _noteText.isNotEmpty ? palette.success : palette.inkSecondary,
-                          label: '笔记',
-                          onTap: _openNoteEditor,
+                        Expanded(
+                          child: _QuickActionButton(
+                            icon: _noteText.isNotEmpty ? Icons.edit_note_rounded : Icons.note_add_outlined,
+                            color: _noteText.isNotEmpty ? palette.success : palette.inkSecondary,
+                            label: '笔记',
+                            onTap: _openNoteEditor,
+                          ),
                         ),
-                        _QuickActionButton(
-                          icon: Icons.smart_toy_outlined,
-                          color: palette.accent,
-                          label: 'Agent提示',
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: _buildAgentInstallPrompt(repo)));
-                            HapticFeedback.lightImpact();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('已复制「Agent 安装提示词」，可直接粘贴给编程 Agent')),
-                            );
-                          },
+                        Expanded(
+                          child: _QuickActionButton(
+                            icon: Icons.smart_toy_outlined,
+                            color: palette.accent,
+                            label: 'Agent提示',
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: _buildAgentInstallPrompt(repo)));
+                              HapticFeedback.lightImpact();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('已复制「Agent 安装提示词」，可直接粘贴给编程 Agent')),
+                              );
+                            },
+                          ),
                         ),
                       ],
                     ),
@@ -591,7 +578,7 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                             _aiQuickBrief!,
                             style: TextStyle(fontSize: 13, color: palette.inkSecondary, height: 1.55),
                           )
-                        else if (repo.painPoint.isNotEmpty || repo.highlights.isNotEmpty) ...[
+                        else if (repo.aiEnriched && (repo.painPoint.isNotEmpty || repo.highlights.isNotEmpty)) ...[
                           if (repo.painPoint.isNotEmpty)
                             Text(
                               repo.painPoint,
@@ -743,7 +730,7 @@ class _QuickActionButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -751,9 +738,261 @@ class _QuickActionButton extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: palette.inkSecondary),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteEditorSheet extends StatefulWidget {
+  final String initialText;
+  final Future<void> Function(String text) onSave;
+
+  const _NoteEditorSheet({
+    required this.initialText,
+    required this.onSave,
+  });
+
+  @override
+  State<_NoteEditorSheet> createState() => _NoteEditorSheetState();
+}
+
+class _NoteEditorSheetState extends State<_NoteEditorSheet> {
+  late final TextEditingController _ctrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('本地私密笔记（仅存于本机 SQLite）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _ctrl,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                hintText: '记录使用灵感、部署踩坑或改造想法（支持 Markdown）…',
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _saving
+                  ? null
+                  : () async {
+                      setState(() => _saving = true);
+                      final cleaned = _ctrl.text.trim();
+                      try {
+                        await widget.onSave(cleaned);
+                        if (!context.mounted) return;
+                        Navigator.pop(context, cleaned);
+                      } finally {
+                        if (mounted) setState(() => _saving = false);
+                      }
+                    },
+              child: const Text('保存笔记'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CollectionPickerSheet extends StatefulWidget {
+  final List<UserCollection> initialCollections;
+  final Future<String> Function(int id, String name) onPickCollection;
+  final Future<List<UserCollection>> Function(String name) onCreateCollection;
+
+  const _CollectionPickerSheet({
+    required this.initialCollections,
+    required this.onPickCollection,
+    required this.onCreateCollection,
+  });
+
+  @override
+  State<_CollectionPickerSheet> createState() => _CollectionPickerSheetState();
+}
+
+class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
+  final _newNameCtrl = TextEditingController();
+  late List<UserCollection> _collections;
+  bool _creating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _collections = List<UserCollection>.from(widget.initialCollections);
+  }
+
+  @override
+  void dispose() {
+    _newNameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.72;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('加入本地收藏夹（与 GitHub Star 清晰分离）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            if (_collections.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('还没有本地分组，下面直接新建一个吧'),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _collections.length,
+                  itemBuilder: (_, idx) {
+                    final c = _collections[idx];
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () async {
+                        final picked = await widget.onPickCollection(c.id, c.name);
+                        if (!context.mounted) return;
+                        Navigator.pop(context, picked);
+                      },
+                    );
+                  },
+                ),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _newNameCtrl,
+                    decoration: const InputDecoration(
+                      hintText: '新建分组名（如：周末折腾）',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _creating
+                      ? null
+                      : () async {
+                          final name = _newNameCtrl.text.trim();
+                          if (name.isEmpty) return;
+                          setState(() => _creating = true);
+                          try {
+                            final next = await widget.onCreateCollection(name);
+                            if (!mounted) return;
+                            _newNameCtrl.clear();
+                            setState(() {
+                              _collections = next;
+                              _creating = false;
+                            });
+                          } catch (_) {
+                            if (mounted) setState(() => _creating = false);
+                          }
+                        },
+                  child: const Text('新建'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FullScreenGalleryPage extends StatefulWidget {
+  final List<String> urls;
+  final int initialIndex;
+
+  const _FullScreenGalleryPage({
+    required this.urls,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_FullScreenGalleryPage> createState() => _FullScreenGalleryPageState();
+}
+
+class _FullScreenGalleryPageState extends State<_FullScreenGalleryPage> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex.clamp(0, widget.urls.length - 1);
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('${_currentIndex + 1} / ${widget.urls.length}'),
+      ),
+      body: PhotoViewGallery.builder(
+        itemCount: widget.urls.length,
+        pageController: _pageController,
+        onPageChanged: (idx) => setState(() => _currentIndex = idx),
+        loadingBuilder: (_, _) => const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+        builder: (_, idx) => PhotoViewGalleryPageOptions(
+          imageProvider: CachedNetworkImageProvider(widget.urls[idx]),
+          minScale: PhotoViewComputedScale.contained,
+          maxScale: PhotoViewComputedScale.covered * 2.5,
+          errorBuilder: (_, _, _) => const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.broken_image_outlined, size: 48, color: Colors.white54),
+                SizedBox(height: 8),
+                Text('图片加载失败', style: TextStyle(color: Colors.white70)),
+              ],
+            ),
+          ),
         ),
       ),
     );

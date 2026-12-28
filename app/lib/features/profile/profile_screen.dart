@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/config/app_config.dart';
+import '../../core/network/dio_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/repo_item.dart';
@@ -20,212 +20,75 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _profileExpanded = true;
+  bool _syncing = false;
 
   Future<void> _openDeviceFlowDialog() async {
-    final gh = ref.read(githubApiProvider);
-    var statusText = '正在向 GitHub 申请设备授权码…';
-    String? userCode;
-    String? verificationUri;
-    String? errorMsg;
-    var cancelled = false;
-    var started = false;
-
-    await showDialog<void>(
+    final success = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          if (!started) {
-            started = true;
-            Future.microtask(() async {
-              try {
-                final dc = await gh.requestDeviceCode();
-                if (cancelled) return;
-                setDialogState(() {
-                  userCode = dc.userCode;
-                  verificationUri = dc.verificationUri;
-                  statusText = '请复制上方 8 位设备码并前往 GitHub 完成授权，授权后本窗口自动登录。';
-                });
-
-                final intervalSec = dc.interval < 5 ? 5 : dc.interval;
-                final deadline = DateTime.now().add(Duration(seconds: dc.expiresIn));
-                while (!cancelled && DateTime.now().isBefore(deadline)) {
-                  await Future<void>.delayed(Duration(seconds: intervalSec));
-                  if (cancelled) return;
-                  final token = await gh.pollDeviceAccessToken(dc.deviceCode);
-                  if (token != null && token.isNotEmpty) {
-                    setDialogState(() => statusText = '授权成功，正在加密保存并同步 Stars…');
-                    await ref.read(authProvider.notifier).signInWithToken(
-                          token,
-                          method: 'device_flow',
-                        );
-                    if (ctx.mounted) {
-                      Navigator.pop(ctx);
-                    }
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('GitHub 设备码登录成功！')),
-                      );
-                    }
-                    return;
-                  }
-                }
-              } catch (e) {
-                if (!cancelled && ctx.mounted) {
-                  setDialogState(() => errorMsg = '$e');
-                }
-              }
-            });
-          }
-
-          final palette = ctx.palette;
-          return AlertDialog(
-            title: const Text('GitHub 设备码登录'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (userCode != null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: palette.accentSoft,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
-                    ),
-                    child: SelectableText(
-                      userCode!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 3,
-                        color: palette.accent,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: userCode!));
-                      HapticFeedback.mediumImpact();
-                      final uri = Uri.tryParse(verificationUri ?? 'https://github.com/login/device');
-                      if (uri != null) {
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
-                      }
-                    },
-                    icon: const Icon(Icons.open_in_browser_rounded, size: 18),
-                    label: const Text('复制并前往 GitHub 授权'),
-                  ),
-                  const SizedBox(height: 10),
-                ] else if (errorMsg == null)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ),
-                Text(
-                  errorMsg ?? statusText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: errorMsg != null ? palette.danger : palette.inkSecondary,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  cancelled = true;
-                  Navigator.pop(ctx);
-                },
-                child: const Text('取消'),
-              ),
-            ],
-          );
-        },
-      ),
+      builder: (_) => const _DeviceFlowLoginDialog(),
     );
+    if (success == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('GitHub 设备码登录成功！')),
+      );
+    }
   }
 
   Future<void> _openPatLoginDialog() async {
-    final ctrl = TextEditingController();
-    var submitting = false;
-    String? err;
-
-    await showDialog<void>(
+    final scopeMsg = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('使用 Personal Access Token 登录'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '支持 Classic PAT（建议勾选 public_repo, read:user, user:follow）或 Fine-grained PAT。Token 将通过系统 Keystore 加密存储。',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  hintText: 'ghp_... 或 github_pat_...',
-                  isDense: true,
-                ),
-              ),
-              if (err != null) ...[
-                const SizedBox(height: 8),
-                Text(err!, style: TextStyle(fontSize: 12, color: ctx.palette.danger)),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(
-              onPressed: submitting
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        submitting = true;
-                        err = null;
-                      });
-                      try {
-                        await ref.read(authProvider.notifier).signInWithToken(
-                              ctrl.text,
-                              method: 'pat',
-                            );
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
-                        }
-                        if (mounted) {
-                          final scopes = ref.read(authProvider).scopes;
-                          final scopeMsg = scopes.isEmpty
-                              ? 'PAT 登录成功（Fine-grained Token）'
-                              : 'PAT 登录成功 · 权限：${scopes.join(', ')}';
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(scopeMsg)));
-                        }
-                      } catch (e) {
-                        setDialogState(() {
-                          submitting = false;
-                          err = '$e';
-                        });
-                      }
-                    },
-              child: submitting
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('校验并登录'),
-            ),
-          ],
+      builder: (_) => const _PatLoginDialog(),
+    );
+    if (scopeMsg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(scopeMsg)));
+    }
+  }
+
+  Future<void> _syncStarsAndFollowing() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final err = await ref.read(authProvider.notifier).syncStarsAndFollowing();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err == null ? '已同步最新 GitHub Stars 与关注列表' : '同步失败：$err'),
         ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('同步失败：$e')),
+      );
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  Future<void> _confirmSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('退出 GitHub 账号？'),
+        content: const Text('退出后将清除本机加密存储的登录 Token 及同步的 Star/关注状态，并切回游客模式。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.palette.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认退出'),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    await ref.read(authProvider.notifier).signOut();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已退出 GitHub 账号')),
+      );
+    }
   }
 
   Future<void> _openRepoListSheet({
@@ -233,6 +96,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required Future<List<RepoItem>> Function() loader,
     String emptyHint = '暂无内容',
   }) async {
+    final future = loader();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -242,8 +106,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         initialChildSize: 0.72,
         maxChildSize: 0.92,
         builder: (_, scrollCtrl) => FutureBuilder<List<RepoItem>>(
-          future: loader(),
+          future: future,
           builder: (ctx, snap) {
+            final palette = ctx.palette;
             final repos = snap.data ?? const [];
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,24 +123,35 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 Expanded(
                   child: snap.connectionState == ConnectionState.waiting
                       ? const Center(child: CircularProgressIndicator())
-                      : repos.isEmpty
-                          ? Center(child: Text(emptyHint))
-                          : ListView.builder(
-                              controller: scrollCtrl,
-                              itemCount: repos.length,
-                              itemBuilder: (_, idx) {
-                                final r = repos[idx];
-                                return ListTile(
-                                  title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  subtitle: Text('${r.id} · ★ ${formatCompactNumber(r.stars)}'),
-                                  trailing: const Icon(Icons.chevron_right_rounded),
-                                  onTap: () {
-                                    Navigator.pop(ctx);
-                                    context.push('/repo', extra: r);
+                      : snap.hasError
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  '加载失败：${snap.error}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                                ),
+                              ),
+                            )
+                          : repos.isEmpty
+                              ? Center(child: Text(emptyHint))
+                              : ListView.builder(
+                                  controller: scrollCtrl,
+                                  itemCount: repos.length,
+                                  itemBuilder: (_, idx) {
+                                    final r = repos[idx];
+                                    return ListTile(
+                                      title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      subtitle: Text('${r.id} · ★ ${formatCompactNumber(r.stars)}'),
+                                      trailing: const Icon(Icons.chevron_right_rounded),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        context.push('/repo', extra: r);
+                                      },
+                                    );
                                   },
-                                );
-                              },
-                            ),
+                                ),
                 ),
               ],
             );
@@ -372,8 +248,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       onTap: () async {
                         final repo = await db.getCachedRepo(n.repoId);
                         if (ctx.mounted) Navigator.pop(ctx);
-                        if (repo != null && mounted) {
+                        if (!mounted) return;
+                        if (repo != null) {
                           context.push('/repo', extra: repo);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('本地缓存中未找到 ${n.repoId} 详情，请在发现页搜索重新打开')),
+                          );
                         }
                       },
                     );
@@ -419,15 +300,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: palette.accentSoft,
-                        backgroundImage: auth.user?.avatarUrl.isNotEmpty == true
-                            ? CachedNetworkImageProvider(auth.user!.avatarUrl)
-                            : null,
-                        child: auth.user == null
-                            ? Icon(Icons.person_outline_rounded, color: palette.accent, size: 28)
-                            : null,
+                      ClipOval(
+                        child: auth.user?.avatarUrl.isNotEmpty == true
+                            ? CachedNetworkImage(
+                                imageUrl: rewriteImageUrl(
+                                  auth.user!.avatarUrl,
+                                  settings.imageProxyTemplate,
+                                ),
+                                width: 52,
+                                height: 52,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, _, _) => CircleAvatar(
+                                  radius: 26,
+                                  backgroundColor: palette.accentSoft,
+                                  child: Icon(Icons.person_outline_rounded, color: palette.accent, size: 28),
+                                ),
+                              )
+                            : CircleAvatar(
+                                radius: 26,
+                                backgroundColor: palette.accentSoft,
+                                child: Icon(Icons.person_outline_rounded, color: palette.accent, size: 28),
+                              ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -436,6 +329,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           children: [
                             Text(
                               auth.isLoggedIn ? auth.user!.name : '游客模式（免登录可刷静态池）',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
@@ -454,20 +349,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ],
                   ),
+                  if (auth.error != null && auth.error!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: palette.danger.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: palette.danger.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded, size: 16, color: palette.danger),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              auth.error!,
+                              style: TextStyle(fontSize: 11.5, color: palette.danger),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   if (auth.isLoggedIn) ...[
                     Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () => ref.read(authProvider.notifier).syncStarsAndFollowing(),
-                            icon: const Icon(Icons.sync_rounded, size: 16),
-                            label: const Text('同步 Stars'),
+                            onPressed: _syncing ? null : _syncStarsAndFollowing,
+                            icon: _syncing
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.sync_rounded, size: 16),
+                            label: Text(_syncing ? '同步中…' : '同步 Stars'),
                           ),
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton(
-                          onPressed: () => ref.read(authProvider.notifier).signOut(),
+                          onPressed: _syncing ? null : _confirmSignOut,
                           child: const Text('退出'),
                         ),
                       ],
@@ -534,7 +459,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 crossAxisCount: 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 1.32,
+                childAspectRatio: 1.15,
                 children: [
                   _QuickGridTile(
                     icon: Icons.star_rounded,
@@ -664,13 +589,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       children: [
                                         Row(
                                           children: [
-                                            Text(
-                                              '#${ev.topic}',
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                decoration: ev.isBlocked ? TextDecoration.lineThrough : null,
-                                                color: ev.isBlocked ? palette.inkMuted : palette.inkPrimary,
+                                            Flexible(
+                                              child: Text(
+                                                '#${ev.topic}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  decoration: ev.isBlocked ? TextDecoration.lineThrough : null,
+                                                  color: ev.isBlocked ? palette.inkMuted : palette.inkPrimary,
+                                                ),
                                               ),
                                             ),
                                             const SizedBox(width: 8),
@@ -735,7 +664,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ListTile(
                   leading: Icon(Icons.auto_awesome_outlined, color: palette.accent),
                   title: const Text('AI 模型配置中心与预算'),
-                  subtitle: Text('${settings.aiModel} · 今日已用 ${settings.aiUsedTokensToday} / ${settings.aiDailyTokenBudget} Tokens'),
+                  subtitle: Text('${settings.aiModel} · 今日已用 ${settings.effectiveUsedTokensToday} / ${settings.aiDailyTokenBudget} Tokens'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push('/settings'),
                 ),
@@ -802,7 +731,7 @@ class _QuickGridTile extends StatelessWidget {
                     ),
                     child: Text(
                       badge!,
-                      style: const TextStyle(fontSize: 9.5, color: Colors.white, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 9.5, color: palette.onAccent, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -811,10 +740,265 @@ class _QuickGridTile extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: palette.inkSecondary),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DeviceFlowLoginDialog extends ConsumerStatefulWidget {
+  const _DeviceFlowLoginDialog();
+
+  @override
+  ConsumerState<_DeviceFlowLoginDialog> createState() => _DeviceFlowLoginDialogState();
+}
+
+class _DeviceFlowLoginDialogState extends ConsumerState<_DeviceFlowLoginDialog> {
+  String _statusText = '正在向 GitHub 申请设备授权码…';
+  String? _userCode;
+  String? _verificationUri;
+  String? _errorMsg;
+  bool _cancelled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_runDeviceFlow);
+  }
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    super.dispose();
+  }
+
+  Future<void> _runDeviceFlow() async {
+    final gh = ref.read(githubApiProvider);
+    try {
+      final dc = await gh.requestDeviceCode();
+      if (_cancelled || !mounted) return;
+      setState(() {
+        _userCode = dc.userCode;
+        _verificationUri = dc.verificationUri;
+        _statusText = '请复制上方 8 位设备码并前往 GitHub 完成授权，授权后本窗口自动登录。';
+      });
+
+      var intervalSec = dc.interval < 5 ? 5 : dc.interval;
+      final deadline = DateTime.now().add(Duration(seconds: dc.expiresIn));
+      while (!_cancelled && mounted && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(Duration(seconds: intervalSec));
+        if (_cancelled || !mounted) return;
+        final poll = await gh.pollDeviceAccessTokenResult(
+          clientId: AppConfig.githubOAuthClientId,
+          deviceCode: dc.deviceCode,
+        );
+        if (_cancelled || !mounted) return;
+        final token = poll.accessToken;
+        if (token != null && token.isNotEmpty) {
+          setState(() => _statusText = '授权成功，正在加密保存并同步 Stars…');
+          await ref.read(authProvider.notifier).signInWithToken(
+                token,
+                method: 'device_flow',
+              );
+          if (!_cancelled && mounted) {
+            Navigator.pop(context, true);
+          }
+          return;
+        }
+        if (poll.isSlowDown) {
+          final serverInterval = poll.intervalSeconds;
+          intervalSec = (serverInterval != null && serverInterval > intervalSec)
+              ? serverInterval
+              : intervalSec + 5;
+        }
+      }
+
+      if (!_cancelled && mounted) {
+        setState(() => _errorMsg = '设备授权码已过期，请关闭后重新发起授权。');
+      }
+    } catch (e) {
+      if (!_cancelled && mounted) {
+        setState(() => _errorMsg = '$e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return AlertDialog(
+      title: const Text('GitHub 设备码登录'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_userCode != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: palette.accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
+                ),
+                child: SelectableText(
+                  _userCode!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 3,
+                    color: palette.accent,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: _userCode!));
+                  HapticFeedback.mediumImpact();
+                  final uri = Uri.tryParse(_verificationUri ?? 'https://github.com/login/device');
+                  if (uri != null) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                },
+                icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                label: const Text('复制并前往 GitHub 授权'),
+              ),
+              const SizedBox(height: 10),
+            ] else if (_errorMsg == null)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(),
+              ),
+            Text(
+              _errorMsg ?? _statusText,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: _errorMsg != null ? palette.danger : palette.inkSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            _cancelled = true;
+            Navigator.pop(context, false);
+          },
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PatLoginDialog extends ConsumerStatefulWidget {
+  const _PatLoginDialog();
+
+  @override
+  ConsumerState<_PatLoginDialog> createState() => _PatLoginDialogState();
+}
+
+class _PatLoginDialogState extends ConsumerState<_PatLoginDialog> {
+  final _ctrl = TextEditingController();
+  bool _submitting = false;
+  bool _obscure = true;
+  String? _err;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_ctrl.text.trim().isEmpty) {
+      setState(() => _err = '请输入有效的 GitHub Personal Access Token');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _err = null;
+    });
+    try {
+      await ref.read(authProvider.notifier).signInWithToken(
+            _ctrl.text,
+            method: 'pat',
+          );
+      if (!mounted) return;
+      final scopes = ref.read(authProvider).scopes;
+      final scopeMsg = scopes.isEmpty
+          ? 'PAT 登录成功（Fine-grained Token）'
+          : 'PAT 登录成功 · 权限：${scopes.join(', ')}';
+      Navigator.pop(context, scopeMsg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _err = '$e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return AlertDialog(
+      title: const Text('使用 Personal Access Token 登录'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '支持 Classic PAT（建议勾选 public_repo, read:user, user:follow）或 Fine-grained PAT。Token 将通过系统安全存储加密保存。',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _ctrl,
+              obscureText: _obscure,
+              onSubmitted: (_) => _submitting ? null : _submit(),
+              decoration: InputDecoration(
+                hintText: 'ghp_... 或 github_pat_...',
+                isDense: true,
+                suffixIcon: IconButton(
+                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+              ),
+            ),
+            if (_err != null) ...[
+              const SizedBox(height: 8),
+              Text(_err!, style: TextStyle(fontSize: 12, color: palette.danger)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: palette.onAccent),
+                )
+              : const Text('校验并登录'),
+        ),
+      ],
     );
   }
 }

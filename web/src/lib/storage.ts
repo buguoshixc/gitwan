@@ -8,13 +8,17 @@ import type {
   RepoItem,
   ThemeKind,
 } from '../types/gitwan';
-import { DEFAULT_SETTINGS } from './constants';
+import { DEFAULT_SETTINGS, getLocalDateKey } from './constants';
+
+export { getLocalDateKey };
 
 const PREFIX = 'gitwan_web_v1_';
 const MAX_REPO_CACHE = 400;
 const MAX_OFFLINE_READMES = 25;
 const MAX_OFFLINE_TOTAL_CHARS = 1_200_000; // ~2.4 MB UTF-16 budget so critical data never starves
 const MAX_SINGLE_README_CHARS = 400_000;
+const MAX_CACHED_RELEASES = 60;
+const MAX_RELEASE_BODY_CHARS = 6000;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -122,7 +126,7 @@ function entryCharSize(entry: OfflineReadmeCache): number {
 export const storage = {
   getSettings(): AppSettings {
     const saved = readRecord<unknown>('settings', {});
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getLocalDateKey();
 
     const fontSize = Number(saved.readerFontSize);
     const budget = Number(saved.aiDailyTokenBudget);
@@ -276,29 +280,65 @@ export const storage = {
   },
 
   getCollections(): LocalCollection[] {
-    return readArray<LocalCollection>('collections', []).filter(
-      (c) => isPlainObject(c) && typeof c.id === 'string' && typeof c.name === 'string' && Array.isArray(c.repoIds),
-    );
+    return readArray<LocalCollection>('collections', [])
+      .filter(
+        (c) =>
+          isPlainObject(c) &&
+          typeof c.id === 'string' &&
+          typeof c.name === 'string' &&
+          Array.isArray(c.repoIds),
+      )
+      .map((c) => ({
+        ...c,
+        repoIds: dedupeCaseInsensitive(c.repoIds),
+      }));
   },
   saveCollections(cols: LocalCollection[]): void {
-    writeJson('collections', cols);
+    writeJson(
+      'collections',
+      cols.map((c) => ({
+        ...c,
+        repoIds: dedupeCaseInsensitive(c.repoIds),
+      })),
+    );
   },
 
   getNotes(): Record<string, { content: string; updatedAt: number }> {
     const raw = readRecord<{ content: string; updatedAt: number }>('notes', {});
     const clean: Record<string, { content: string; updatedAt: number }> = {};
+    let needsMigration = false;
     for (const [k, v] of Object.entries(raw)) {
       if (isPlainObject(v) && typeof v.content === 'string') {
-        clean[k] = {
-          content: v.content,
-          updatedAt: Number.isFinite(v.updatedAt) ? v.updatedAt : Date.now(),
-        };
+        const normalizedKey = k.trim().toLowerCase();
+        if (!normalizedKey) continue;
+        if (normalizedKey !== k) needsMigration = true;
+        const updatedAt = Number.isFinite(v.updatedAt) ? v.updatedAt : Date.now();
+        const existing = clean[normalizedKey];
+        if (!existing || updatedAt >= existing.updatedAt) {
+          clean[normalizedKey] = {
+            content: v.content,
+            updatedAt,
+          };
+        }
       }
+    }
+    if (needsMigration) {
+      writeJson('notes', clean);
     }
     return clean;
   },
   saveNotes(notes: Record<string, { content: string; updatedAt: number }>): void {
-    writeJson('notes', notes);
+    const normalized: Record<string, { content: string; updatedAt: number }> = {};
+    for (const [k, v] of Object.entries(notes)) {
+      const key = k.trim().toLowerCase();
+      if (!key || !v || typeof v.content !== 'string') continue;
+      const updatedAt = Number.isFinite(v.updatedAt) ? v.updatedAt : Date.now();
+      const existing = normalized[key];
+      if (!existing || updatedAt >= existing.updatedAt) {
+        normalized[key] = { content: v.content, updatedAt };
+      }
+    }
+    writeJson('notes', normalized);
   },
 
   getCustomChannels(): CustomChannelRule[] {
@@ -348,12 +388,23 @@ export const storage = {
   },
 
   getCachedReleases(): ReleaseRadarItem[] {
-    return readArray<ReleaseRadarItem>('radar_releases', []).filter(
-      (r) => isPlainObject(r) && typeof r.repoId === 'string' && typeof r.tagName === 'string',
-    );
+    return readArray<ReleaseRadarItem>('radar_releases', [])
+      .filter((r) => isPlainObject(r) && typeof r.repoId === 'string' && typeof r.tagName === 'string')
+      .slice(0, MAX_CACHED_RELEASES);
   },
   saveCachedReleases(items: ReleaseRadarItem[]): void {
-    writeJson('radar_releases', items);
+    const normalized = items.slice(0, MAX_CACHED_RELEASES).map((item) => ({
+      ...item,
+      body:
+        typeof item.body === 'string' && item.body.length > MAX_RELEASE_BODY_CHARS
+          ? `${item.body.slice(0, MAX_RELEASE_BODY_CHARS)}\n\n…（内容过长已截断）`
+          : item.body ?? '',
+    }));
+    for (const cap of [MAX_CACHED_RELEASES, 40, 20, 10]) {
+      if (writeJson('radar_releases', normalized.slice(0, cap))) {
+        return;
+      }
+    }
   },
 
   getOfflineReadmes(): Record<string, OfflineReadmeCache> {

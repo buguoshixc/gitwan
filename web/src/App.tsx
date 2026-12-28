@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   BookOpenText,
+  Command,
   Compass,
   Download,
   Github,
@@ -11,18 +12,24 @@ import {
   Radar,
   Sun,
   User,
+  WifiOff,
 } from 'lucide-react';
 import type { ActiveTab, ThemeKind } from './types/gitwan';
 import { REPO_GITHUB_URL, REPO_RELEASES_URL, rewriteImageUrl } from './lib/constants';
 import { isSafeHttpUrl } from './lib/safeHtml';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLogo } from './components/AppLogo';
+import { CommandPalette, ShortcutsHelpModal } from './components/CommandPalette';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { RepoDetailModal } from './components/RepoDetailModal';
-import { ReadmeReaderModal } from './components/ReadmeReaderModal';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { DailyPage } from './pages/DailyPage';
 import { SubscribePage } from './pages/SubscribePage';
 import { ProfilePage } from './pages/ProfilePage';
+
+const ReadmeReaderModal = lazy(() =>
+  import('./components/ReadmeReaderModal').then((m) => ({ default: m.ReadmeReaderModal })),
+);
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> = [
   { id: 'discover', label: '发现', icon: Compass },
@@ -33,21 +40,115 @@ const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> =
 
 const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
+}
+
 function AppShell() {
   const {
     activeTab,
     setActiveTab,
+    resolvingDeepLinkRepo,
     settings,
     setTheme,
     githubUser,
     oauthAuthenticating,
     effectiveOAuthWorkerUrl,
     startGitHubOAuth,
+    activeDetailRepo,
+    activeReaderRepo,
     showToast,
     toasts,
   } = useApp();
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [startingOAuth, setStartingOAuth] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+  const [visitedTabs, setVisitedTabs] = useState<Record<ActiveTab, boolean>>(() => ({
+    discover: activeTab === 'discover',
+    daily: activeTab === 'daily',
+    subscribe: activeTab === 'subscribe',
+    profile: activeTab === 'profile',
+  }));
+
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      showToast('网络已恢复连接', 'success');
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [showToast]);
+
+  const cycleTheme = useCallback(() => {
+    const idx = THEME_CYCLE.indexOf(settings.theme);
+    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    setTheme(next);
+  }, [settings.theme, setTheme]);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+K, /, 1-4, t, ?)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Cmd/Ctrl+K works even when an input is focused
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setPaletteOpen((v) => !v);
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableElement(e.target)) return;
+      if (paletteOpen || shortcutsOpen || activeDetailRepo || activeReaderRepo) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        setActiveTab('discover');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('gitwan:focus-search'));
+        }, 20);
+        return;
+      }
+
+      if (e.key === '1') {
+        e.preventDefault();
+        setActiveTab('discover');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        setActiveTab('daily');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        setActiveTab('subscribe');
+      } else if (e.key === '4') {
+        e.preventDefault();
+        setActiveTab('profile');
+      } else if (e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        cycleTheme();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen, shortcutsOpen, activeDetailRepo, activeReaderRepo, setActiveTab, cycleTheme]);
 
   const rawAvatarUrl = githubUser?.avatarUrl
     ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
@@ -70,16 +171,20 @@ function AppShell() {
     }
   };
 
-  const cycleTheme = () => {
-    const idx = THEME_CYCLE.indexOf(settings.theme);
-    setTheme(THEME_CYCLE[(idx + 1) % THEME_CYCLE.length]);
-  };
-
   const ThemeIcon = settings.theme === 'dark' ? Moon : settings.theme === 'sepia' ? BookOpenText : Sun;
   const themeLabel = settings.theme === 'dark' ? '深色' : settings.theme === 'sepia' ? '羊皮纸' : '浅色';
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen flex-col">
+      {/* Skip to main content link for keyboard & screen reader users */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[90] focus:rounded-xl focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+        style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+      >
+        跳至主内容
+      </a>
+
       {/* Sticky Top Header */}
       <header
         className="sticky top-0 z-40 border-b backdrop-blur-md"
@@ -113,7 +218,7 @@ function AppShell() {
           </button>
 
           {/* Desktop Navigation */}
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav aria-label="主导航" role="tablist" className="hidden items-center gap-1 md:flex">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -121,6 +226,8 @@ function AppShell() {
                 <button
                   key={item.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setActiveTab(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors"
@@ -140,10 +247,22 @@ function AppShell() {
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 sm:px-2.5"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+              title="打开极客命令面板 (Cmd/Ctrl + K)"
+              aria-label="打开极客命令面板"
+            >
+              <Command className="h-3.5 w-3.5" />
+              <span className="hidden font-mono text-[11px] sm:inline">⌘K</span>
+            </button>
+
+            <button
+              type="button"
               onClick={cycleTheme}
               className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 sm:px-2.5"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-              title="切换主题（深色 / 浅色 / 护眼羊皮纸）"
+              title="切换主题（深色 / 浅色 / 护眼羊皮纸，快捷键 T）"
             >
               <ThemeIcon className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{themeLabel}</span>
@@ -233,12 +352,66 @@ function AppShell() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 pb-16 md:pb-0">
-        {activeTab === 'discover' && <DiscoverPage />}
-        {activeTab === 'daily' && <DailyPage />}
-        {activeTab === 'subscribe' && <SubscribePage />}
-        {activeTab === 'profile' && <ProfilePage />}
+      {/* Offline Status Banner */}
+      {isOffline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b px-4 py-2 text-center text-xs font-semibold"
+          style={{
+            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+            borderColor: 'var(--gw-border)',
+            color: 'var(--gw-ink-primary)',
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <WifiOff className="h-3.5 w-3.5 text-amber-500" />
+            当前处于离线状态 — 仍可前往「我的 → 离线 README / 本地收藏」阅读已缓存文档
+          </span>
+        </div>
+      )}
+
+      {/* Deep-Link Loading Indicator */}
+      {resolvingDeepLinkRepo && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b px-4 py-2 text-center text-xs font-semibold"
+          style={{
+            backgroundColor: 'var(--gw-accent-soft)',
+            borderColor: 'var(--gw-border)',
+            color: 'var(--gw-accent)',
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            正在直达开源仓库 {resolvingDeepLinkRepo}…
+          </span>
+        </div>
+      )}
+
+      {/* Main Content (Keep-Alive visited tabs so Discover scroll/feed state is preserved) */}
+      <main id="main-content" className="flex-1 pb-16 md:pb-0">
+        {visitedTabs.discover && (
+          <div className={activeTab === 'discover' ? undefined : 'hidden'} aria-hidden={activeTab !== 'discover'}>
+            <DiscoverPage />
+          </div>
+        )}
+        {visitedTabs.daily && (
+          <div className={activeTab === 'daily' ? undefined : 'hidden'} aria-hidden={activeTab !== 'daily'}>
+            <DailyPage />
+          </div>
+        )}
+        {visitedTabs.subscribe && (
+          <div className={activeTab === 'subscribe' ? undefined : 'hidden'} aria-hidden={activeTab !== 'subscribe'}>
+            <SubscribePage />
+          </div>
+        )}
+        {visitedTabs.profile && (
+          <div className={activeTab === 'profile' ? undefined : 'hidden'} aria-hidden={activeTab !== 'profile'}>
+            <ProfilePage />
+          </div>
+        )}
       </main>
 
       {/* Mobile Bottom Navigation */}
@@ -274,9 +447,35 @@ function AppShell() {
         })}
       </nav>
 
-      {/* Modals */}
+      {/* Modals & Palettes */}
       <RepoDetailModal />
-      <ReadmeReaderModal />
+      {activeReaderRepo && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-sm">
+              <div
+                className="inline-flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs font-bold shadow-xl"
+                style={{
+                  backgroundColor: 'var(--gw-card)',
+                  borderColor: 'var(--gw-border)',
+                  color: 'var(--gw-ink-primary)',
+                }}
+              >
+                <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--gw-accent)' }} />
+                正在加载沉浸阅读器…
+              </div>
+            </div>
+          }
+        >
+          <ReadmeReaderModal />
+        </Suspense>
+      )}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {/* Toast Stack */}
       {toasts.length > 0 && (
@@ -310,8 +509,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <AppShell />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <AppShell />
+      </AppProvider>
+    </ErrorBoundary>
   );
 }

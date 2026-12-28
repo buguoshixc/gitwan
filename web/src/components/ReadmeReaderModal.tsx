@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import hljs from 'highlight.js/lib/core';
 import javascript from 'highlight.js/lib/languages/javascript';
 import typescript from 'highlight.js/lib/languages/typescript';
@@ -14,8 +14,10 @@ import css from 'highlight.js/lib/languages/css';
 import { Marked } from 'marked';
 import {
   ArrowLeft,
+  BookOpenText,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
   Languages,
   ListTree,
@@ -25,11 +27,18 @@ import {
   RefreshCw,
   Sparkles,
   Sun,
-  BookOpenText,
+  Type,
 } from 'lucide-react';
 import type { ThemeKind } from '../types/gitwan';
 import { fetchReadmeWithChineseProbe, type ReadmeFetchBundle } from '../lib/githubApi';
-import { processReadme, slugifyHeading } from '../lib/readmePreprocessor';
+import {
+  encodeBranchPath,
+  extractReadmeBaseDir,
+  processReadme,
+  resolveRelativeRepoPath,
+  slugifyHeading,
+  type TocHeading,
+} from '../lib/readmePreprocessor';
 import { escapeHtmlAttr, isSafeHttpUrl, sanitizeRichHtml } from '../lib/safeHtml';
 import { useApp } from '../context/AppContext';
 import { AiCompanionDrawer } from './AiCompanionDrawer';
@@ -73,23 +82,62 @@ function formatChineseFileLabel(rawPath?: string): string {
   return cleaned.replace(/^\.?\//, '');
 }
 
+function estimateReadingMinutes(markdown: string): number {
+  if (!markdown) return 1;
+  const plain = markdown
+    .replace(/```[\s\S]*?```/g, ' code ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const cjkMatches = plain.match(/[\u4e00-\u9fff]/g);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const latinWords = plain
+    .replace(/[\u4e00-\u9fff]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(cjkCount / 350 + latinWords / 220));
+}
+
 function renderHighlightedMarkdown(
   markdown: string,
-  repoCtx: { owner: string; repo: string; defaultBranch: string },
+  repoCtx: { owner: string; repo: string; defaultBranch: string; baseDir?: string },
+  toc: TocHeading[],
 ): string {
   const slugCounts = new Map<string, number>();
+  let tocCursor = 0;
+  const safeBranch = encodeBranchPath(repoCtx.defaultBranch || 'main');
+
   const markedInstance = new Marked({
     gfm: true,
     breaks: false,
     renderer: {
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens);
-        const plain = text.replace(/<[^>]+>/g, '');
+        const plain = text.replace(/<[^>]+>/g, '').trim();
         const base = slugifyHeading(plain);
         const count = slugCounts.get(base) ?? 0;
         slugCounts.set(base, count + 1);
-        const id = count === 0 ? base : `${base}-${count}`;
-        return `<h${depth} id="${escapeHtmlAttr(id)}">${text}</h${depth}>\n`;
+        let id = count === 0 ? base : `${base}-${count}`;
+
+        // Match sequentially against processed.toc so raw HTML <h1>/<h2>/<h3> or blockquote headings never cause drift
+        let headingIndexAttr = '';
+        if (depth >= 1 && depth <= 3 && tocCursor < toc.length) {
+          let matchedIdx = -1;
+          for (let i = tocCursor; i < Math.min(toc.length, tocCursor + 4); i++) {
+            if (toc[i].level === depth && slugifyHeading(toc[i].title) === base) {
+              matchedIdx = i;
+              break;
+            }
+          }
+          if (matchedIdx !== -1) {
+            id = toc[matchedIdx].anchor;
+            headingIndexAttr = ` data-gw-heading-index="${matchedIdx}"`;
+            tocCursor = matchedIdx + 1;
+          }
+        }
+
+        return `<h${depth} id="${escapeHtmlAttr(id)}"${headingIndexAttr}>${text}</h${depth}>\n`;
       },
       code({ text, lang }) {
         const rawLang = (lang ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
@@ -121,8 +169,8 @@ function renderHighlightedMarkdown(
           if (/^[a-z][a-z0-9+.-]*:/i.test(safeHref)) {
             return text;
           }
-          const cleanRel = safeHref.replace(/^\.?\//, '');
-          safeHref = `https://github.com/${encodeURIComponent(repoCtx.owner)}/${encodeURIComponent(repoCtx.repo)}/blob/${encodeURIComponent(repoCtx.defaultBranch)}/${cleanRel}`;
+          const cleanRel = resolveRelativeRepoPath(safeHref, repoCtx.baseDir);
+          safeHref = `https://github.com/${encodeURIComponent(repoCtx.owner)}/${encodeURIComponent(repoCtx.repo)}/blob/${safeBranch}/${cleanRel}`;
         }
         const isExternal = isSafeHttpUrl(safeHref);
         if (!isAnchor && !isExternal) return text;
@@ -157,9 +205,14 @@ export function ReadmeReaderModal() {
   const [useChinese, setUseChinese] = useState(false);
   const [badgesExpanded, setBadgesExpanded] = useState(false);
   const [showTocMobile, setShowTocMobile] = useState(false);
+  const [showTypographyMobile, setShowTypographyMobile] = useState(false);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [activeTocIdx, setActiveTocIdx] = useState<number>(0);
+
   const contentRef = useRef<HTMLElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const rafScrollRef = useRef<number | null>(null);
 
   const repo = activeReaderRepo;
   const bundle = repo && bundleState?.repoId === repo.id ? bundleState.data : null;
@@ -172,7 +225,10 @@ export function ReadmeReaderModal() {
       setUseChinese(false);
       setBadgesExpanded(false);
       setShowTocMobile(false);
+      setShowTypographyMobile(false);
       setShowAiDrawer(false);
+      setScrollProgress(0);
+      setActiveTocIdx(0);
       return;
     }
 
@@ -181,6 +237,7 @@ export function ReadmeReaderModal() {
     setBadgesExpanded(false);
     setShowAiDrawer(false);
     setShowTocMobile(false);
+    setShowTypographyMobile(false);
 
     const isForceRetry = retryState.repoId === repo.id && retryState.count > 0;
     const cached = offlineReadmes[repo.id.toLowerCase()];
@@ -198,8 +255,11 @@ export function ReadmeReaderModal() {
       return;
     }
 
-    setBundleState(null);
     setLoading(true);
+    if (!isForceRetry) {
+      setBundleState(null);
+    }
+
     fetchReadmeWithChineseProbe({
       owner: repo.owner,
       repo: repo.name,
@@ -217,6 +277,9 @@ export function ReadmeReaderModal() {
           chineseFilePath: res.chineseFilePath,
           cachedAt: Date.now(),
         });
+        if (isForceRetry) {
+          showToast('已刷新最新 README 文档', 'success');
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -231,30 +294,42 @@ export function ReadmeReaderModal() {
     };
   }, [repo?.id, retryState.repoId, retryState.count]);
 
-  // Reset scroll to top when switching repos or toggling English/Chinese
+  // Reset scroll & progress when switching repos or toggling English/Chinese
   useEffect(() => {
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
+    setScrollProgress(0);
+    setActiveTocIdx(0);
   }, [repo?.id, useChinese]);
 
-  // Handle Escape key cleanly (AI drawer -> mobile TOC -> close reader)
+  // Handle Escape key cleanly (AI drawer -> typography/mobile TOC -> close reader)
   useEffect(() => {
     if (!repo) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (showAiDrawer) setShowAiDrawer(false);
+      else if (showTypographyMobile) setShowTypographyMobile(false);
       else if (showTocMobile) setShowTocMobile(false);
       else closeReadmeReader();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repo, showAiDrawer, showTocMobile, closeReadmeReader]);
+  }, [repo, showAiDrawer, showTypographyMobile, showTocMobile, closeReadmeReader]);
 
   const activeMarkdown = useMemo(() => {
     if (!bundle) return '';
     return useChinese && bundle.chineseMarkdown ? bundle.chineseMarkdown : bundle.originalMarkdown;
   }, [bundle, useChinese]);
+
+  const activeBaseDir = useMemo(() => {
+    if (useChinese && bundle?.chineseMarkdown) {
+      return extractReadmeBaseDir(bundle.chineseFilePath);
+    }
+    return '';
+  }, [useChinese, bundle?.chineseMarkdown, bundle?.chineseFilePath]);
+
+  const readingMinutes = useMemo(() => estimateReadingMinutes(activeMarkdown), [activeMarkdown]);
 
   const processed = useMemo(() => {
     if (!repo || !activeMarkdown) return null;
@@ -263,19 +338,68 @@ export function ReadmeReaderModal() {
       owner: repo.owner,
       repo: repo.name,
       defaultBranch: repo.defaultBranch || 'main',
+      baseDir: activeBaseDir,
       isDark: settings.theme === 'dark',
       imageProxyTemplate: settings.imageProxyTemplate,
     });
-  }, [repo, activeMarkdown, settings.theme, settings.imageProxyTemplate]);
+  }, [repo, activeMarkdown, activeBaseDir, settings.theme, settings.imageProxyTemplate]);
 
   const renderedHtml = useMemo(() => {
     if (!processed || !repo) return '';
-    return renderHighlightedMarkdown(processed.cleanedMarkdown, {
-      owner: repo.owner,
-      repo: repo.name,
-      defaultBranch: repo.defaultBranch || 'main',
+    return renderHighlightedMarkdown(
+      processed.cleanedMarkdown,
+      {
+        owner: repo.owner,
+        repo: repo.name,
+        defaultBranch: repo.defaultBranch || 'main',
+        baseDir: activeBaseDir,
+      },
+      processed.toc,
+    );
+  }, [processed, repo, activeBaseDir]);
+
+  // Reading progress bar + active TOC scroll-spy
+  const updateScrollTracking = useCallback(() => {
+    const scrollEl = mainScrollRef.current;
+    if (!scrollEl) return;
+    const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollEl.scrollTop / maxScroll) * 100)) : 0;
+    setScrollProgress(pct);
+
+    const articleEl = contentRef.current;
+    if (!articleEl) return;
+    const stampedHeadings = Array.from(
+      articleEl.querySelectorAll<HTMLElement>('[data-gw-heading-index]'),
+    );
+    if (stampedHeadings.length === 0) return;
+
+    const scrollTopEdge = scrollEl.getBoundingClientRect().top + 96;
+    let currentIdx = Number(stampedHeadings[0].dataset.gwHeadingIndex ?? 0);
+    for (const h of stampedHeadings) {
+      if (h.getBoundingClientRect().top <= scrollTopEdge) {
+        currentIdx = Number(h.dataset.gwHeadingIndex ?? currentIdx);
+      } else {
+        break;
+      }
+    }
+    setActiveTocIdx(currentIdx);
+  }, []);
+
+  const handleMainScroll = useCallback(() => {
+    if (rafScrollRef.current !== null) return;
+    rafScrollRef.current = window.requestAnimationFrame(() => {
+      rafScrollRef.current = null;
+      updateScrollTracking();
     });
-  }, [processed, repo]);
+  }, [updateScrollTracking]);
+
+  useEffect(() => {
+    return () => {
+      if (rafScrollRef.current !== null) {
+        window.cancelAnimationFrame(rafScrollRef.current);
+      }
+    };
+  }, []);
 
   // Post-sanitization DOM enhancement: wrap <pre> blocks with non-spoofable copy buttons
   // and intercept internal #anchor links so they scroll locally without clobbering SPA hash.
@@ -342,8 +466,6 @@ export function ReadmeReaderModal() {
       }
     };
 
-    // Hide images that fail to load (blocked/404 hosts) instead of showing broken-image icons.
-    // `error` doesn't bubble, so listen in the capture phase; also sweep already-failed images.
     const onImgError = (e: Event) => {
       const target = e.target;
       if (target instanceof HTMLImageElement) target.classList.add('gw-img-broken');
@@ -367,27 +489,37 @@ export function ReadmeReaderModal() {
 
   const safeRepoUrl = isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : null;
 
-  const scrollToHeading = (tocIndex: number, title: string) => {
+  const handleForceRefresh = () => {
+    if (loading) return;
+    setRetryState((prev) => ({
+      repoId: repo.id,
+      count: prev.repoId === repo.id ? prev.count + 1 : 1,
+    }));
+  };
+
+  const scrollToHeading = (tocIndex: number, anchor: string, title: string) => {
     const container = contentRef.current;
     if (!container) return;
-    const headings = Array.from(container.querySelectorAll('h1, h2, h3'));
+    const byStamped = container.querySelector<HTMLElement>(`[data-gw-heading-index="${tocIndex}"]`);
+    const byId = container.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`);
     const targetSlug = slugifyHeading(title);
-    const byIndex = headings[tocIndex];
+    const headings = Array.from(container.querySelectorAll<HTMLElement>('h1, h2, h3'));
     const match =
-      (byIndex && slugifyHeading(byIndex.textContent ?? '') === targetSlug ? byIndex : null) ??
-      byIndex ??
-      headings.find((h) => h.id === targetSlug || slugifyHeading(h.textContent ?? '') === targetSlug) ??
+      byStamped ??
+      byId ??
+      headings.find((h) => slugifyHeading(h.textContent ?? '') === targetSlug) ??
       headings.find((h) => h.textContent?.trim() === title.trim());
     if (match) {
       match.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setActiveTocIdx(tocIndex);
       setShowTocMobile(false);
     }
   };
 
   const themes: Array<{ id: ThemeKind; label: string; icon: typeof Sun }> = [
-    { id: 'light', label: '浅色', icon: Sun },
-    { id: 'dark', label: '深色', icon: Moon },
-    { id: 'sepia', label: '羊皮纸', icon: BookOpenText },
+    { id: 'light', label: '浅色主题', icon: Sun },
+    { id: 'dark', label: '深色主题', icon: Moon },
+    { id: 'sepia', label: '护眼羊皮纸主题', icon: BookOpenText },
   ];
 
   return (
@@ -400,7 +532,7 @@ export function ReadmeReaderModal() {
     >
       {/* Top reader toolbar */}
       <header
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-5"
+        className="relative flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-5"
         style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -415,10 +547,20 @@ export function ReadmeReaderModal() {
           </button>
           <div className="min-w-0">
             <div className="truncate font-mono text-xs font-bold sm:text-sm">{repo.id}</div>
-            <div className="hidden truncate text-[11px] sm:block" style={{ color: 'var(--gw-ink-muted)' }}>
-              {bundle?.chineseMarkdown
-                ? `已探测官方中文文档 (${formatChineseFileLabel(bundle.chineseFilePath)})`
-                : '沉浸式原生 README 阅读器'}
+            <div
+              className="hidden items-center gap-2 truncate text-[11px] sm:flex"
+              style={{ color: 'var(--gw-ink-muted)' }}
+            >
+              <span className="truncate">
+                {bundle?.chineseMarkdown
+                  ? `已探测官方中文文档 (${formatChineseFileLabel(bundle.chineseFilePath)})`
+                  : '沉浸式原生 README 阅读器'}
+              </span>
+              {activeMarkdown && (
+                <span className="inline-flex shrink-0 items-center gap-1 font-semibold">
+                  · <Clock className="h-3 w-3" /> 约 {readingMinutes} 分钟
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -429,6 +571,7 @@ export function ReadmeReaderModal() {
             <button
               type="button"
               onClick={() => setUseChinese((v) => !v)}
+              aria-pressed={useChinese}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
               style={{
                 borderColor: useChinese ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -441,9 +584,23 @@ export function ReadmeReaderModal() {
             </button>
           )}
 
-          {/* Theme quick buttons */}
+          {/* Force Refresh README */}
+          <button
+            type="button"
+            onClick={handleForceRefresh}
+            disabled={loading}
+            aria-label="刷新 README"
+            title="强制重新拉取最新 README（跳过本地离线缓存）"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 disabled:opacity-50"
+            style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden xl:inline">刷新 README</span>
+          </button>
+
+          {/* Desktop Theme quick buttons */}
           <div
-            className="hidden items-center rounded-lg border p-0.5 sm:flex"
+            className="hidden items-center rounded-lg border p-0.5 md:flex"
             style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
           >
             {themes.map((t) => {
@@ -455,6 +612,8 @@ export function ReadmeReaderModal() {
                   type="button"
                   onClick={() => setTheme(t.id)}
                   title={t.label}
+                  aria-label={t.label}
+                  aria-pressed={active}
                   className="rounded-md px-2 py-1 text-xs font-semibold transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
@@ -467,7 +626,7 @@ export function ReadmeReaderModal() {
             })}
           </div>
 
-          {/* Font size controls */}
+          {/* Desktop Font size controls */}
           <div
             className="hidden items-center gap-1 rounded-lg border px-1.5 py-1 md:flex"
             style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
@@ -479,6 +638,7 @@ export function ReadmeReaderModal() {
               }
               className="p-0.5"
               title="缩小字号"
+              aria-label="缩小字号"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
@@ -492,18 +652,46 @@ export function ReadmeReaderModal() {
               }
               className="p-0.5"
               title="放大字号"
+              aria-label="放大字号"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
 
+          {/* Mobile Typography Popover Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowTypographyMobile((v) => !v);
+              setShowTocMobile(false);
+            }}
+            aria-label="排版设置"
+            aria-expanded={showTypographyMobile}
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold md:hidden"
+            style={{
+              borderColor: showTypographyMobile ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: showTypographyMobile ? 'var(--gw-accent-soft)' : 'transparent',
+              color: showTypographyMobile ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            <Type className="h-3.5 w-3.5" />
+            排版
+          </button>
+
           {/* Mobile TOC toggle */}
           {processed && processed.toc.length > 0 && (
             <button
               type="button"
-              onClick={() => setShowTocMobile((v) => !v)}
+              onClick={() => {
+                setShowTocMobile((v) => !v);
+                setShowTypographyMobile(false);
+              }}
+              aria-expanded={showTocMobile}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold lg:hidden"
-              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+              style={{
+                borderColor: showTocMobile ? 'var(--gw-accent)' : 'var(--gw-border)',
+                color: showTocMobile ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              }}
             >
               <ListTree className="h-3.5 w-3.5" />
               目录
@@ -534,10 +722,106 @@ export function ReadmeReaderModal() {
             </a>
           )}
         </div>
+
+        {/* Thin Reading Progress Bar */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 bottom-0 left-0 h-[2.5px] overflow-hidden"
+          style={{ backgroundColor: 'transparent' }}
+        >
+          <div
+            className="h-full transition-[width] duration-75"
+            style={{
+              width: `${scrollProgress}%`,
+              backgroundColor: 'var(--gw-accent)',
+            }}
+          />
+        </div>
       </header>
 
       {/* Main reader layout */}
       <div className="relative flex min-h-0 flex-1">
+        {/* Mobile Typography Popover */}
+        {showTypographyMobile && (
+          <div
+            className="absolute inset-x-0 top-0 z-20 border-b p-3.5 shadow-lg md:hidden"
+            style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold" style={{ color: 'var(--gw-ink-muted)' }}>
+                  主题
+                </span>
+                <div
+                  className="flex items-center rounded-lg border p-0.5"
+                  style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+                >
+                  {themes.map((t) => {
+                    const Icon = t.icon;
+                    const active = settings.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTheme(t.id)}
+                        aria-label={t.label}
+                        aria-pressed={active}
+                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold"
+                        style={{
+                          backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                          color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                        }}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{t.id === 'dark' ? '深色' : t.id === 'sepia' ? '羊皮纸' : '浅色'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold" style={{ color: 'var(--gw-ink-muted)' }}>
+                  字号
+                </span>
+                <div
+                  className="flex items-center gap-1 rounded-lg border px-1.5 py-1"
+                  style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSettings({ readerFontSize: Math.max(13.5, settings.readerFontSize - 1) })
+                    }
+                    className="p-1"
+                    aria-label="缩小字号"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-8 text-center text-xs font-bold">
+                    {Math.round(settings.readerFontSize)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSettings({ readerFontSize: Math.min(20, settings.readerFontSize + 1) })
+                    }
+                    className="p-1"
+                    aria-label="放大字号"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+            {activeMarkdown && (
+              <div className="mt-2 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                预计阅读时长：约 {readingMinutes} 分钟 · 当前进度 {Math.round(scrollProgress)}%
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Desktop TOC Sidebar */}
         {processed && processed.toc.length > 0 && (
           <aside
@@ -545,28 +829,41 @@ export function ReadmeReaderModal() {
             style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
           >
             <div
-              className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+              className="mb-3 flex items-center justify-between text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--gw-ink-muted)' }}
             >
-              <ListTree className="h-3.5 w-3.5" />
-              文档目录
+              <span className="inline-flex items-center gap-1.5">
+                <ListTree className="h-3.5 w-3.5" />
+                文档目录
+              </span>
+              <span className="font-mono text-[10.5px]">{Math.round(scrollProgress)}%</span>
             </div>
-            <nav className="space-y-1">
-              {processed.toc.map((h, idx) => (
-                <button
-                  key={h.anchor}
-                  type="button"
-                  onClick={() => scrollToHeading(idx, h.title)}
-                  className="block w-full truncate rounded-md py-1 text-left text-xs transition-colors hover:opacity-80"
-                  style={{
-                    paddingLeft: `${(h.level - 1) * 12 + 8}px`,
-                    color: h.level === 1 ? 'var(--gw-ink-primary)' : 'var(--gw-ink-secondary)',
-                    fontWeight: h.level === 1 ? 700 : 500,
-                  }}
-                >
-                  {h.title}
-                </button>
-              ))}
+            <nav className="space-y-0.5" aria-label="文档目录">
+              {processed.toc.map((h, idx) => {
+                const isActive = idx === activeTocIdx;
+                return (
+                  <button
+                    key={h.anchor}
+                    type="button"
+                    onClick={() => scrollToHeading(idx, h.anchor, h.title)}
+                    aria-current={isActive ? 'location' : undefined}
+                    className="block w-full truncate rounded-md border-l-2 py-1 pr-2 text-left text-xs transition-colors hover:opacity-85"
+                    style={{
+                      paddingLeft: `${(h.level - 1) * 12 + 8}px`,
+                      borderLeftColor: isActive ? 'var(--gw-accent)' : 'transparent',
+                      backgroundColor: isActive ? 'var(--gw-accent-soft)' : 'transparent',
+                      color: isActive
+                        ? 'var(--gw-accent)'
+                        : h.level === 1
+                          ? 'var(--gw-ink-primary)'
+                          : 'var(--gw-ink-secondary)',
+                      fontWeight: isActive || h.level === 1 ? 700 : 500,
+                    }}
+                  >
+                    {h.title}
+                  </button>
+                );
+              })}
             </nav>
           </aside>
         )}
@@ -577,24 +874,30 @@ export function ReadmeReaderModal() {
             className="absolute inset-x-0 top-0 z-20 max-h-72 overflow-y-auto border-b p-3 shadow-lg lg:hidden"
             style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
           >
-            <div className="mb-2 text-xs font-bold" style={{ color: 'var(--gw-ink-muted)' }}>
-              跳转到章节
+            <div className="mb-2 flex items-center justify-between text-xs font-bold" style={{ color: 'var(--gw-ink-muted)' }}>
+              <span>跳转到章节</span>
+              <span>约 {readingMinutes} 分钟</span>
             </div>
             <div className="space-y-1">
-              {processed.toc.map((h, idx) => (
-                <button
-                  key={h.anchor}
-                  type="button"
-                  onClick={() => scrollToHeading(idx, h.title)}
-                  className="block w-full truncate rounded-md py-1.5 text-left text-xs"
-                  style={{
-                    paddingLeft: `${(h.level - 1) * 12 + 8}px`,
-                    color: 'var(--gw-ink-primary)',
-                  }}
-                >
-                  {h.title}
-                </button>
-              ))}
+              {processed.toc.map((h, idx) => {
+                const isActive = idx === activeTocIdx;
+                return (
+                  <button
+                    key={h.anchor}
+                    type="button"
+                    onClick={() => scrollToHeading(idx, h.anchor, h.title)}
+                    className="block w-full truncate rounded-md py-1.5 pr-2 text-left text-xs"
+                    style={{
+                      paddingLeft: `${(h.level - 1) * 12 + 8}px`,
+                      backgroundColor: isActive ? 'var(--gw-accent-soft)' : 'transparent',
+                      color: isActive ? 'var(--gw-accent)' : 'var(--gw-ink-primary)',
+                      fontWeight: isActive ? 700 : 500,
+                    }}
+                  >
+                    {h.title}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -602,10 +905,11 @@ export function ReadmeReaderModal() {
         {/* Markdown Article */}
         <main
           ref={mainScrollRef}
+          onScroll={handleMainScroll}
           className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8"
         >
           <div className="mx-auto max-w-3xl">
-            {loading && (
+            {loading && !processed && (
               <div className="space-y-3 py-12 text-center">
                 <div
                   className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
@@ -626,12 +930,7 @@ export function ReadmeReaderModal() {
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      setRetryState((prev) => ({
-                        repoId: repo.id,
-                        count: prev.repoId === repo.id ? prev.count + 1 : 1,
-                      }))
-                    }
+                    onClick={handleForceRefresh}
                     className="inline-flex items-center gap-1 rounded-lg border px-4 py-2 text-xs font-bold"
                     style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
                   >

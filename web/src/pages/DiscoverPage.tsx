@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Image as ImageIcon,
   Languages,
   Loader2,
   RefreshCw,
   Search,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -109,13 +111,20 @@ export function DiscoverPage() {
     getAiRuntimeConfig,
     pendingTopicSearch,
     consumePendingTopicSearch,
+    pendingDiscoverAction,
+    consumePendingDiscoverAction,
     showToast,
   } = useApp();
 
   const [selectedChannel, setSelectedChannel] = useState<string>('recommend');
+  const [sortMode, setSortMode] = useState<'default' | 'delta' | 'stars'>('default');
+  const [visualOnly, setVisualOnly] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null);
   const [aiExploreMode, setAiExploreMode] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchPageRef = useRef(1);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -451,10 +460,11 @@ export function DiscoverPage() {
   );
 
   const runSearch = useCallback(
-    async (rawQuery: string, forceAi?: boolean) => {
+    async (rawQuery: string, forceAi?: boolean, page = 1) => {
       const q = rawQuery.trim();
       if (!q) {
         setActiveSearchQuery(null);
+        searchPageRef.current = 1;
         await loadChannel(selectedChannel);
         return;
       }
@@ -474,6 +484,7 @@ export function DiscoverPage() {
 
       try {
         if (useAi) {
+          searchPageRef.current = 1;
           const cfg = getAiRuntimeConfig();
           const queries = await aiExtractExploreQueries(cfg, q);
           if (requestIdRef.current !== reqId) return;
@@ -509,30 +520,47 @@ export function DiscoverPage() {
           setHasMore(false);
           setStatusNotice(`AI 自然语言探索已为你精选 ${curated.length} 个项目（检索式：${queries.join(' | ')}）`);
         } else {
-          const rawItems = await searchRepositories(q, {
+          let activePage = Math.max(1, Math.min(page, MAX_GITHUB_SEARCH_PAGE));
+          let rawItems = await searchRepositories(q, {
             token: githubToken,
             sort: 'stars',
             perPage: BATCH_SIZE,
-            page: 1,
+            page: activePage,
           });
           if (requestIdRef.current !== reqId) return;
 
+          if (rawItems.length === 0 && activePage > 1) {
+            activePage = 1;
+            rawItems = await searchRepositories(q, {
+              token: githubToken,
+              sort: 'stars',
+              perPage: BATCH_SIZE,
+              page: 1,
+            });
+            if (requestIdRef.current !== reqId) return;
+          }
+
+          searchPageRef.current = activePage;
           const items = dedupeRepos(rawItems);
           cacheRepos(items);
           setTopBatch(items);
           displayedIdsRef.current = new Set(items.map((r) => r.id.toLowerCase()));
           liveContinuationRef.current =
-            rawItems.length >= BATCH_SIZE
+            rawItems.length >= BATCH_SIZE && activePage < MAX_GITHUB_SEARCH_PAGE
               ? {
                   queries: [q],
                   queryIndex: 0,
-                  nextPage: 2,
+                  nextPage: activePage + 1,
                   sort: 'stars',
                   appendTarget: 'top',
                 }
               : null;
           setHasMore(computeHasMore());
-          setStatusNotice(`GitHub 实时检索「${q}」原仓结果，下滑可继续加载更多`);
+          setStatusNotice(
+            activePage > 1
+              ? `GitHub 实时检索「${q}」第 ${activePage} 页结果，下滑可继续加载更多`
+              : `GitHub 实时检索「${q}」原仓结果，下滑可继续加载更多`,
+          );
         }
       } catch (err) {
         if (requestIdRef.current !== reqId) return;
@@ -703,8 +731,36 @@ export function DiscoverPage() {
     const query = `topic:${topic}`;
     setSearchInput(query);
     setAiExploreMode(false);
-    void runSearch(query, false);
+    void runSearch(query, false, 1);
   }, [pendingTopicSearch, consumePendingTopicSearch, runSearch]);
+
+  // Handle cross-page Command Palette discover actions
+  useEffect(() => {
+    if (!pendingDiscoverAction) return;
+    const action = consumePendingDiscoverAction();
+    if (!action) return;
+    if (action.channel) {
+      setActiveSearchQuery(null);
+      setSearchInput('');
+      setAiExploreMode(false);
+      roundRef.current = 0;
+      setSelectedChannel(action.channel);
+    }
+    if (action.aiExplore) {
+      setAiExploreMode(true);
+      window.setTimeout(() => searchInputRef.current?.focus(), 40);
+    }
+  }, [pendingDiscoverAction, consumePendingDiscoverAction]);
+
+  // Focus search input when global '/' shortcut fires
+  useEffect(() => {
+    const onFocusSearch = () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener('gitwan:focus-search', onFocusSearch);
+    return () => window.removeEventListener('gitwan:focus-search', onFocusSearch);
+  }, []);
 
   // Resume auto-scroll once the user actually scrolls further down
   useEffect(() => {
@@ -817,12 +873,39 @@ export function DiscoverPage() {
   const handleShuffle = () => {
     roundRef.current += 1;
     if (activeSearchQuery) {
-      void runSearch(activeSearchQuery);
+      const nextPage = aiExploreMode ? 1 : (searchPageRef.current % LIVE_SHUFFLE_MAX_PAGE) + 1;
+      void runSearch(activeSearchQuery, undefined, nextPage);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     void loadChannel(selectedChannel, { shuffle: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const applyViewSortAndFilter = useCallback(
+    (list: RepoItem[]): RepoItem[] => {
+      let out = visualOnly
+        ? list.filter((r) => r.coverType !== 'poster' && r.images && r.images.length > 0)
+        : list;
+      if (sortMode === 'delta') {
+        out = [...out].sort((a, b) => b.starsDelta24h - a.starsDelta24h || b.stars - a.stars);
+      } else if (sortMode === 'stars') {
+        out = [...out].sort((a, b) => b.stars - a.stars);
+      }
+      return out;
+    },
+    [sortMode, visualOnly],
+  );
+
+  const visibleTopBatch = useMemo(() => applyViewSortAndFilter(topBatch), [topBatch, applyViewSortAndFilter]);
+  const visiblePreviousBatch = useMemo(
+    () => applyViewSortAndFilter(previousBatch),
+    [previousBatch, applyViewSortAndFilter],
+  );
+  const visibleRealtimeBatch = useMemo(
+    () => applyViewSortAndFilter(realtimeBatch),
+    [realtimeBatch, applyViewSortAndFilter],
+  );
 
   const handleTopicClick = useCallback(
     (tag: string) => {
@@ -850,6 +933,7 @@ export function DiscoverPage() {
             style={{ color: aiExploreMode ? 'var(--gw-accent)' : 'var(--gw-ink-muted)' }}
           />
           <input
+            ref={searchInputRef}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={
@@ -928,7 +1012,11 @@ export function DiscoverPage() {
       </div>
 
       {/* Channel pills */}
-      <div className="no-scrollbar gw-scroll-fade mt-3.5 flex items-center gap-2 overflow-x-auto pb-1">
+      <div
+        role="tablist"
+        aria-label="发现频道"
+        className="no-scrollbar gw-scroll-fade mt-3.5 flex items-center gap-2 overflow-x-auto pb-1"
+      >
         {[
           { id: 'recommend', label: '✨ 推荐' },
           { id: 'trending', label: '🔥 热榜' },
@@ -940,6 +1028,8 @@ export function DiscoverPage() {
             <button
               key={ch.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => {
                 const wasSearching = Boolean(activeSearchQuery);
                 setActiveSearchQuery(null);
@@ -965,6 +1055,59 @@ export function DiscoverPage() {
             </button>
           );
         })}
+      </div>
+
+      {/* Quick Sort & Visual Filter Strip */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className="inline-flex items-center gap-1 text-[11px] font-semibold"
+            style={{ color: 'var(--gw-ink-muted)' }}
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            排序：
+          </span>
+          {(
+            [
+              { id: 'default', label: '智能推荐' },
+              { id: 'delta', label: '24h 飙升' },
+              { id: 'stars', label: 'Star 最高' },
+            ] as const
+          ).map((opt) => {
+            const active = sortMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSortMode(opt.id)}
+                className="rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors"
+                style={{
+                  borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                  backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                  color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={visualOnly}
+          onClick={() => setVisualOnly((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors"
+          style={{
+            borderColor: visualOnly ? 'var(--gw-accent)' : 'var(--gw-border)',
+            backgroundColor: visualOnly ? 'var(--gw-accent-soft)' : 'transparent',
+            color: visualOnly ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+          }}
+        >
+          <ImageIcon className="h-3 w-3" />
+          仅看实拍封面
+        </button>
       </div>
 
       {/* Status / Manual AI Batch Translate Banner */}
@@ -1056,10 +1199,10 @@ export function DiscoverPage() {
       )}
 
       {/* Top Batch Masonry */}
-      {topBatch.length > 0 && (
+      {visibleTopBatch.length > 0 && (
         <div className="mt-4">
           <MasonryGrid
-            items={topBatch}
+            items={visibleTopBatch}
             onOpen={openRepoDetail}
             onTopicClick={handleTopicClick}
           />
@@ -1067,7 +1210,7 @@ export function DiscoverPage() {
       )}
 
       {/* 「上次看到这里」 divider + previous batch */}
-      {previousBatch.length > 0 && (
+      {visiblePreviousBatch.length > 0 && (
         <div className="mt-8">
           <div className="mb-5 flex items-center gap-3">
             <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
@@ -1084,7 +1227,7 @@ export function DiscoverPage() {
             <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
           </div>
           <MasonryGrid
-            items={previousBatch}
+            items={visiblePreviousBatch}
             onOpen={openRepoDetail}
             onTopicClick={handleTopicClick}
           />
@@ -1092,7 +1235,7 @@ export function DiscoverPage() {
       )}
 
       {/* Curated Pool Exhausted -> Live GitHub Search Continuation */}
-      {realtimeBatch.length > 0 && (
+      {visibleRealtimeBatch.length > 0 && (
         <div className="mt-8">
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
@@ -1107,7 +1250,7 @@ export function DiscoverPage() {
               >
                 以下来自 GitHub 实时检索 · 持续无限探索
               </span>
-              {realtimeBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched) && (
+              {visibleRealtimeBatch.some((r) => r.isRealtimeSearch && !r.aiEnriched) && (
                 <button
                   type="button"
                   onClick={() => void handleBatchTranslate()}
@@ -1123,7 +1266,7 @@ export function DiscoverPage() {
             <div className="h-px flex-1" style={{ backgroundColor: 'var(--gw-border)' }} />
           </div>
           <MasonryGrid
-            items={realtimeBatch}
+            items={visibleRealtimeBatch}
             onOpen={openRepoDetail}
             onTopicClick={handleTopicClick}
           />

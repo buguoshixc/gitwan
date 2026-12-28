@@ -7,12 +7,15 @@ import {
   ChevronRight,
   DownloadCloud,
   Flame,
+  Link2,
   RefreshCw,
+  Rss,
   Star,
 } from 'lucide-react';
 import type { DailyBriefing, FeedManifest, RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
 import { fetchReadmeWithChineseProbe } from '../lib/githubApi';
+import { buildShareUrl } from '../lib/router';
 import { isSafeHttpUrl } from '../lib/safeHtml';
 import { fetchDailyBriefing, fetchManifest } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
@@ -40,11 +43,16 @@ function spaceCjkLatin(text: string): string {
 
 export function DailyPage() {
   const {
+    activeTab,
+    selectedDailyDate,
+    setDailyDate,
+    activeDetailRepo,
+    activeReaderRepo,
     settings,
     githubToken,
     starredIds,
     toggleStar,
-    readLaterIds,
+    isReadLater,
     toggleReadLater,
     cacheRepos,
     saveOfflineReadme,
@@ -112,6 +120,11 @@ export function DailyPage() {
         setSelectedDate(target);
         setBriefing(normalized);
         cacheRepos(items);
+        if (date) {
+          setDailyDate(target, true);
+        } else {
+          setDailyDate(target, false);
+        }
       } catch (err) {
         if (requestIdRef.current !== reqId) return;
         setBriefing(null);
@@ -122,18 +135,58 @@ export function DailyPage() {
         }
       }
     },
-    [settings.customDataBaseUrl, cacheRepos],
+    [settings.customDataBaseUrl, cacheRepos, setDailyDate],
   );
 
   useEffect(() => {
-    void loadDaily();
-  }, [loadDaily]);
+    if (selectedDailyDate && selectedDailyDate === selectedDate && briefing) return;
+    void loadDaily(selectedDailyDate || undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDailyDate, settings.customDataBaseUrl]);
 
   const availableDates = manifest?.availableDailies ?? [];
   const currentIndex = availableDates.indexOf(selectedDate);
   const hasNewer = currentIndex > 0;
   const hasOlder = currentIndex !== -1 && currentIndex < availableDates.length - 1;
   const briefingItems = briefing?.items ?? [];
+
+  // Keyboard ArrowLeft / ArrowRight date navigation on Daily page
+  useEffect(() => {
+    if (activeTab !== 'daily') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || loading) return;
+      if (activeDetailRepo || activeReaderRepo) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft' && hasOlder) {
+        e.preventDefault();
+        void loadDaily(availableDates[currentIndex + 1]);
+      } else if (e.key === 'ArrowRight' && hasNewer) {
+        e.preventDefault();
+        void loadDaily(availableDates[currentIndex - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, activeDetailRepo, activeReaderRepo, loading, hasOlder, hasNewer, availableDates, currentIndex, loadDaily]);
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = buildShareUrl(selectedDate ? `daily/${selectedDate}` : 'daily');
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('已复制本期早报分享链接', 'success');
+    } catch {
+      showToast(`分享链接：${shareUrl}`, 'info');
+    }
+  };
 
   const handleOfflineCacheAll = async () => {
     if (briefingItems.length === 0 || cachingOffline || loading) return;
@@ -266,6 +319,29 @@ export function DailyPage() {
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="rounded-lg border p-1.5 transition-opacity hover:opacity-85"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+              title="复制本期早报分享链接"
+              aria-label="复制本期早报分享链接"
+            >
+              <Link2 className="h-4 w-4" />
+            </button>
+
+            <a
+              href="./feed.xml"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-opacity hover:opacity-85"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-accent)' }}
+              title="订阅每日早报 RSS 2.0"
+            >
+              <Rss className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">RSS</span>
+            </a>
           </div>
         </div>
 
@@ -351,7 +427,7 @@ export function DailyPage() {
         <div className="mt-5 space-y-4">
           {briefingItems.map((repo: RepoItem, idx: number) => {
             const isStarred = starredIds.has(repo.id);
-            const isReadLater = readLaterIds.includes(repo.id);
+            const inReadLater = isReadLater(repo.id);
             const hasCover =
               !failedImages[repo.id] &&
               repo.coverType !== 'poster' &&
@@ -497,11 +573,11 @@ export function DailyPage() {
                         }}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
                         style={{
-                          borderColor: isReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
-                          color: isReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                          borderColor: inReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
+                          color: inReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
                         }}
                       >
-                        <Bookmark className={`h-3.5 w-3.5 ${isReadLater ? 'fill-current' : ''}`} />
+                        <Bookmark className={`h-3.5 w-3.5 ${inReadLater ? 'fill-current' : ''}`} />
                         稍后读
                       </button>
                     </div>

@@ -10,7 +10,8 @@
 
 ## ✨ 核心亮点
 
-- **零成本云端内容池（方案 A）**：GitHub Actions 每日定时混合选品（Trending HTML 容错抓取 + GitHub Search 7d/30d 新仓 + 8 大内置技术栈），默认直接通过 `GITHUB_TOKEN` 调用 **GitHub Models** 合并批处理洗稿（全天仅 4~6 次请求，0 元成本、Fork 零密钥配置），推送至 orphan `data` 分支；异常时自动降级原版英文元数据，绝不断更。
+- **零成本云端内容池 + 静态 RSS 2.0**：GitHub Actions 每日定时混合选品（Trending HTML 容错抓取 + GitHub Search 7d/30d 新仓 + 8 大内置技术栈），支持配置任意 OpenAI 兼容模型（`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`，如 DeepSeek / OpenRouter 等）批量洗稿；未配置密钥或上游异常时自动熔断并降级为精炼元数据，绝不断更。产物推送至 orphan `data` 分支并同步生成标准 **RSS 2.0 每日早报源（`feed.xml`）**。
+- **Web 在线版极客体验**：支持 GitHub OAuth 一键登录（Cloudflare Worker 代理）与 PAT 登录、URL 深链直达（`#/repo/owner/name`、`#/repo/owner/name/readme`、`#/daily/YYYY-MM-DD`）、Tab 保活切换、`Cmd/Ctrl+K` 极客命令面板与全键盘快捷键（`/`、`1-4`、`T`、`←→`、`?`）、本地 JSON 备份导入导出（自动剔除 Token 与 AI Key）、Obsidian/Notion 兼容的 Markdown 笔记导出与 PWA 安装。
 - **双列瀑布流发现 & 60 天滚动中文池**：消费按周分片的千级中文精编池，下拉「换一批」新批次顶部插入并以「上次看到这里」分割线分隔；进入实时英文搜索自动切「原仓极客卡」并在顶部提供手动「AI 批量翻中文」按钮，绝不后台偷跑 Token。
 - **精编每日开源早报**：14 天冷却去重（Star 翻倍豁免并标注 `🔥 热度再起`），含趋势速览、8~12 张精编项目大卡、往期日历回溯，以及底部 **「一键离线缓存本期 README」**（地铁无网精读）。
 - **两段式详情 + 原生 Markdown 沉浸阅读器**：
@@ -34,12 +35,12 @@ flowchart LR
   subgraph GH_CI["GitHub Actions（每日 06:30 UTC+8）"]
     F1["混合选品\nTrending + Search + 8 大栈"]
     F2["三层封面提取\nREADME 图 -> 自定义 Social -> Poster"]
-    F3["方案 A 批处理洗稿\nGitHub Models / 自定义 LLM / 降级"]
+    F3["批量洗稿 & RSS 生成\n自定义 LLM / 熔断降级"]
     F1 --> F2 --> F3
   end
 
   subgraph DATA["Orphan data 分支"]
-    D1["manifest.json"]
+    D1["manifest.json / feed.xml"]
     D2["daily/YYYY-MM-DD.json"]
     D3["channels/{stack}.json"]
     D4["feed/weeks/YYYY-Www.json"]
@@ -67,7 +68,7 @@ flowchart LR
 
 1. **Fork 本仓库**到你的 GitHub 账号。
 2. **启用 GitHub Actions 与 Pages**：
-   - 在你的仓库 `Actions` 页面启用并手动触发一次 **Daily GitWan Data Pipeline**（Workflow 默认使用仓库自带 `GITHUB_TOKEN` 与 `models: read` 权限，0 密钥配置；如需切自选模型，可在 `Settings → Secrets` 添加 `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`）；
+   - 在你的仓库 `Actions` 页面启用并手动触发一次 **Daily GitWan Data Pipeline**（零密钥配置即可生成每日早报 JSON 与 `feed.xml` RSS 源；如需 AI 中文精编洗稿，可在 `Settings → Secrets` 添加 `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`，例如 DeepSeek / OpenAI / OpenRouter 等兼容接口）；
    - 在 `Settings → Pages` 中将 Source 设为 **Deploy from a branch**，分支选择 `data`、目录选择 `/ (root)`。
 3. **免编译切换数据源**：
    - 直接下载本仓库 [GitHub Releases](https://github.com/buguoshixc/gitwan/releases) 的官方 APK 安装；
@@ -95,12 +96,21 @@ npm run run-pipeline -- --out-dir ./out
 cd web
 npm install
 npm run dev      # 本地开发预览
+npm test         # 运行 Vitest 单元测试
 npm run build    # TypeScript 类型检查 + 生产构建（输出至 web/dist）
 ```
 
-推送至 `main` 分支（修改 `web/**`）后，`.github/workflows/deploy-web.yml` 会自动构建并将网页版与 `data` 分支 JSON 数据同源合并发布到 GitHub Pages（`https://<你的用户名>.github.io/gitwan/`），与 Android 客户端共用同一份静态数据源且互不干扰。
+推送至 `main` 分支（修改 `web/**`）后，`.github/workflows/deploy-web.yml` 会自动测试、构建并将网页版与 `data` 分支 JSON / `feed.xml` 同源合并发布到 GitHub Pages（`https://<你的用户名>.github.io/gitwan/`），与 Android 客户端共用同一份静态数据源且互不干扰。
 
-### 3. Flutter 客户端（`app/`）
+### 3. OAuth Token 代理（`oauth-worker/`）
+
+```bash
+cd oauth-worker
+npm test         # 运行 Node 内置单元测试
+npx wrangler deploy
+```
+
+### 4. Flutter 客户端（`app/`）
 
 ```bash
 cd app

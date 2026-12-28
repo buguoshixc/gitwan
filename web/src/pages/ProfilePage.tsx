@@ -12,6 +12,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileDown,
   Folder,
   Github,
   KeyRound,
@@ -19,12 +20,14 @@ import {
   LogOut,
   Moon,
   Plus,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   Star,
   StickyNote,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { RepoItem, ThemeKind } from '../types/gitwan';
 import {
@@ -32,8 +35,15 @@ import {
   REPO_GITHUB_URL,
   REPO_RELEASES_URL,
   formatCompactNumber,
+  getLocalDateKey,
+  rewriteImageUrl,
 } from '../lib/constants';
 import { aiComplete } from '../lib/aiClient';
+import {
+  exportLocalBackup,
+  exportNotesAsMarkdown,
+  parseAndValidateBackup,
+} from '../lib/backup';
 import {
   DEFAULT_GITHUB_OAUTH_CLIENT_ID,
   GITHUB_PAT_CREATE_URL,
@@ -69,31 +79,40 @@ export function ProfilePage() {
     githubScopes,
     rateLimit,
     oauthAuthenticating,
+    retryingGitHubAuth,
     effectiveOAuthWorkerUrl,
     effectiveOAuthClientId,
     startGitHubOAuth,
     loginWithPat,
+    retryGitHubAuth,
     logoutGitHub,
     aiApiKey,
     saveAiApiKey,
     getAiRuntimeConfig,
     repoCache,
     starredIds,
+    followedLogins,
     readLaterIds,
     collections,
     createCollection,
     deleteCollection,
     notes,
+    customChannels,
     interestEvidences,
     toggleInterestBlock,
     clearInterestProfile,
+    pinnedRadarRepos,
+    mutedRadarRepos,
     offlineReadmes,
+    importBackupData,
     openRepoDetail,
     openReadmeReader,
     showToast,
   } = useApp();
 
   const [libTab, setLibTab] = useState<'starred' | 'readLater' | 'collections' | 'notes' | 'offline'>('starred');
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [patInput, setPatInput] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -428,12 +447,72 @@ export function ProfilePage() {
     { id: 'sepia', label: '护眼羊皮纸', desc: '长文沉浸精读', icon: BookOpenText },
   ];
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateKey();
   const usedTokensToday = settings.aiTokenDate === today ? settings.aiTokensUsedToday : 0;
   const tokenUsagePct =
     settings.aiDailyTokenBudget > 0
       ? Math.min(100, Math.round((usedTokensToday / settings.aiDailyTokenBudget) * 100))
       : 0;
+
+  const rawAvatarUrl = githubUser?.avatarUrl
+    ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
+    : '';
+  const safeAvatarUrl =
+    rawAvatarUrl && failedAvatarUrl !== rawAvatarUrl && isSafeHttpUrl(rawAvatarUrl)
+      ? rawAvatarUrl
+      : '';
+
+  const handleExportBackupJson = () => {
+    const backup = exportLocalBackup({
+      collections,
+      readLaterIds,
+      notes,
+      customChannels,
+      subscribedStacks: settings.subscribedStacks,
+      radarPinned: pinnedRadarRepos,
+      radarMuted: mutedRadarRepos,
+      blockedTopics: interestEvidences.filter((e) => e.blocked).map((e) => e.key),
+      followedLogins: Array.from(followedLogins),
+      settings,
+    });
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gitwan-backup-${getLocalDateKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出本地备份 JSON（已自动剔除 Token / AI Key）', 'success');
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseAndValidateBackup(text);
+      importBackupData(parsed);
+      showToast(
+        `备份导入成功：${parsed.collections.length} 个收藏夹、${Object.keys(parsed.notes).length} 篇笔记、${parsed.readLaterIds.length} 条稍后读`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '备份文件解析失败', 'error');
+    }
+  };
+
+  const handleExportNotesMarkdown = () => {
+    const md = exportNotesAsMarkdown(notes, collections, repoCache);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gitwan-notes-${getLocalDateKey()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出 Markdown 笔记与收藏夹（兼容 Obsidian / Notion）', 'success');
+  };
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-3 pt-4 pb-24 sm:px-5 sm:pb-12">
@@ -444,13 +523,21 @@ export function ProfilePage() {
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
-            {githubUser?.avatarUrl ? (
+            {safeAvatarUrl && githubUser ? (
               <img
-                src={githubUser.avatarUrl}
+                src={safeAvatarUrl}
                 alt={githubUser.login}
+                onError={() => setFailedAvatarUrl(rawAvatarUrl)}
                 className="h-14 w-14 shrink-0 rounded-2xl border object-cover"
                 style={{ borderColor: 'var(--gw-border)' }}
               />
+            ) : githubUser ? (
+              <div
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold"
+                style={{ backgroundColor: 'var(--gw-accent-soft)', color: 'var(--gw-accent)' }}
+              >
+                {githubUser.login.slice(0, 1).toUpperCase()}
+              </div>
             ) : (
               <div
                 className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
@@ -545,6 +632,22 @@ export function ProfilePage() {
             )
           ) : (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              {githubToken && (
+                <button
+                  type="button"
+                  onClick={() => void retryGitHubAuth()}
+                  disabled={retryingGitHubAuth}
+                  className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors hover:opacity-85 disabled:opacity-60 sm:w-auto"
+                  style={{
+                    borderColor: 'var(--gw-accent)',
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${retryingGitHubAuth ? 'animate-spin' : ''}`} />
+                  {retryingGitHubAuth ? '正在校验…' : '重试校验 Token'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleOAuthLogin()}
@@ -1368,6 +1471,62 @@ export function ProfilePage() {
           </form>
         </section>
       </div>
+
+      {/* 4.5 Local Data Backup & Knowledge Export */}
+      <section
+        className="rounded-2xl border p-5"
+        style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-extrabold">本地数据备份与知识导出</h3>
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+              跨设备迁移收藏夹、稍后读、私密笔记、自定义频道与雷达配置（备份 JSON 严格剔除 GitHub Token 与 AI Key）。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportBackupJson}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors hover:opacity-85"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出备份 JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => backupFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors hover:opacity-85"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              导入备份 JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportNotesMarkdown}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-accent)',
+                backgroundColor: 'var(--gw-accent-soft)',
+                color: 'var(--gw-accent)',
+              }}
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              导出笔记 Markdown
+            </button>
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => void handleImportBackupFile(e)}
+              className="hidden"
+              aria-label="选择备份 JSON 文件"
+            />
+          </div>
+        </div>
+      </section>
 
       {/* 5. Android APK & Repo Footer */}
       <section

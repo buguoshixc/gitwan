@@ -145,6 +145,13 @@ export const GUEST_RADAR_SEEDS = [
   'vitejs/vite',
 ];
 
+export function getLocalDateKey(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   readerFontSize: 15.5,
@@ -159,7 +166,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiModel: 'deepseek-chat',
   aiDailyTokenBudget: 120000,
   aiTokensUsedToday: 0,
-  aiTokenDate: new Date().toISOString().slice(0, 10),
+  aiTokenDate: getLocalDateKey(),
 };
 
 const LANGUAGE_COLORS: Record<string, string> = {

@@ -1,0 +1,18 @@
+{
+  "name": "GitWan · 极玩开源",
+  "short_name": "GitWan",
+  "description": "现代极客卡片风的开源项目发现、每日开源早报、Release 雷达与沉浸式 README 阅读平台",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#0D1117",
+  "background_color": "#0D1117",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

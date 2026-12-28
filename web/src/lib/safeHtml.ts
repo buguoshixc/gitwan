@@ -121,6 +121,6 @@ export function sanitizeRichHtml(dirtyHtml: string): string {
   return DOMPurify.sanitize(dirtyHtml, {
     FORBID_TAGS,
     FORBID_ATTR,
-    ADD_ATTR: ['target', 'rel', 'id', 'align', 'loading', 'decoding'],
+    ADD_ATTR: ['target', 'rel', 'id', 'align', 'loading', 'decoding', 'data-gw-heading-index'],
   });
 }

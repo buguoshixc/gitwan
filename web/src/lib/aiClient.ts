@@ -1,4 +1,5 @@
 import type { CustomChannelRule, ReleaseAiHighlights, RepoItem } from '../types/gitwan';
+import { getLocalDateKey } from './constants';
 import { isSafeHttpUrl } from './safeHtml';
 
 export interface AiRuntimeConfig {
@@ -8,6 +9,7 @@ export interface AiRuntimeConfig {
   requiresKey: boolean;
   usedTokens: number;
   dailyBudget: number;
+  tokenDate?: string;
   onTokensUsed: (delta: number) => void;
 }
 
@@ -86,6 +88,11 @@ function prepareCall(cfg: AiRuntimeConfig): { endpoint: string; model: string; h
   }
   if (cfg.requiresKey && !cfg.apiKey.trim()) {
     throw new Error('尚未配置 AI API Key，请前往「我的 → 设置 → AI 模型中心」填写');
+  }
+  const today = getLocalDateKey();
+  if (cfg.tokenDate && cfg.tokenDate !== today) {
+    cfg.tokenDate = today;
+    cfg.usedTokens = 0;
   }
   if (cfg.dailyBudget > 0 && cfg.usedTokens >= cfg.dailyBudget) {
     throw new Error(`今日 AI Token 预算已达上限 (${cfg.usedTokens} / ${cfg.dailyBudget})，可在设置中调高限额`);
@@ -217,6 +224,17 @@ export async function aiComplete(
       body: JSON.stringify(body),
       signal: timed.signal,
     });
+    // Retry once without response_format when provider rejects json_object mode (HTTP 400 / 422)
+    if (params.jsonMode && (res.status === 400 || res.status === 422)) {
+      const retryBody = { ...body };
+      delete retryBody.response_format;
+      res = await fetch(prep.endpoint, {
+        method: 'POST',
+        headers: prep.headers,
+        body: JSON.stringify(retryBody),
+        signal: timed.signal,
+      });
+    }
   } catch (err) {
     timed.cleanup();
     if (timed.wasTimedOut()) {

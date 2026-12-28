@@ -220,7 +220,8 @@ export function consumeOAuthCallbackFromLocation(): OAuthCallbackResult {
   searchParams.delete('error_uri');
 
   const remainingSearch = searchParams.toString();
-  const nextHash = window.location.hash || stored?.returnHash || '';
+  const rawNextHash = window.location.hash || stored?.returnHash || '';
+  const nextHash = rawNextHash.startsWith('#') ? rawNextHash : '';
   const cleanUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${nextHash}`;
   try {
     window.history.replaceState(null, '', cleanUrl);

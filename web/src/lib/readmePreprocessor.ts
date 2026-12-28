@@ -156,9 +156,76 @@ export function detectChineseReadmePath(
   return null;
 }
 
+export function encodeBranchPath(branch: string): string {
+  return (branch || 'main')
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+export function extractReadmeBaseDir(filePath?: string): string {
+  let clean = (filePath ?? '').trim();
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const parsed = new URL(clean);
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'github.com') {
+        const modeIdx = segments.findIndex((s) => s === 'blob' || s === 'raw');
+        if (modeIdx >= 2 && segments.length > modeIdx + 2) {
+          clean = segments.slice(modeIdx + 2).join('/');
+        } else {
+          return '';
+        }
+      } else if (host === 'raw.githubusercontent.com' && segments.length >= 4) {
+        clean = segments.slice(3).join('/');
+      } else {
+        return '';
+      }
+    } catch {
+      return '';
+    }
+  }
+  clean = clean.split('#')[0].split('?')[0].trim().replace(/^\/+/, '').replace(/^\.\//, '');
+  const lastSlash = clean.lastIndexOf('/');
+  return lastSlash > 0 ? clean.slice(0, lastSlash) : '';
+}
+
+export function resolveRelativeRepoPath(rawRel: string, baseDir?: string): string {
+  const trimmed = rawRel.trim();
+  if (!trimmed) return '';
+  const rootAnchored = trimmed.startsWith('/');
+  const combined = rootAnchored || !baseDir ? trimmed : `${baseDir.replace(/^\/+|\/+$/g, '')}/${trimmed}`;
+
+  const qIdx = combined.indexOf('?');
+  const hIdx = combined.indexOf('#');
+  const splitIdx =
+    qIdx >= 0 && hIdx >= 0 ? Math.min(qIdx, hIdx) : qIdx >= 0 ? qIdx : hIdx >= 0 ? hIdx : -1;
+  const pathPart = splitIdx >= 0 ? combined.slice(0, splitIdx) : combined;
+  const suffix = splitIdx >= 0 ? combined.slice(splitIdx) : '';
+
+  const stack: string[] = [];
+  for (const seg of pathPart.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (stack.length > 0) stack.pop();
+      continue;
+    }
+    stack.push(seg);
+  }
+  return `${stack.join('/')}${suffix}`;
+}
+
 export function resolveAssetUrl(
   rawUrl: string,
-  opts: { owner: string; repo: string; defaultBranch: string; imageProxyTemplate?: string },
+  opts: {
+    owner: string;
+    repo: string;
+    defaultBranch: string;
+    baseDir?: string;
+    imageProxyTemplate?: string;
+  },
 ): string {
   let url = rawUrl.trim();
   if (!url) return '';
@@ -200,8 +267,10 @@ export function resolveAssetUrl(
   } else if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
     return '';
   } else {
-    const cleanRel = url.replace(/^\.?\//, '').replace(/^(\.\.\/)+/, '');
-    url = `https://raw.githubusercontent.com/${opts.owner}/${opts.repo}/${opts.defaultBranch}/${cleanRel}`;
+    const cleanRel = resolveRelativeRepoPath(url, opts.baseDir);
+    if (!cleanRel) return '';
+    const safeBranch = encodeBranchPath(opts.defaultBranch);
+    url = `https://raw.githubusercontent.com/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/${safeBranch}/${cleanRel}`;
   }
 
   url = url.replace(/ /g, '%20');
@@ -276,11 +345,59 @@ function extractFencedCodeBlocks(input: string, storage: string[]): string {
 }
 
 function extractInlineCodeSpans(input: string, storage: string[]): string {
-  return input.replace(/(`+)([^\n`]+?)\1/g, (whole) => {
-    const id = storage.length;
-    storage.push(whole);
-    return `${INLINE_PLACEHOLDER_PREFIX}${id}${PLACEHOLDER_SUFFIX}`;
-  });
+  let out = '';
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    if (input[i] !== '`') {
+      out += input[i];
+      i += 1;
+      continue;
+    }
+
+    // Count opening backtick run
+    let openEnd = i;
+    while (openEnd < len && input[openEnd] === '`') {
+      openEnd += 1;
+    }
+    const tickLen = openEnd - i;
+
+    // Scan forward for an exact matching run of `tickLen` backticks within the same paragraph
+    let j = openEnd;
+    let closeStart = -1;
+    while (j < len) {
+      if (input[j] === '\n' && input[j + 1] === '\n') {
+        break;
+      }
+      if (input[j] === '`') {
+        let runEnd = j;
+        while (runEnd < len && input[runEnd] === '`') {
+          runEnd += 1;
+        }
+        if (runEnd - j === tickLen) {
+          closeStart = j;
+          break;
+        }
+        j = runEnd;
+        continue;
+      }
+      j += 1;
+    }
+
+    if (closeStart > openEnd) {
+      const whole = input.slice(i, closeStart + tickLen);
+      const id = storage.length;
+      storage.push(whole);
+      out += `${INLINE_PLACEHOLDER_PREFIX}${id}${PLACEHOLDER_SUFFIX}`;
+      i = closeStart + tickLen;
+    } else {
+      out += input.slice(i, openEnd);
+      i = openEnd;
+    }
+  }
+
+  return out;
 }
 
 function restorePlaceholders(input: string, storage: string[], prefix: string): string {
@@ -295,7 +412,14 @@ function restorePlaceholders(input: string, storage: string[], prefix: string): 
 
 function resolvePictureTagsToHtml(
   markdown: string,
-  opts: { owner: string; repo: string; defaultBranch: string; isDark: boolean; imageProxyTemplate?: string },
+  opts: {
+    owner: string;
+    repo: string;
+    defaultBranch: string;
+    baseDir?: string;
+    isDark: boolean;
+    imageProxyTemplate?: string;
+  },
   foldedBadges: string[],
 ): string {
   return markdown.replace(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi, (_, inner: string) => {
@@ -339,7 +463,14 @@ function resolvePictureTagsToHtml(
 
 function resolveHtmlImgTags(
   markdown: string,
-  opts: { owner: string; repo: string; defaultBranch: string; isDark: boolean; imageProxyTemplate?: string },
+  opts: {
+    owner: string;
+    repo: string;
+    defaultBranch: string;
+    baseDir?: string;
+    isDark: boolean;
+    imageProxyTemplate?: string;
+  },
   foldedBadges: string[],
 ): string {
   return markdown.replace(/<img\b[^>]*>/gi, (tag) => {
@@ -373,7 +504,7 @@ function resolveHtmlImgTags(
 
 function rewriteHtmlLinks(
   markdown: string,
-  opts: { owner: string; repo: string; defaultBranch: string },
+  opts: { owner: string; repo: string; defaultBranch: string; baseDir?: string },
 ): string {
   // Remove empty links left behind after folding badge images inside <a>...</a>
   let out = markdown.replace(/<a\b[^>]*>\s*<\/a>/gi, '');
@@ -403,8 +534,9 @@ function rewriteHtmlLinks(
       const cleaned = stripAttr(stripAttr(stripAttr(attrs, 'href'), 'target'), 'rel');
       return `<a${cleaned}>`;
     } else {
-      const cleanRel = href.replace(/^\.?\//, '').replace(/^(\.\.\/)+/, '');
-      resolved = `https://github.com/${opts.owner}/${opts.repo}/blob/${opts.defaultBranch}/${cleanRel}`;
+      const cleanRel = resolveRelativeRepoPath(href, opts.baseDir);
+      const safeBranch = encodeBranchPath(opts.defaultBranch);
+      resolved = `https://github.com/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/blob/${safeBranch}/${cleanRel}`;
     }
 
     if (!isSafeHttpUrl(resolved)) {
@@ -494,11 +626,12 @@ export function processReadme(params: {
   owner: string;
   repo: string;
   defaultBranch: string;
+  baseDir?: string;
   isDark: boolean;
   imageProxyTemplate?: string;
 }): ProcessedReadme {
-  const { rawMarkdown, owner, repo, defaultBranch, isDark, imageProxyTemplate } = params;
-  const opts = { owner, repo, defaultBranch, isDark, imageProxyTemplate };
+  const { rawMarkdown, owner, repo, defaultBranch, baseDir, isDark, imageProxyTemplate } = params;
+  const opts = { owner, repo, defaultBranch, baseDir, isDark, imageProxyTemplate };
 
   let text = rawMarkdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 

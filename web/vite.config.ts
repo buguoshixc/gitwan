@@ -15,8 +15,11 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
             return 'react';
           }
-          if (/[\\/]node_modules[\\/](marked|dompurify|highlight\.js)[\\/]/.test(id)) {
-            return 'markdown';
+          if (/[\\/]node_modules[\\/]highlight\.js[\\/]/.test(id)) {
+            return 'hljs';
+          }
+          if (/[\\/]node_modules[\\/]marked[\\/]/.test(id)) {
+            return 'marked';
           }
           if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) {
             return 'icons';

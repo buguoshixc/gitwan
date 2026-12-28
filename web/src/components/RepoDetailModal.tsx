@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FolderPlus,
   GitFork,
+  Link2,
   Scale,
   Sparkles,
   Star,
@@ -30,6 +31,7 @@ import {
 import { isSafeHttpUrl } from '../lib/safeHtml';
 import { aiComplete } from '../lib/aiClient';
 import { fetchOwnerRepos } from '../lib/githubApi';
+import { buildShareUrl } from '../lib/router';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
 
@@ -44,12 +46,13 @@ export function RepoDetailModal() {
     toggleStar,
     followedLogins,
     toggleFollow,
-    readLaterIds,
+    isReadLater,
     toggleReadLater,
     collections,
+    isRepoInCollection,
     createCollection,
     toggleRepoInCollection,
-    notes,
+    getRepoNote,
     saveNote,
     settings,
     githubToken,
@@ -116,7 +119,7 @@ export function RepoDetailModal() {
     setNewColName('');
     setOwnerReposState(null);
     setLoadingOwnerRepos(false);
-    setNoteDraft(repo ? (notes[repo.id]?.content ?? '') : '');
+    setNoteDraft(repo ? (getRepoNote(repo.id)?.content ?? '') : '');
     if (bodyScrollRef.current) {
       bodyScrollRef.current.scrollTop = 0;
     }
@@ -168,8 +171,8 @@ export function RepoDetailModal() {
 
   const isStarred = starredIds.has(repo.id);
   const isFollowed = followedLogins.has(repo.owner.toLowerCase());
-  const isReadLater = readLaterIds.includes(repo.id);
-  const existingNote = notes[repo.id]?.content ?? '';
+  const inReadLater = isReadLater(repo.id);
+  const existingNote = getRepoNote(repo.id)?.content ?? '';
   const safeImgIndex = validImages.length > 0 ? Math.min(imgIndex, validImages.length - 1) : 0;
   const currentImage = validImages[safeImgIndex] ?? null;
 
@@ -183,6 +186,15 @@ export function RepoDetailModal() {
 
   const markImageFailed = (url: string) => {
     setFailedImages((prev) => (prev.includes(url) ? prev : [...prev, url]));
+  };
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(buildShareUrl(`repo/${repo.id}`));
+      showToast('已复制项目分享链接', 'success');
+    } catch {
+      showToast('复制链接失败，请检查浏览器剪贴板权限', 'error');
+    }
   };
 
   const handleCopyAgentPrompt = async () => {
@@ -298,6 +310,16 @@ export function RepoDetailModal() {
               </div>
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyShareLink()}
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
+                style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                title="复制直达链接"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">复制分享链接</span>
+              </button>
               {safeRepoUrl && (
                 <a
                   href={safeRepoUrl}
@@ -518,13 +540,13 @@ export function RepoDetailModal() {
               onClick={() => toggleReadLater(repo)}
               className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
               style={{
-                borderColor: isReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
-                backgroundColor: isReadLater ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
-                color: isReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-primary)',
+                borderColor: inReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
+                backgroundColor: inReadLater ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
+                color: inReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-primary)',
               }}
             >
-              <Bookmark className={`h-4 w-4 ${isReadLater ? 'fill-current' : ''}`} />
-              {isReadLater ? '已在稍后读' : '稍后读'}
+              <Bookmark className={`h-4 w-4 ${inReadLater ? 'fill-current' : ''}`} />
+              {inReadLater ? '已在稍后读' : '稍后读'}
             </button>
 
             <button
@@ -657,7 +679,7 @@ export function RepoDetailModal() {
               </div>
               <div className="flex flex-wrap gap-2">
                 {collections.map((c) => {
-                  const included = c.repoIds.includes(repo.id);
+                  const included = isRepoInCollection(c.id, repo.id);
                   return (
                     <button
                       key={c.id}

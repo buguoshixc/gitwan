@@ -11,6 +11,13 @@ const LOCAL_DEV_ORIGINS = [
   'http://127.0.0.1:5173',
   'http://localhost:4173',
 ];
+const MAX_EXCHANGE_BODY_BYTES = 8192;
+const GITHUB_FETCH_TIMEOUT_MS = 10_000;
+const TEXT_ENCODER = new TextEncoder();
+
+function isLocalDevEnabled(env) {
+  return String(env?.ALLOW_LOCAL_DEV ?? '').toLowerCase() === 'true';
+}
 
 function getAllowedOrigins(env) {
   const raw = typeof env?.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS : '';
@@ -23,10 +30,41 @@ function getAllowedOrigins(env) {
   if (origins.size === 0) {
     for (const item of DEFAULT_ALLOWED_ORIGINS) origins.add(item);
   }
-  if (String(env?.ALLOW_LOCAL_DEV ?? '').toLowerCase() === 'true') {
+  if (isLocalDevEnabled(env)) {
     for (const item of LOCAL_DEV_ORIGINS) origins.add(item);
   }
   return origins;
+}
+
+function isAllowedRedirectProtocol(parsedRedirect, allowLocalDev) {
+  if (parsedRedirect.protocol === 'https:') {
+    return true;
+  }
+  return (
+    allowLocalDev &&
+    parsedRedirect.protocol === 'http:' &&
+    (parsedRedirect.hostname === 'localhost' || parsedRedirect.hostname === '127.0.0.1')
+  );
+}
+
+function createFetchTimeoutSignal(timeoutMs) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(timeoutMs), cancel: () => {} };
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => {
+    const err = new Error('The operation timed out.');
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cancel: () => clearTimeout(timerId),
+  };
+}
+
+function isTimeoutError(err) {
+  return Boolean(err && typeof err === 'object' && (err.name === 'TimeoutError' || err.name === 'AbortError'));
 }
 
 function matchAllowedOrigin(request, allowedOrigins) {
@@ -54,6 +92,7 @@ function jsonResponse(body, status, matchedOrigin) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
       ...buildCorsHeaders(matchedOrigin),
     },
   });
@@ -119,9 +158,49 @@ export default {
         );
       }
 
+      const contentLengthHeader = request.headers.get('content-length');
+      if (contentLengthHeader !== null) {
+        const declaredLength = Number(contentLengthHeader);
+        if (Number.isFinite(declaredLength) && declaredLength > MAX_EXCHANGE_BODY_BYTES) {
+          return jsonResponse(
+            {
+              error: 'payload_too_large',
+              error_description: `Request body exceeds maximum size of ${MAX_EXCHANGE_BODY_BYTES} bytes.`,
+            },
+            413,
+            matchedOrigin,
+          );
+        }
+      }
+
+      let rawBody;
+      try {
+        rawBody = await request.text();
+      } catch {
+        return jsonResponse(
+          {
+            error: 'invalid_json',
+            error_description: 'Request body must be valid JSON.',
+          },
+          400,
+          matchedOrigin,
+        );
+      }
+
+      if (TEXT_ENCODER.encode(rawBody).byteLength > MAX_EXCHANGE_BODY_BYTES) {
+        return jsonResponse(
+          {
+            error: 'payload_too_large',
+            error_description: `Request body exceeds maximum size of ${MAX_EXCHANGE_BODY_BYTES} bytes.`,
+          },
+          413,
+          matchedOrigin,
+        );
+      }
+
       let payload;
       try {
-        payload = await request.json();
+        payload = JSON.parse(rawBody);
       } catch {
         return jsonResponse(
           {
@@ -161,11 +240,22 @@ export default {
         );
       }
 
-      if (!allowedOrigins.has(parsedRedirect.origin)) {
+      if (!isAllowedRedirectProtocol(parsedRedirect, isLocalDevEnabled(env))) {
+        return jsonResponse(
+          {
+            error: 'invalid_redirect_uri',
+            error_description: 'redirect_uri must use https:// (or http://localhost / http://127.0.0.1 when ALLOW_LOCAL_DEV is enabled).',
+          },
+          400,
+          matchedOrigin,
+        );
+      }
+
+      if (parsedRedirect.origin !== matchedOrigin || !allowedOrigins.has(parsedRedirect.origin)) {
         return jsonResponse(
           {
             error: 'redirect_uri_not_allowed',
-            error_description: 'redirect_uri origin is not in ALLOWED_ORIGINS.',
+            error_description: 'redirect_uri origin must match request Origin.',
           },
           400,
           matchedOrigin,
@@ -173,6 +263,7 @@ export default {
       }
 
       let ghRes;
+      const { signal, cancel } = createFetchTimeoutSignal(GITHUB_FETCH_TIMEOUT_MS);
       try {
         ghRes = await fetch('https://github.com/login/oauth/access_token', {
           method: 'POST',
@@ -187,8 +278,19 @@ export default {
             code,
             redirect_uri: redirectUri,
           }),
+          signal,
         });
-      } catch {
+      } catch (err) {
+        if (isTimeoutError(err) || signal?.aborted) {
+          return jsonResponse(
+            {
+              error: 'github_timeout',
+              error_description: 'Timed out waiting for GitHub OAuth token endpoint.',
+            },
+            504,
+            matchedOrigin,
+          );
+        }
         return jsonResponse(
           {
             error: 'github_unreachable',
@@ -197,6 +299,8 @@ export default {
           502,
           matchedOrigin,
         );
+      } finally {
+        cancel();
       }
 
       let ghData;

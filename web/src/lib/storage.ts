@@ -279,6 +279,24 @@ export const storage = {
     writeJson('read_later_ids', dedupeCaseInsensitive(ids));
   },
 
+  getReadRepoIds(): string[] {
+    return Array.from(
+      new Set(
+        readArray<string>('read_repo_ids', [])
+          .filter((i): i is string => typeof i === 'string' && i.trim().length > 0)
+          .map((i) => i.trim().toLowerCase()),
+      ),
+    ).slice(-500);
+  },
+  markRepoRead(repoId: string): string[] {
+    const clean = repoId.trim().toLowerCase();
+    if (!clean) return this.getReadRepoIds();
+    const cur = this.getReadRepoIds().filter((id) => id !== clean);
+    const next = [...cur, clean].slice(-500);
+    writeJson('read_repo_ids', next);
+    return next;
+  },
+
   getCollections(): LocalCollection[] {
     return readArray<LocalCollection>('collections', [])
       .filter(

@@ -15,6 +15,52 @@ const memoryCache = new Map<string, { data: unknown; ts: number }>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const preferredBaseByCustom = new Map<string, string>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const SNAPSHOT_INDEX_KEY = 'gitwan_web_v1_feed_snap_index';
+const SNAPSHOT_PREFIX = 'gitwan_web_v1_feed_snap_::';
+const MAX_PERSISTED_SNAPSHOTS = 10;
+
+function isPersistableFeedPath(relPath: string): boolean {
+  return (
+    relPath === 'manifest.json' ||
+    relPath === 'feed/latest.json' ||
+    relPath.startsWith('daily/') ||
+    relPath.startsWith('feed/weeks/')
+  );
+}
+
+function saveOfflineSnapshot(cacheKey: string, relPath: string, data: unknown): void {
+  if (!isPersistableFeedPath(relPath) || typeof localStorage === 'undefined') return;
+  try {
+    const serialized = JSON.stringify({ data, savedAt: Date.now() });
+    if (serialized.length > 260_000) return;
+    localStorage.setItem(SNAPSHOT_PREFIX + cacheKey, serialized);
+    const rawIdx = localStorage.getItem(SNAPSHOT_INDEX_KEY);
+    const parsedIdx = rawIdx ? (JSON.parse(rawIdx) as unknown) : [];
+    const list = Array.isArray(parsedIdx)
+      ? parsedIdx.filter((k): k is string => typeof k === 'string' && k !== cacheKey)
+      : [];
+    list.push(cacheKey);
+    while (list.length > MAX_PERSISTED_SNAPSHOTS) {
+      const evicted = list.shift();
+      if (evicted) localStorage.removeItem(SNAPSHOT_PREFIX + evicted);
+    }
+    localStorage.setItem(SNAPSHOT_INDEX_KEY, JSON.stringify(list));
+  } catch {
+    // Best-effort offline cache; never break primary flow on quota limits
+  }
+}
+
+function loadOfflineSnapshot<T>(cacheKey: string): T | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_PREFIX + cacheKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: unknown };
+    return parsed && parsed.data !== undefined ? (parsed.data as T) : null;
+  } catch {
+    return null;
+  }
+}
 
 function trimSlash(url: string): string {
   return url.replace(/\/+$/, '');
@@ -107,12 +153,20 @@ async function fetchJsonWithFallback<T>(
         const data = JSON.parse(text) as T;
         memoryCache.set(cacheKey, { data, ts: Date.now() });
         preferredBaseByCustom.set(customKey, baseUrl);
+        saveOfflineSnapshot(cacheKey, relPath, data);
         return data;
       } catch (err) {
         lastError = err;
       } finally {
         window.clearTimeout(timer);
       }
+    }
+
+    // Offline resilience: fall back to last persisted snapshot if all network sources fail
+    const offlineSnap = loadOfflineSnapshot<T>(cacheKey);
+    if (offlineSnap !== null) {
+      memoryCache.set(cacheKey, { data: offlineSnap, ts: Date.now() });
+      return offlineSnap;
     }
 
     throw lastError instanceof Error ? lastError : new Error('所有静态数据源均不可用');

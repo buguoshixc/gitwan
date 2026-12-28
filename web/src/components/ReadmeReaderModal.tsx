@@ -25,9 +25,11 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Search,
   Sparkles,
   Sun,
   Type,
+  X,
 } from 'lucide-react';
 import type { ThemeKind } from '../types/gitwan';
 import { fetchReadmeWithChineseProbe, type ReadmeFetchBundle } from '../lib/githubApi';
@@ -40,6 +42,7 @@ import {
   type TocHeading,
 } from '../lib/readmePreprocessor';
 import { escapeHtmlAttr, isSafeHttpUrl, sanitizeRichHtml } from '../lib/safeHtml';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { useApp } from '../context/AppContext';
 import { AiCompanionDrawer } from './AiCompanionDrawer';
 
@@ -207,15 +210,21 @@ export function ReadmeReaderModal() {
   const [showTocMobile, setShowTocMobile] = useState(false);
   const [showTypographyMobile, setShowTypographyMobile] = useState(false);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [scrollProgress, setScrollProgress] = useState(0);
   const [activeTocIdx, setActiveTocIdx] = useState<number>(0);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const contentRef = useRef<HTMLElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const rafScrollRef = useRef<number | null>(null);
 
   const repo = activeReaderRepo;
   const bundle = repo && bundleState?.repoId === repo.id ? bundleState.data : null;
+
+  useFocusTrap(dialogRef, Boolean(repo && !showAiDrawer), false);
 
   useEffect(() => {
     if (!repo) {
@@ -227,6 +236,8 @@ export function ReadmeReaderModal() {
       setShowTocMobile(false);
       setShowTypographyMobile(false);
       setShowAiDrawer(false);
+      setShowSearchBar(false);
+      setSearchQuery('');
       setScrollProgress(0);
       setActiveTocIdx(0);
       return;
@@ -238,6 +249,8 @@ export function ReadmeReaderModal() {
     setShowAiDrawer(false);
     setShowTocMobile(false);
     setShowTypographyMobile(false);
+    setShowSearchBar(false);
+    setSearchQuery('');
 
     const isForceRetry = retryState.repoId === repo.id && retryState.count > 0;
     const cached = offlineReadmes[repo.id.toLowerCase()];
@@ -303,19 +316,54 @@ export function ReadmeReaderModal() {
     setActiveTocIdx(0);
   }, [repo?.id, useChinese]);
 
-  // Handle Escape key cleanly (AI drawer -> typography/mobile TOC -> close reader)
+  // Handle Escape, Ctrl/Cmd+F in-README search, and +/- font size shortcuts
   useEffect(() => {
     if (!repo) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (showAiDrawer) setShowAiDrawer(false);
-      else if (showTypographyMobile) setShowTypographyMobile(false);
-      else if (showTocMobile) setShowTocMobile(false);
-      else closeReadmeReader();
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setShowSearchBar(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (showAiDrawer) setShowAiDrawer(false);
+        else if (showSearchBar) {
+          setShowSearchBar(false);
+          setSearchQuery('');
+        } else if (showTypographyMobile) setShowTypographyMobile(false);
+        else if (showTocMobile) setShowTocMobile(false);
+        else closeReadmeReader();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        updateSettings({ readerFontSize: Math.min(20, settings.readerFontSize + 1) });
+      } else if (e.key === '-') {
+        e.preventDefault();
+        updateSettings({ readerFontSize: Math.max(13.5, settings.readerFontSize - 1) });
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repo, showAiDrawer, showTypographyMobile, showTocMobile, closeReadmeReader]);
+  }, [
+    repo,
+    showAiDrawer,
+    showSearchBar,
+    showTypographyMobile,
+    showTocMobile,
+    closeReadmeReader,
+    settings.readerFontSize,
+    updateSettings,
+  ]);
 
   const activeMarkdown = useMemo(() => {
     if (!bundle) return '';
@@ -485,6 +533,37 @@ export function ReadmeReaderModal() {
     };
   }, [renderedHtml, repo?.id, showToast]);
 
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || !processed) return [];
+    const results: Array<{
+      sectionIndex: number;
+      tocIndex: number;
+      heading: string;
+      anchor: string;
+      snippet: string;
+    }> = [];
+    for (const sec of processed.sections) {
+      const hay = `${sec.heading}\n${sec.markdown}`;
+      const idx = hay.toLowerCase().indexOf(q);
+      if (idx === -1) continue;
+      const start = Math.max(0, idx - 36);
+      const end = Math.min(hay.length, idx + q.length + 64);
+      const snippet = hay.slice(start, end).replace(/\s+/g, ' ').trim();
+      const tocIdx = processed.toc.findIndex((t) => t.sectionIndex === sec.index);
+      const tocEntry = tocIdx >= 0 ? processed.toc[tocIdx] : null;
+      results.push({
+        sectionIndex: sec.index,
+        tocIndex: tocIdx,
+        heading: sec.heading || '文档开头',
+        anchor: tocEntry?.anchor ?? '',
+        snippet,
+      });
+      if (results.length >= 16) break;
+    }
+    return results;
+  }, [searchQuery, processed]);
+
   if (!repo) return null;
 
   const safeRepoUrl = isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : null;
@@ -524,6 +603,7 @@ export function ReadmeReaderModal() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={`${repo.id} README 阅读器`}
@@ -583,6 +663,31 @@ export function ReadmeReaderModal() {
               {useChinese ? '官方中文' : '切回中文'}
             </button>
           )}
+
+          {/* In-README Quick Search */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSearchBar((v) => {
+                const next = !v;
+                if (next) window.setTimeout(() => searchInputRef.current?.focus(), 20);
+                else setSearchQuery('');
+                return next;
+              });
+            }}
+            aria-label="在文档中查找"
+            aria-expanded={showSearchBar}
+            title="在 README 中快速查找章节与关键词 (Ctrl/Cmd + F)"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
+            style={{
+              borderColor: showSearchBar ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: showSearchBar ? 'var(--gw-accent-soft)' : 'transparent',
+              color: showSearchBar ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">查找</span>
+          </button>
 
           {/* Force Refresh README */}
           <button
@@ -738,6 +843,90 @@ export function ReadmeReaderModal() {
           />
         </div>
       </header>
+
+      {/* In-README Quick Search Bar */}
+      {showSearchBar && (
+        <div
+          className="border-b px-3 py-2.5 sm:px-5"
+          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+        >
+          <div className="mx-auto flex max-w-3xl items-center gap-2">
+            <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--gw-accent)' }} />
+            <input
+              ref={searchInputRef}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="在当前 README 章节中检索关键词（回车或点击跳转）…"
+              aria-label="在 README 中检索"
+              className="min-w-0 flex-1 bg-transparent text-xs outline-none sm:text-sm"
+              style={{ color: 'var(--gw-ink-primary)' }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && searchMatches.length > 0) {
+                  e.preventDefault();
+                  const first = searchMatches[0];
+                  if (first.tocIndex >= 0) {
+                    scrollToHeading(first.tocIndex, first.anchor, first.heading);
+                  } else {
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }
+              }}
+            />
+            {searchQuery && (
+              <span className="shrink-0 text-[11px] font-bold" style={{ color: 'var(--gw-ink-muted)' }}>
+                {searchMatches.length} 处匹配
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowSearchBar(false);
+                setSearchQuery('');
+              }}
+              aria-label="关闭文档查找"
+              className="rounded-lg p-1 hover:opacity-80"
+              style={{ color: 'var(--gw-ink-muted)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {searchQuery.trim() && (
+            <div className="mx-auto mt-2 max-h-44 max-w-3xl space-y-1 overflow-y-auto">
+              {searchMatches.length === 0 ? (
+                <div className="py-2 text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+                  未在当前文档中找到「{searchQuery}」
+                </div>
+              ) : (
+                searchMatches.map((m) => (
+                  <button
+                    key={`${m.sectionIndex}-${m.heading}`}
+                    type="button"
+                    onClick={() => {
+                      if (m.tocIndex >= 0) {
+                        scrollToHeading(m.tocIndex, m.anchor, m.heading);
+                      } else {
+                        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
+                    className="block w-full rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:opacity-85"
+                    style={{
+                      borderColor: 'var(--gw-border)',
+                      backgroundColor: 'var(--gw-canvas)',
+                    }}
+                  >
+                    <div className="truncate text-xs font-bold" style={{ color: 'var(--gw-accent)' }}>
+                      § {m.heading}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                      {m.snippet}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main reader layout */}
       <div className="relative flex min-h-0 flex-1">

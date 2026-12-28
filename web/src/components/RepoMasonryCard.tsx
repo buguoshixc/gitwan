@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Star } from 'lucide-react';
 import type { RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
 import { CoverImage } from './CoverImage';
 
-export function RepoMasonryCard({
+export const RepoMasonryCard = memo(function RepoMasonryCard({
   repo,
   onOpen,
   onTopicClick,
@@ -48,26 +48,24 @@ export function RepoMasonryCard({
 
   return (
     <article
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpen(repo)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen(repo);
-        }
-      }}
-      className="gw-card-interactive group cursor-pointer overflow-hidden rounded-[14px] border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gw-accent)]"
+      className="gw-card-interactive group relative overflow-hidden rounded-[14px] border focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--gw-accent)]"
       style={{
         backgroundColor: 'var(--gw-card)',
         borderColor: 'var(--gw-border)',
         boxShadow: 'var(--gw-shadow)',
       }}
     >
+      {/* Stretched semantic button for opening repo detail (avoids nested interactive elements) */}
+      <button
+        type="button"
+        onClick={() => onOpen(repo)}
+        aria-label={`查看开源项目 ${repo.id}：${displayTitle}`}
+        className="absolute inset-0 z-0 cursor-pointer rounded-[14px] focus:outline-none"
+      />
+
       {/* Cover image or dynamic geek poster */}
       <div
-        className="relative w-full overflow-hidden"
+        className="pointer-events-none relative z-[1] w-full overflow-hidden"
         style={{ aspectRatio: String(clampedAspect), backgroundColor: 'var(--gw-chip-bg)' }}
       >
         <CoverImage src={coverUrl} alt={repo.name} fallback={<GeekPoster repo={repo} compact />} />
@@ -104,7 +102,7 @@ export function RepoMasonryCard({
       </div>
 
       {/* Bottom restrained geek typography */}
-      <div className="p-2.5 sm:p-3">
+      <div className="pointer-events-none relative z-[1] p-2.5 sm:p-3">
         <h3
           className="line-clamp-2 text-[13.5px] font-bold leading-snug"
           style={{ color: 'var(--gw-ink-primary)' }}
@@ -139,11 +137,8 @@ export function RepoMasonryCard({
               <button
                 key={tag}
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onTopicClick?.(tag);
-                }}
-                className="max-w-full truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-80"
+                onClick={() => onTopicClick?.(tag)}
+                className="pointer-events-auto relative z-10 max-w-full truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-80"
                 style={{
                   backgroundColor: 'var(--gw-chip-bg)',
                   color: 'var(--gw-ink-muted)',
@@ -182,11 +177,8 @@ export function RepoMasonryCard({
           <button
             type="button"
             aria-label={isStarred ? '取消标星' : '标星'}
-            onClick={(e) => {
-              e.stopPropagation();
-              void toggleStar(repo);
-            }}
-            className="rounded-full p-1 transition-transform active:scale-90"
+            onClick={() => void toggleStar(repo)}
+            className="pointer-events-auto relative z-10 rounded-full p-1 transition-transform active:scale-90"
             style={{ color: isStarred ? '#F59E0B' : 'var(--gw-ink-muted)' }}
           >
             <Star className={`h-4 w-4 ${isStarred ? 'fill-amber-500 text-amber-500' : ''}`} />
@@ -195,4 +187,4 @@ export function RepoMasonryCard({
       </div>
     </article>
   );
-}
+});

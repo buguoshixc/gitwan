@@ -3,6 +3,7 @@ import {
   Bookmark,
   BookOpen,
   Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   DownloadCloud,
@@ -54,6 +55,7 @@ export function DailyPage() {
     toggleStar,
     isReadLater,
     toggleReadLater,
+    isRepoRead,
     cacheRepos,
     saveOfflineReadme,
     openRepoDetail,
@@ -149,6 +151,8 @@ export function DailyPage() {
   const hasNewer = currentIndex > 0;
   const hasOlder = currentIndex !== -1 && currentIndex < availableDates.length - 1;
   const briefingItems = briefing?.items ?? [];
+  const readCount = briefingItems.filter((r) => isRepoRead(r.id)).length;
+  const readPct = briefingItems.length > 0 ? Math.round((readCount / briefingItems.length) * 100) : 0;
 
   // Keyboard ArrowLeft / ArrowRight date navigation on Daily page
   useEffect(() => {
@@ -363,9 +367,38 @@ export function DailyPage() {
               className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
               style={{ borderColor: 'var(--gw-border)' }}
             >
-              <span className="text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
-                本期精选 {briefingItems.length} 个高潜力开源项目
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
+                  本期精选 {briefingItems.length} 个高潜力开源项目
+                </span>
+                {briefingItems.length > 0 && (
+                  <span
+                    className="inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                    style={{
+                      borderColor: 'var(--gw-border)',
+                      backgroundColor: 'var(--gw-canvas)',
+                      color: readCount === briefingItems.length ? 'var(--gw-success)' : 'var(--gw-ink-secondary)',
+                    }}
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    已读 {readCount} / {briefingItems.length}
+                    <span
+                      aria-hidden="true"
+                      className="inline-block h-1.5 w-12 overflow-hidden rounded-full"
+                      style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                    >
+                      <span
+                        className="block h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${readPct}%`,
+                          backgroundColor:
+                            readCount === briefingItems.length ? 'var(--gw-success)' : 'var(--gw-accent)',
+                        }}
+                      />
+                    </span>
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void handleOfflineCacheAll()}
@@ -428,6 +461,7 @@ export function DailyPage() {
           {briefingItems.map((repo: RepoItem, idx: number) => {
             const isStarred = starredIds.has(repo.id);
             const inReadLater = isReadLater(repo.id);
+            const alreadyRead = isRepoRead(repo.id);
             const hasCover =
               !failedImages[repo.id] &&
               repo.coverType !== 'poster' &&
@@ -440,26 +474,23 @@ export function DailyPage() {
             return (
               <article
                 key={repo.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => openRepoDetail(repo)}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    openRepoDetail(repo);
-                  }
-                }}
-                className="gw-card-interactive group grid cursor-pointer overflow-hidden rounded-2xl border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gw-accent)] md:grid-cols-[290px_1fr]"
+                className="gw-card-interactive group relative grid overflow-hidden rounded-2xl border focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--gw-accent)] md:grid-cols-[290px_1fr]"
                 style={{
                   backgroundColor: 'var(--gw-card)',
                   borderColor: 'var(--gw-border)',
                   boxShadow: 'var(--gw-shadow)',
                 }}
               >
+                <button
+                  type="button"
+                  onClick={() => openRepoDetail(repo)}
+                  aria-label={`查看每日早报项目 #${idx + 1} ${repo.id}：${repo.zhTitle || repo.name}`}
+                  className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus:outline-none"
+                />
+
                 {/* Left cover */}
                 <div
-                  className="relative aspect-[16/10] w-full overflow-hidden md:aspect-auto md:h-full"
+                  className="pointer-events-none relative z-[1] aspect-[16/10] w-full overflow-hidden md:aspect-auto md:h-full"
                   style={{ backgroundColor: 'var(--gw-chip-bg)' }}
                 >
                   {coverUrl && isSafeHttpUrl(coverUrl) ? (
@@ -487,11 +518,16 @@ export function DailyPage() {
                         <Flame className="h-3 w-3" /> 热度再起
                       </span>
                     )}
+                    {alreadyRead && (
+                      <span className="inline-flex items-center gap-0.5 rounded-lg bg-emerald-600/85 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md">
+                        <CheckCircle2 className="h-3 w-3" /> 已读
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 {/* Right editorial body */}
-                <div className="flex flex-col justify-between p-4 sm:p-5">
+                <div className="pointer-events-none relative z-[1] flex flex-col justify-between p-4 sm:p-5">
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
@@ -546,16 +582,13 @@ export function DailyPage() {
 
                   {/* Card Actions */}
                   <div
-                    className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                    className="pointer-events-auto relative z-10 mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
                     style={{ borderColor: 'var(--gw-border)' }}
                   >
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void toggleStar(repo);
-                        }}
+                        onClick={() => void toggleStar(repo)}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
                         style={{
                           borderColor: isStarred ? '#F59E0B' : 'var(--gw-border)',
@@ -567,10 +600,7 @@ export function DailyPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleReadLater(repo);
-                        }}
+                        onClick={() => toggleReadLater(repo)}
                         className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
                         style={{
                           borderColor: inReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -584,10 +614,7 @@ export function DailyPage() {
 
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openReadmeReader(repo);
-                      }}
+                      onClick={() => openReadmeReader(repo)}
                       className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
                       style={{ backgroundColor: 'var(--gw-accent-solid)' }}
                     >

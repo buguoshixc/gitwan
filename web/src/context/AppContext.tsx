@@ -90,6 +90,8 @@ interface AppContextValue {
   readLaterIds: string[];
   isReadLater: (repoId: string) => boolean;
   toggleReadLater: (repo: RepoItem) => void;
+  readRepoIds: Set<string>;
+  isRepoRead: (repoId: string) => boolean;
   collections: LocalCollection[];
   isRepoInCollection: (collectionId: string, repoId: string) => boolean;
   createCollection: (name: string) => LocalCollection;
@@ -168,6 +170,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [starredList, setStarredList] = useState<string[]>(() => storage.getStarredIds());
   const [followedList, setFollowedList] = useState<string[]>(() => storage.getFollowedLogins());
   const [readLaterIds, setReadLaterIds] = useState<string[]>(() => storage.getReadLaterIds());
+  const [readRepoList, setReadRepoList] = useState<string[]>(() => storage.getReadRepoIds());
   const [collections, setCollections] = useState<LocalCollection[]>(() => storage.getCollections());
   const [notes, setNotes] = useState<Record<string, { content: string; updatedAt: number }>>(() =>
     storage.getNotes(),
@@ -685,8 +688,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const starredIds = useMemo<Set<string>>(() => new CaseInsensitiveSet(starredList), [starredList]);
   const followedLogins = useMemo<Set<string>>(() => new CaseInsensitiveSet(followedList), [followedList]);
   const readLaterSet = useMemo<Set<string>>(() => new CaseInsensitiveSet(readLaterIds), [readLaterIds]);
+  const readRepoIds = useMemo<Set<string>>(() => new CaseInsensitiveSet(readRepoList), [readRepoList]);
 
   const isReadLater = useCallback((repoId: string) => readLaterSet.has(repoId), [readLaterSet]);
+  const isRepoRead = useCallback((repoId: string) => readRepoIds.has(repoId), [readRepoIds]);
 
   const isRepoInCollection = useCallback(
     (collectionId: string, repoId: string) => {
@@ -1021,6 +1026,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (repo: RepoItem) => {
       cacheRepos([repo]);
       trackInterest(repo, 1.0);
+      setReadRepoList(storage.markRepoRead(repo.id));
       setActiveReaderRepo(null);
       setActiveDetailRepo(repo);
 
@@ -1061,6 +1067,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (repo: RepoItem) => {
       cacheRepos([repo]);
       trackInterest(repo, 2.5);
+      setReadRepoList(storage.markRepoRead(repo.id));
       setActiveReaderRepo(repo);
 
       const nextHash = `#/repo/${repo.id}/readme`;
@@ -1194,6 +1201,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     readLaterIds,
     isReadLater,
     toggleReadLater,
+    readRepoIds,
+    isRepoRead,
     collections,
     isRepoInCollection,
     createCollection,

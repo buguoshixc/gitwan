@@ -19,6 +19,7 @@ import {
 import type { RepoItem, ThemeKind } from '../types/gitwan';
 import { BUILT_IN_STACKS, formatCompactNumber } from '../lib/constants';
 import { exportLocalBackup } from '../lib/backup';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { useApp } from '../context/AppContext';
 
 interface PaletteCommand {
@@ -94,6 +95,9 @@ export function CommandPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(dialogRef, open, false);
 
   useEffect(() => {
     if (!open) return;
@@ -373,6 +377,7 @@ export function CommandPalette({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="极客命令面板"

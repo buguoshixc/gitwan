@@ -29,6 +29,7 @@ import {
   rewriteImageUrl,
 } from '../lib/constants';
 import { isSafeHttpUrl } from '../lib/safeHtml';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { aiComplete } from '../lib/aiClient';
 import { fetchOwnerRepos } from '../lib/githubApi';
 import { buildShareUrl } from '../lib/router';
@@ -81,9 +82,12 @@ export function RepoDetailModal() {
   const ownerReposReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const repo = activeDetailRepo;
   activeRepoIdRef.current = repo?.id ?? null;
+
+  useFocusTrap(dialogRef, Boolean(repo && !activeReaderRepo && !lightboxOpen), true);
 
   const allImages = useMemo(() => {
     if (!repo) return [];
@@ -271,6 +275,7 @@ export function RepoDetailModal() {
   return (
     <>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={repo.id}

@@ -4,12 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  buildRssFeedXml,
   buildStaticSite,
+  escapeXml,
   getIsoWeek,
+  isValidIsoDate,
+  mergeRepoLists,
   selectDailyItems,
   validateStaticBundle,
 } from '../src/build_static.js';
 import {
+  buildFallbackEnrichment,
   chunkArray,
   enrichCandidatesBatch,
   generateDailySummary,
@@ -18,9 +23,16 @@ import {
 import {
   extractCustomSocialPreview,
   extractReadmeImages,
+  parseDimensionAttr,
   resolveCoverMedia,
 } from '../src/extract_media.js';
-import { classifyStack, parseTrendingHtml } from '../src/fetch_github.js';
+import {
+  buildStackSearchJobs,
+  classifyStack,
+  fetchGitHubCandidates,
+  mergeRepoCandidate,
+  parseTrendingHtml,
+} from '../src/fetch_github.js';
 import type { HistoryIndexJson, RawRepoCandidate, RepoCardItem, StackConfig } from '../src/types.js';
 
 const stacks: StackConfig[] = JSON.parse(
@@ -127,18 +139,111 @@ test('classifyStack maps repos to the 8 built-in stacks', () => {
   );
 });
 
-test('resolveLlmProvider follows custom > github-models > fallback priority', () => {
-  const custom = resolveLlmProvider({ LLM_API_KEY: 'sk-test', LLM_BASE_URL: 'https://api.deepseek.com/v1', LLM_MODEL: 'deepseek-chat', GITHUB_TOKEN: 'ghs_x' });
+test('resolveLlmProvider follows custom > explicit GITHUB_MODELS_ENDPOINT > fallback priority', () => {
+  const custom = resolveLlmProvider({
+    LLM_API_KEY: 'sk-test',
+    LLM_BASE_URL: 'https://api.deepseek.com/v1',
+    LLM_MODEL: 'deepseek-chat',
+    GITHUB_TOKEN: 'ghs_x',
+    GITHUB_MODELS_ENDPOINT: 'https://models.example.internal/chat/completions',
+  });
   assert.equal(custom.name, 'custom');
   assert.equal(custom.endpoint, 'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(custom.model, 'deepseek-chat');
 
-  const ghModels = resolveLlmProvider({ GITHUB_TOKEN: 'ghs_token' });
+  const customFullPath = resolveLlmProvider({
+    LLM_API_KEY: 'sk-test',
+    LLM_BASE_URL: 'https://api.example.com/v1/chat/completions/',
+  });
+  assert.equal(customFullPath.endpoint, 'https://api.example.com/v1/chat/completions');
+  assert.equal(customFullPath.model, 'gpt-4o-mini');
+
+  // Retired GitHub Models: GITHUB_TOKEN alone MUST resolve to fallback
+  const tokenOnly = resolveLlmProvider({ GITHUB_TOKEN: 'ghs_token' });
+  assert.equal(tokenOnly.name, 'fallback');
+  assert.equal(tokenOnly.endpoint, '');
+
+  // Explicit GITHUB_MODELS_ENDPOINT + GITHUB_TOKEN opts in
+  const ghModels = resolveLlmProvider({
+    GITHUB_TOKEN: 'ghs_token',
+    GITHUB_MODELS_ENDPOINT: 'https://custom-models.example.com/chat/completions',
+  });
   assert.equal(ghModels.name, 'github-models');
+  assert.equal(ghModels.endpoint, 'https://custom-models.example.com/chat/completions');
   assert.equal(ghModels.model, 'openai/gpt-4o-mini');
+
+  // SKIP_GITHUB_MODELS=1 disables github-models even when endpoint is configured
+  const skipped = resolveLlmProvider({
+    GITHUB_TOKEN: 'ghs_token',
+    GITHUB_MODELS_ENDPOINT: 'https://custom-models.example.com/chat/completions',
+    SKIP_GITHUB_MODELS: '1',
+  });
+  assert.equal(skipped.name, 'fallback');
 
   const fallback = resolveLlmProvider({});
   assert.equal(fallback.name, 'fallback');
   assert.equal(chunkArray([1, 2, 3, 4, 5], 2).length, 3);
+});
+
+test('buildFallbackEnrichment cleans markdown/HTML/URLs, trims at word boundaries, and builds highlights', () => {
+  const baseCand: RawRepoCandidate = {
+    id: 'acme/super-engine',
+    name: 'super-engine',
+    owner: 'acme',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars: 4200,
+    starsDelta24h: 185,
+    forks: 90,
+    language: 'Rust',
+    license: 'Apache-2.0',
+    topics: ['rust', 'engine', 'ai'],
+    category: 'rust-sys',
+    desc: 'A **blazingly fast** <em>distributed</em> runtime https://example.com/docs for [cloud-native](https://cloud.example.com) `workloads` and edge orchestration',
+    htmlUrl: 'https://github.com/acme/super-engine',
+    trendingSource: 'trending_daily',
+  };
+
+  const enriched = buildFallbackEnrichment(baseCand);
+  assert.equal(enriched.aiEnriched, false);
+  assert.ok(enriched.zhTitle.startsWith('super-engine · '));
+  assert.ok(enriched.zhTitle.length <= 64);
+  assert.ok(enriched.zhTitle.endsWith('…'));
+  assert.ok(!enriched.zhTitle.includes('**'));
+  assert.ok(!enriched.zhTitle.includes('<em>'));
+  assert.ok(!enriched.zhTitle.includes('https://'));
+  assert.ok(!enriched.painPoint.includes('https://'));
+  assert.ok(!enriched.painPoint.includes('<em>'));
+  assert.ok(enriched.painPoint.includes('blazingly fast'));
+  assert.ok(enriched.painPoint.includes('cloud-native'));
+  assert.deepEqual(enriched.highlights, ['今日 +185 ★', 'Rust', 'Apache-2.0 协议']);
+
+  // Fallback with empty description and no delta -> language + topic highlights
+  const emptyDesc = buildFallbackEnrichment({
+    ...baseCand,
+    name: 'tiny-kit',
+    desc: '   https://only-a-url.example.com   ',
+    starsDelta24h: 0,
+    language: 'Go',
+    license: null,
+    topics: ['cli', 'devtools'],
+  });
+  assert.equal(emptyDesc.aiEnriched, false);
+  assert.equal(emptyDesc.zhTitle, 'tiny-kit · Go 开源项目');
+  assert.deepEqual(emptyDesc.highlights, ['Go', '#cli', '#devtools']);
+
+  // Fallback with no language/license/topics/delta -> default highlight
+  const bare = buildFallbackEnrichment({
+    ...baseCand,
+    name: 'mystery',
+    desc: '',
+    starsDelta24h: 0,
+    language: null,
+    license: null,
+    topics: [],
+  });
+  assert.equal(bare.zhTitle, 'mystery · Open Source 开源项目');
+  assert.deepEqual(bare.highlights, ['GitHub 热门开源项目']);
 });
 
 test('selectDailyItems enforces 14-day cooldown and exempts 2x star surge', () => {
@@ -190,7 +295,7 @@ test('selectDailyItems enforces 14-day cooldown and exempts 2x star surge', () =
   assert.ok(ids.includes('acme/fresh'));
 });
 
-test('buildStaticSite and validateStaticBundle emit blueprint-compliant JSON files', async () => {
+test('buildStaticSite and validateStaticBundle emit blueprint-compliant JSON files and RSS feed.xml', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-pipeline-test-'));
   try {
     const candidates: RawRepoCandidate[] = stacks.map((s, idx) => ({
@@ -256,8 +361,482 @@ test('buildStaticSite and validateStaticBundle emit blueprint-compliant JSON fil
     assert.equal(manifest.latestDaily, '2026-12-26');
     assert.equal(manifest.feedWeeks[0], getIsoWeek('2026-12-26'));
     assert.equal(manifest.stacks.length, 8);
+
+    const feedXml = fs.readFileSync(path.join(tmpDir, 'feed.xml'), 'utf8');
+    assert.ok(feedXml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+    assert.ok(feedXml.includes('xmlns:atom="http://www.w3.org/2005/Atom"'));
+    assert.ok(feedXml.includes('<atom:link href="https://buguoshixc.github.io/gitwan/feed.xml" rel="self" type="application/rss+xml" />'));
+    assert.ok(feedXml.includes('<title>GitWan（极玩开源）每日开源早报</title>'));
+    assert.ok(feedXml.includes('<guid isPermaLink="false">gitwan:2026-12-26:org/repo-ai</guid>'));
+    assert.ok(feedXml.includes('https://buguoshixc.github.io/gitwan/#/repo/org/repo-ai'));
+
+    const indexHtml = fs.readFileSync(path.join(tmpDir, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('<a href="./feed.xml">feed.xml (RSS)</a>'));
+
     validateStaticBundle(tmpDir);
+
+    // Corrupting feed.xml should fail validateStaticBundle
+    fs.writeFileSync(path.join(tmpDir, 'feed.xml'), '<html>not rss</html>', 'utf8');
+    assert.throws(() => validateStaticBundle(tmpDir), /Invalid feed\.xml/);
+
+    fs.unlinkSync(path.join(tmpDir, 'feed.xml'));
+    assert.throws(() => validateStaticBundle(tmpDir), /Missing feed\.xml/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('buildRssFeedXml properly escapes XML special characters and supports custom siteUrl', () => {
+  assert.equal(escapeXml(`A & B <C> "D" 'E'`), 'A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos;');
+
+  const xml = buildRssFeedXml({
+    date: '2026-12-28',
+    updatedAt: '2026-12-28T06:30:00Z',
+    siteUrl: 'https://gitwan.example.com/',
+    dailyHeadline: 'AI & Rust <2026>',
+    dailySummary: 'Fast "safe" & \'modern\' tools',
+    stacks,
+    dailyItems: [
+      {
+        id: 'acme/fast&safe',
+        name: 'fast&safe',
+        owner: 'acme',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+        defaultBranch: 'main',
+        stars: 1234,
+        starsDelta24h: 99,
+        language: 'C++',
+        topics: ['cpp'],
+        category: 'rust-sys',
+        zhTitle: 'Fast <C++> & "Rust" Engine',
+        painPoint: 'Solves A < B & C > D latency',
+        highlights: ['<1ms', 'Zero & Copy'],
+        desc: 'Raw desc',
+        images: [],
+        coverType: 'poster',
+        aspectHint: 1.0,
+        htmlUrl: 'https://github.com/acme/fast&safe',
+      },
+    ],
+  });
+
+  assert.ok(xml.includes('<link>https://gitwan.example.com/</link>'));
+  assert.ok(xml.includes('<atom:link href="https://gitwan.example.com/feed.xml" rel="self" type="application/rss+xml" />'));
+  assert.ok(xml.includes('<title>Fast &lt;C++&gt; &amp; &quot;Rust&quot; Engine</title>'));
+  assert.ok(xml.includes('Solves A &lt; B &amp; C &gt; D latency'));
+  assert.ok(xml.includes('&lt;1ms · Zero &amp; Copy'));
+  assert.ok(xml.includes('<guid isPermaLink="false">gitwan:2026-12-28:acme/fast&amp;safe</guid>'));
+  assert.ok(xml.includes('https://gitwan.example.com/#/repo/acme/fast&amp;safe'));
+  assert.ok(!xml.includes('<C++>'));
+});
+
+test('extractReadmeImages keeps percentage widths, strips code/comments, encodes paths, and handles icon-named repos', () => {
+  assert.equal(parseDimensionAttr('<img src="a.png" width="100%" />', 'width'), undefined);
+  assert.equal(parseDimensionAttr('<img src="a.png" width="80%" />', 'width'), undefined);
+  assert.equal(parseDimensionAttr('<img src="a.png" width="32px" />', 'width'), 32);
+
+  const readme = `
+\`\`\`markdown
+![Fake In Code](https://cdn.example.com/fake-code.png)
+\`\`\`
+<!-- <img src="https://cdn.example.com/commented.png" width="800" /> -->
+<img src="./docs/hero.png" width="100%" alt="Full width hero" />
+![Paren Shot](./docs/ui(v2).png)
+![Space Shot](./docs/My Screenshot.png)
+![Ref Shot][demo-ref]
+![Unsafe HTTP](http://example.com/cleartext.png)
+![Unsafe JS](javascript:alert(1))
+![Unsafe Data](DATA:image/png;base64,AAAA)
+![Video](https://cdn.example.com/clip.mp4)
+
+[demo-ref]: ./media/ref-shot.webp
+`;
+
+  // Repo owned by `lucide-icons` must NOT be falsely filtered by BLOCKED_PATH_PATTERNS
+  const images = extractReadmeImages(readme, 'lucide-icons', 'lucide', 'main');
+  assert.deepEqual(images, [
+    'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/ui(v2).png',
+    'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/My%20Screenshot.png',
+    'https://raw.githubusercontent.com/lucide-icons/lucide/main/media/ref-shot.webp',
+    'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/hero.png',
+  ]);
+});
+
+test('extractCustomSocialPreview strictly validates https hostname and rejects spoofed URLs', () => {
+  const spoofed = `<meta property="og:image" content="https://evil.com/repository-images.githubusercontent.com/x.png" />`;
+  assert.equal(extractCustomSocialPreview(spoofed), null);
+
+  const httpOnly = `<meta property="og:image" content="http://repository-images.githubusercontent.com/1/2" />`;
+  assert.equal(extractCustomSocialPreview(httpOnly), null);
+
+  const valid = `<meta property="og:image" content="https://repository-images.githubusercontent.com/42/card?a=1&amp;b=2" />`;
+  assert.equal(
+    extractCustomSocialPreview(valid),
+    'https://repository-images.githubusercontent.com/42/card?a=1&b=2',
+  );
+});
+
+test('classifyStack uses word boundaries and mergeRepoCandidate preserves higher source priority', () => {
+  // "client" / "click" must not trigger productivity's "cli"; "storage" must not trigger ai's "rag"
+  assert.equal(
+    classifyStack(
+      {
+        name: 'fast-http-client',
+        desc: 'High performance distributed storage server with click metrics',
+        language: 'Go',
+        topics: ['database'],
+      },
+      stacks,
+    ),
+    'backend',
+  );
+
+  const new7d: RawRepoCandidate = {
+    id: 'acme/rocket',
+    name: 'rocket',
+    owner: 'acme',
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars: 300,
+    starsDelta24h: 120,
+    forks: 25,
+    language: 'Rust',
+    license: 'MIT',
+    topics: ['rust', 'compiler'],
+    category: 'rust-sys',
+    desc: 'Fast compiler',
+    htmlUrl: 'https://github.com/acme/rocket',
+    trendingSource: 'new_7d',
+  };
+  const stackHit: RawRepoCandidate = {
+    ...new7d,
+    stars: 310,
+    starsDelta24h: 0,
+    forks: 0,
+    license: null,
+    category: 'ai',
+    trendingSource: 'stack',
+  };
+
+  const merged = mergeRepoCandidate(new7d, stackHit);
+  assert.equal(merged.trendingSource, 'new_7d');
+  assert.equal(merged.stars, 310);
+  assert.equal(merged.starsDelta24h, 120);
+  assert.equal(merged.forks, 25);
+  assert.equal(merged.license, 'MIT');
+  assert.equal(merged.category, 'rust-sys');
+
+  const jobs = buildStackSearchJobs(stacks, '2026-12-01', 15);
+  assert.equal(jobs.length, stacks.reduce((sum, s) => sum + s.queries.length, 0));
+  assert.ok(jobs.some((j) => j.query.includes('topic:ai-agent')));
+  assert.ok(jobs.some((j) => j.query.includes('language:Zig')));
+});
+
+test('fetchGitHubCandidates excludes hydrated archived/fork trending repos instead of falling back', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('github.com/trending?since=daily')) {
+      return new Response(
+        `<article class="Box-row">
+          <h2><a href="/acme/archived-repo">acme / archived-repo</a></h2>
+          <p>Old archived project</p>
+          <a href="/acme/archived-repo/stargazers">500</a>
+          <span class="float-sm-right">50 stars today</span>
+        </article>
+        <article class="Box-row">
+          <h2><a href="/acme/live-repo">acme / live-repo</a></h2>
+          <p>Active Rust compiler</p>
+          <a href="/acme/live-repo/stargazers">900</a>
+          <span class="float-sm-right">90 stars today</span>
+        </article>`,
+        { status: 200 },
+      );
+    }
+    if (url.includes('github.com/trending?since=weekly')) {
+      return new Response('', { status: 200 });
+    }
+    if (url.endsWith('/repos/acme/archived-repo')) {
+      return new Response(
+        JSON.stringify({
+          full_name: 'acme/archived-repo',
+          name: 'archived-repo',
+          owner: { login: 'acme', avatar_url: 'https://avatars.githubusercontent.com/u/1' },
+          stargazers_count: 500,
+          language: 'Rust',
+          description: 'Old archived project',
+          html_url: 'https://github.com/acme/archived-repo',
+          archived: true,
+          fork: false,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/repos/acme/live-repo')) {
+      return new Response(
+        JSON.stringify({
+          full_name: 'acme/live-repo',
+          name: 'live-repo',
+          owner: { login: 'acme', avatar_url: 'https://avatars.githubusercontent.com/u/1' },
+          stargazers_count: 900,
+          language: 'Rust',
+          description: 'Active Rust compiler',
+          html_url: 'https://github.com/acme/live-repo',
+          archived: false,
+          fork: false,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/search/repositories')) {
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const candidates = await fetchGitHubCandidates(stacks.slice(0, 1), {
+      token: 'test-token',
+      maxPerSearch: 5,
+      maxTotalCandidates: 10,
+    });
+    const ids = candidates.map((c) => c.id);
+    assert.ok(!ids.includes('acme/archived-repo'));
+    assert.ok(ids.includes('acme/live-repo'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('enrichCandidatesBatch sanitizes fields, retries 400 without response_format, and circuit-breaks on 401/404/non-JSON/ENOTFOUND', async () => {
+  const originalFetch = globalThis.fetch;
+  const cands: RawRepoCandidate[] = [
+    {
+      id: 'acme/one',
+      name: 'one',
+      owner: 'acme',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+      defaultBranch: 'main',
+      stars: 200,
+      starsDelta24h: 10,
+      forks: 5,
+      language: 'Rust',
+      license: 'MIT',
+      topics: ['rust'],
+      category: 'rust-sys',
+      desc: 'First tool',
+      htmlUrl: 'https://github.com/acme/one',
+      trendingSource: 'new_7d',
+    },
+    {
+      id: 'acme/two',
+      name: 'two',
+      owner: 'acme',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+      defaultBranch: 'main',
+      stars: 250,
+      starsDelta24h: 20,
+      forks: 8,
+      language: 'Go',
+      license: 'MIT',
+      topics: ['golang'],
+      category: 'backend',
+      desc: 'Second tool',
+      htmlUrl: 'https://github.com/acme/two',
+      trendingSource: 'new_7d',
+    },
+  ];
+
+  // Case 1: 400 with response_format retries without response_format + whitespace/non-string safety
+  let callCount = 0;
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    callCount++;
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (body.response_format) {
+      return new Response('response_format not supported', { status: 400 });
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                items: [
+                  { id: 'acme/one', zhTitle: '   ', painPoint: 12345 },
+                  { id: 'acme/two', zhTitle: '高性能 Go 网关', painPoint: { bad: true }, highlights: ['低延迟', '  '] },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const provider = resolveLlmProvider({
+      LLM_API_KEY: 'sk-test',
+      LLM_BASE_URL: 'https://api.example.com/v1',
+      LLM_MODEL: 'custom-model',
+    });
+    const enriched = await enrichCandidatesBatch(cands, provider, 12, { batchDelayMs: 0 });
+    assert.equal(callCount, 2);
+    // Blank zhTitle falls back instead of becoming ""
+    assert.equal(enriched.get('acme/one')?.aiEnriched, false);
+    assert.ok((enriched.get('acme/one')?.zhTitle.trim().length ?? 0) > 0);
+    // Valid zhTitle kept, non-string painPoint safely falls back
+    assert.equal(enriched.get('acme/two')?.aiEnriched, true);
+    assert.equal(enriched.get('acme/two')?.zhTitle, '高性能 Go 网关');
+    assert.equal(enriched.get('acme/two')?.painPoint, 'Second tool');
+    assert.deepEqual(enriched.get('acme/two')?.highlights, ['低延迟']);
+
+    // Case 2: 401 circuit breaker stops remaining batches
+    let authCalls = 0;
+    globalThis.fetch = (async () => {
+      authCalls++;
+      return new Response('Unauthorized', { status: 401 });
+    }) as typeof fetch;
+    await enrichCandidatesBatch(cands, provider, 1, { batchDelayMs: 0 });
+    assert.equal(authCalls, 1);
+
+    // Case 3: 404 circuit breaker stops remaining batches immediately
+    let notFoundCalls = 0;
+    globalThis.fetch = (async () => {
+      notFoundCalls++;
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+    await enrichCandidatesBatch(cands, provider, 1, { batchDelayMs: 0 });
+    assert.equal(notFoundCalls, 1);
+
+    // Case 4: Non-JSON 200 response (e.g. HTML retirement page) stops remaining batches immediately
+    let htmlCalls = 0;
+    globalThis.fetch = (async () => {
+      htmlCalls++;
+      return new Response('<!doctype html><html><body>Retired</body></html>', { status: 200 });
+    }) as typeof fetch;
+    await enrichCandidatesBatch(cands, provider, 1, { batchDelayMs: 0 });
+    assert.equal(htmlCalls, 1);
+
+    // Case 5: DNS ENOTFOUND error aborts immediately without retrying remaining batches
+    let dnsCalls = 0;
+    globalThis.fetch = (async () => {
+      dnsCalls++;
+      const cause = Object.assign(new Error('getaddrinfo ENOTFOUND models.github.ai'), {
+        code: 'ENOTFOUND',
+      });
+      throw new TypeError('fetch failed', { cause });
+    }) as typeof fetch;
+    await enrichCandidatesBatch(cands, provider, 1, { batchDelayMs: 0 });
+    assert.equal(dnsCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('selectDailyItems handles same-day rerun & all-cooled fallback; buildStaticSite preserves latestDaily, newer week stats, and media', () => {
+  assert.equal(isValidIsoDate('2026-12-26'), true);
+  assert.equal(isValidIsoDate('2026-02-30'), false);
+  assert.equal(isValidIsoDate('../../evil'), false);
+
+  const mkItem = (id: string, stars: number, delta: number, category: string, coverType: 'readme' | 'poster' = 'poster'): RepoCardItem => ({
+    id,
+    name: id.split('/')[1],
+    owner: id.split('/')[0],
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars,
+    starsDelta24h: delta,
+    language: 'Rust',
+    topics: ['rust'],
+    category,
+    zhTitle: `Title ${id}`,
+    painPoint: 'Pain point',
+    highlights: ['Fast'],
+    desc: 'Desc',
+    images: coverType === 'readme' ? ['https://raw.githubusercontent.com/acme/a/main/shot.png'] : [],
+    coverType,
+    aspectHint: 1.0,
+    htmlUrl: `https://github.com/${id}`,
+    trendingSource: 'trending_daily',
+    aiEnriched: true,
+  });
+
+  // Same-day rerun (age === 0) must NOT self-cooldown
+  const sameDayHistory: HistoryIndexJson = {
+    updatedAt: '2026-12-26T00:00:00Z',
+    entries: {
+      'acme/today': { id: 'acme/today', lastFeaturedAt: '2026-12-26', starsAtFeatured: 1000 },
+    },
+  };
+  const sameDaySelected = selectDailyItems([mkItem('acme/today', 1000, 100, 'ai')], sameDayHistory, '2026-12-26', {
+    targetCount: 5,
+    cooldownDays: 14,
+  });
+  assert.deepEqual(sameDaySelected.map((i) => i.id), ['acme/today']);
+
+  // All-cooled pool falls back to oldest-featured instead of returning []
+  const allCooledHistory: HistoryIndexJson = {
+    updatedAt: '2026-12-25T00:00:00Z',
+    entries: {
+      'acme/older': { id: 'acme/older', lastFeaturedAt: '2026-12-16', starsAtFeatured: 1000 },
+      'acme/recent': { id: 'acme/recent', lastFeaturedAt: '2026-12-25', starsAtFeatured: 1000 },
+    },
+  };
+  const relaxed = selectDailyItems(
+    [mkItem('acme/recent', 1200, 100, 'ai'), mkItem('acme/older', 1100, 80, 'web')],
+    allCooledHistory,
+    '2026-12-26',
+    { targetCount: 1, cooldownDays: 14 },
+  );
+  assert.deepEqual(relaxed.map((i) => i.id), ['acme/older']);
+
+  // mergeRepoLists decays historical starsDelta24h and preserves prior cover image if incoming degrades to poster
+  const mergedList = mergeRepoLists(
+    [mkItem('acme/media', 1500, 0, 'ai', 'poster')],
+    [mkItem('acme/media', 1400, 400, 'ai', 'readme'), mkItem('acme/old-spike', 1000, 1000, 'ai', 'poster')],
+    10,
+  );
+  assert.equal(mergedList.find((i) => i.id === 'acme/media')?.coverType, 'readme');
+  assert.equal(mergedList.find((i) => i.id === 'acme/old-spike')?.starsDelta24h, 500);
+
+  // Historical backfill must keep manifest.latestDaily at newest date, and feed/latest.json must prefer newer week stats
+  const existingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-existing-'));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-out-'));
+  try {
+    buildStaticSite({
+      date: '2026-12-26',
+      outDir: existingDir,
+      stacks,
+      allItems: [mkItem('acme/shared', 5000, 200, 'ai', 'readme')],
+      dailyItems: [mkItem('acme/shared', 5000, 200, 'ai', 'readme')],
+      dailyHeadline: 'Headline 26',
+      dailySummary: 'Summary 26',
+      updatedHistory: { updatedAt: '2026-12-26T00:00:00Z', entries: {} },
+    });
+
+    const manifest = buildStaticSite({
+      date: '2026-12-18', // older week & older date backfill
+      outDir,
+      existingDir,
+      stacks,
+      allItems: [mkItem('acme/shared', 1200, 10, 'ai', 'poster')],
+      dailyItems: [mkItem('acme/shared', 1200, 10, 'ai', 'poster')],
+      dailyHeadline: 'Headline 18',
+      dailySummary: 'Summary 18',
+      updatedHistory: { updatedAt: '2026-12-26T00:00:00Z', entries: {} },
+    });
+
+    assert.equal(manifest.latestDaily, '2026-12-26');
+    const latestJson = JSON.parse(fs.readFileSync(path.join(outDir, 'feed', 'latest.json'), 'utf8')) as {
+      items: RepoCardItem[];
+    };
+    assert.equal(latestJson.items.find((i) => i.id === 'acme/shared')?.stars, 5000);
+    const rssXml = fs.readFileSync(path.join(outDir, 'feed.xml'), 'utf8');
+    assert.ok(rssXml.includes('Headline 26'));
+    validateStaticBundle(outDir);
+  } finally {
+    fs.rmSync(existingDir, { recursive: true, force: true });
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
 });

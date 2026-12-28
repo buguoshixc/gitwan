@@ -19,6 +19,7 @@ concurrency:
 jobs:
   build-and-deploy-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout main repository
         uses: actions/checkout@v4
@@ -57,12 +58,14 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: Typecheck & build web app
+      - name: Test, typecheck & build web app
         working-directory: web
         env:
           VITE_OAUTH_WORKER_URL: ${{ vars.VITE_OAUTH_WORKER_URL }}
           VITE_GITHUB_OAUTH_CLIENT_ID: ${{ vars.VITE_GITHUB_OAUTH_CLIENT_ID }}
-        run: npm run build
+        run: |
+          npm test --if-present
+          npm run build
 
       - name: Assemble unified GitHub Pages bundle (Web App + Static JSON Data)
         run: |
@@ -73,7 +76,7 @@ jobs:
             exit 1
           fi
           # Preserve existing static data endpoints & custom domain config used by Flutter App & Web App
-          for item in manifest.json history_index.json daily channels feed CNAME robots.txt; do
+          for item in manifest.json history_index.json feed.xml daily channels feed CNAME robots.txt; do
             if [ -e "existing-data/$item" ]; then
               cp -r "existing-data/$item" "dist-site/$item"
             fi
@@ -84,6 +87,9 @@ jobs:
           ls -la dist-site
 
       - name: Publish Web App + Data to orphan data branch (GitHub Pages)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           cd dist-site
@@ -92,5 +98,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "chore(web): deploy GitWan Web Edition to GitHub Pages ($(date -u +%Y-%m-%d))"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push --force origin data
+          AUTH_HEADER=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push --force "https://github.com/${GITHUB_REPOSITORY}.git" data
+
+      - name: Purge jsDelivr manifest cache (best-effort)
+        continue-on-error: true
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/manifest.json" || true

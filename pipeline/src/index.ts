@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildStaticSite,
+  isValidIsoDate,
   loadExistingHistory,
   selectDailyItems,
   validateStaticBundle,
@@ -42,13 +43,23 @@ function getTodayUtc8(): string {
   return now.toISOString().slice(0, 10);
 }
 
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 async function main() {
   const args = parseCliArgs(process.argv.slice(2));
-  const date = args.date || process.env.PIPELINE_DATE || getTodayUtc8();
+  const date = (args.date || process.env.PIPELINE_DATE || getTodayUtc8()).trim();
+  if (!isValidIsoDate(date)) {
+    throw new Error(`Invalid target date "${date}" (expected valid YYYY-MM-DD calendar date).`);
+  }
   const outDir = path.resolve(args['out-dir'] || process.env.PIPELINE_OUT_DIR || path.join(__dirname, '..', 'out'));
   const existingDir = args['existing-dir'] || process.env.PIPELINE_EXISTING_DIR;
-  const maxPerSearch = Number.parseInt(args['max-per-search'] || process.env.PIPELINE_MAX_PER_SEARCH || '15', 10);
-  const maxTotal = Number.parseInt(args['max-total'] || process.env.PIPELINE_MAX_TOTAL || '90', 10);
+  const siteUrl = args['site-url'] || process.env.PIPELINE_SITE_URL;
+  const maxPerSearch = parsePositiveInt(args['max-per-search'] || process.env.PIPELINE_MAX_PER_SEARCH, 15);
+  const maxTotal = parsePositiveInt(args['max-total'] || process.env.PIPELINE_MAX_TOTAL, 90);
   const skipSocialFetch = args['skip-social'] === 'true' || process.env.PIPELINE_SKIP_SOCIAL === '1';
 
   const stacksPath = path.resolve(__dirname, '..', 'config', 'stacks.json');
@@ -88,7 +99,7 @@ async function main() {
     );
   }
 
-  // 3. Plan A zero-cost LLM batch enrichment (auto fallback if unavailable)
+  // 3. Zero-cost LLM batch enrichment (auto fallback if unavailable)
   const provider = resolveLlmProvider();
   console.log(`[pipeline] LLM Provider: ${provider.name}${provider.model ? ` (${provider.model})` : ''}`);
   const enrichedMap = await enrichCandidatesBatch(candidates, provider, 12);
@@ -140,11 +151,12 @@ async function main() {
 
   const { headline, summary } = await generateDailySummary(date, dailyItems, stacks, provider);
 
-  // 5. Build static JSON site + validate schema
+  // 5. Build static JSON site + RSS feed + validate schema
   const manifest = buildStaticSite({
     date,
     outDir,
     existingDir,
+    siteUrl,
     stacks,
     allItems,
     dailyItems,

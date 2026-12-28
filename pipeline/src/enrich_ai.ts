@@ -29,13 +29,14 @@ export function resolveLlmProvider(env: NodeJS.ProcessEnv = process.env): LlmPro
     };
   }
 
+  // GitHub Models (models.github.ai / models.inference.ai.azure.com) was permanently retired on 2026-07-30.
+  // Only opt into github-models when BOTH GITHUB_TOKEN and an explicit GITHUB_MODELS_ENDPOINT are configured.
   const ghToken = env.GITHUB_TOKEN?.trim();
-  if (ghToken && env.SKIP_GITHUB_MODELS !== '1') {
+  const ghEndpoint = env.GITHUB_MODELS_ENDPOINT?.trim();
+  if (ghToken && ghEndpoint && env.SKIP_GITHUB_MODELS !== '1') {
     return {
       name: 'github-models',
-      endpoint:
-        env.GITHUB_MODELS_ENDPOINT?.trim() ||
-        'https://models.github.ai/inference/chat/completions',
+      endpoint: ghEndpoint,
       apiKey: ghToken,
       model: env.GITHUB_MODELS_MODEL?.trim() || 'openai/gpt-4o-mini',
     };
@@ -70,25 +71,87 @@ export function chunkArray<T>(items: T[], chunkSize: number): T[][] {
   return chunks;
 }
 
+function cleanDescriptionForFallback(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[*_`~#>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function trimAtWordBoundary(text: string, maxLen: number, minPrefixLen = 0): string {
+  if (text.length <= maxLen) return text;
+  const limit = Math.max(1, maxLen - 1);
+  const slice = text.slice(0, limit);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut =
+    lastSpace > minPrefixLen && lastSpace >= Math.floor(limit * 0.45)
+      ? slice.slice(0, lastSpace)
+      : slice;
+  const cleaned = cut.replace(/[\s,;:·\-–—(]+$/u, '').trimEnd();
+  return `${cleaned || slice.trimEnd()}…`;
+}
+
 export function buildFallbackEnrichment(candidate: RawRepoCandidate): EnrichedFields {
-  const cleanDesc = (candidate.desc || `${candidate.name} open-source repository`).trim();
-  const title = cleanDesc.length > 68 ? `${candidate.name}: ${cleanDesc.slice(0, 56)}…` : `${candidate.name} — ${cleanDesc}`;
+  const cleanDesc = cleanDescriptionForFallback(candidate.desc || '');
+  const prefix = `${candidate.name} · `;
+  const zhTitle = cleanDesc
+    ? trimAtWordBoundary(`${prefix}${cleanDesc}`, 64, prefix.length)
+    : trimAtWordBoundary(`${prefix}${candidate.language || 'Open Source'} 开源项目`, 64, prefix.length);
+
+  const painPoint = cleanDesc || `${candidate.name} · ${candidate.language || 'Open Source'} 开源项目`;
+
   const highlights: string[] = [];
-  if (candidate.language) highlights.push(`${candidate.language} 实现`);
-  if (candidate.starsDelta24h > 0) highlights.push(`今日新增 ${candidate.starsDelta24h} Stars`);
-  for (const t of candidate.topics.slice(0, 3 - highlights.length)) {
-    highlights.push(`#${t}`);
+  if (candidate.starsDelta24h > 0) {
+    highlights.push(`今日 +${candidate.starsDelta24h} ★`);
+  }
+  if (candidate.language?.trim()) {
+    highlights.push(candidate.language.trim());
+  }
+  if (candidate.license?.trim() && highlights.length < 3) {
+    highlights.push(`${candidate.license.trim()} 协议`);
+  }
+  for (const t of candidate.topics) {
+    if (highlights.length >= 3) break;
+    const tag = t.trim();
+    if (!tag) continue;
+    const formatted = `#${tag}`;
+    if (!highlights.includes(formatted)) {
+      highlights.push(formatted);
+    }
   }
   if (highlights.length === 0) {
     highlights.push('GitHub 热门开源项目');
   }
 
   return {
-    zhTitle: title,
-    painPoint: cleanDesc,
+    zhTitle,
+    painPoint,
     highlights: highlights.slice(0, 3),
     aiEnriched: false,
   };
+}
+
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(65000, Math.ceil(seconds * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) {
+      return Math.min(65000, diff);
+    }
+  }
+  return null;
 }
 
 function extractJsonObject(text: string): unknown {
@@ -97,10 +160,33 @@ function extractJsonObject(text: string): unknown {
   const candidate = fenced ? fenced[1].trim() : trimmed;
   const firstBrace = candidate.indexOf('{');
   const lastBrace = candidate.lastIndexOf('}');
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    throw new Error('No JSON object found in LLM response');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
   }
-  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+  const firstBracket = candidate.indexOf('[');
+  const lastBracket = candidate.lastIndexOf(']');
+  if (firstBracket !== -1 && lastBracket > firstBracket) {
+    return JSON.parse(candidate.slice(firstBracket, lastBracket + 1));
+  }
+  throw new Error('No JSON object found in LLM response');
+}
+
+function isDnsNotFoundError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth++) {
+    const rec = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (rec.code === 'ENOTFOUND') return true;
+    if (typeof rec.message === 'string' && /\bENOTFOUND\b/i.test(rec.message)) return true;
+    current = rec.cause;
+  }
+  if (typeof err === 'string' && /\bENOTFOUND\b/i.test(err)) return true;
+  return false;
+}
+
+interface ChatCompletionOutcome {
+  content: string | null;
+  fatalAuth: boolean;
+  fatalProvider: boolean;
 }
 
 async function callChatCompletion(
@@ -108,107 +194,144 @@ async function callChatCompletion(
   systemPrompt: string,
   userPrompt: string,
   retries = 2,
-): Promise<string | null> {
+): Promise<ChatCompletionOutcome> {
   if (provider.name === 'fallback' || !provider.endpoint || !provider.apiKey) {
-    return null;
+    return { content: null, fatalAuth: false, fatalProvider: false };
   }
 
-  const attempts: Array<{ endpoint: string; model: string; headers: Record<string, string> }> = [
-    {
-      endpoint: provider.endpoint,
-      model: provider.model,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${provider.apiKey}`,
-        ...(provider.name === 'github-models'
-          ? {
-              Accept: 'application/vnd.github+json',
-              'X-GitHub-Api-Version': '2022-11-28',
-            }
-          : {}),
-      },
-    },
-  ];
-
-  if (provider.name === 'github-models' && provider.endpoint.includes('models.github.ai')) {
-    attempts.push({
-      endpoint: 'https://models.inference.ai.azure.com/chat/completions',
-      model: provider.model.replace(/^openai\//i, ''),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${provider.apiKey}`,
-      },
-    });
-  }
-
-  for (const target of attempts) {
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45000);
-      try {
-        const res = await fetch(target.endpoint, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: target.headers,
-          body: JSON.stringify({
-            model: target.model,
-            temperature: 0.3,
-            response_format: { type: 'json_object' },
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-          }),
-        });
-
-        if (res.status === 429 || res.status >= 500) {
-          if (attempt < retries) {
-            const delay = 1500 * Math.pow(2, attempt);
-            await new Promise((r) => setTimeout(r, delay));
-            continue;
-          }
-          console.warn(`[enrich_ai] Provider ${provider.name} failed with HTTP ${res.status}`);
-          break;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${provider.apiKey}`,
+    ...(provider.name === 'github-models'
+      ? {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
         }
+      : {}),
+  };
 
-        if (!res.ok) {
-          const errBody = await res.text().catch(() => '');
-          console.warn(
-            `[enrich_ai] Provider ${provider.name} (${target.endpoint}) returned HTTP ${res.status}: ${errBody.slice(0, 160)}`,
-          );
-          break;
-        }
-
-        const rawText = await res.text();
-        if (!rawText.trim().startsWith('{')) {
-          console.warn(`[enrich_ai] Non-JSON response from ${target.endpoint}, falling back.`);
-          break;
-        }
-        const data = JSON.parse(rawText) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const content = data.choices?.[0]?.message?.content ?? null;
-        if (content) return content;
-        break;
-      } catch (err) {
-        if (attempt < retries) {
-          const delay = 1500 * Math.pow(2, attempt);
-          await new Promise((r) => setTimeout(r, delay));
-        } else {
-          console.warn(`[enrich_ai] Request failed gracefully:`, err);
-        }
-      } finally {
-        clearTimeout(timer);
+  let useJsonFormat = true;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const bodyPayload: Record<string, unknown> = {
+        model: provider.model,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      };
+      if (useJsonFormat) {
+        bodyPayload.response_format = { type: 'json_object' };
       }
+
+      const res = await fetch(provider.endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[enrich_ai] Auth error HTTP ${res.status} from ${provider.name} (${provider.endpoint}): ${errBody.slice(0, 160)}`,
+        );
+        return { content: null, fatalAuth: true, fatalProvider: true };
+      }
+
+      if (res.status === 404) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[enrich_ai] Endpoint not found HTTP 404 from ${provider.name} (${provider.endpoint}): ${errBody.slice(0, 160)}`,
+        );
+        return { content: null, fatalAuth: false, fatalProvider: true };
+      }
+
+      if (res.status === 400 && useJsonFormat) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[enrich_ai] HTTP 400 with response_format from ${provider.endpoint}, retrying without response_format: ${errBody.slice(0, 120)}`,
+        );
+        useJsonFormat = false;
+        continue;
+      }
+
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < retries) {
+          const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
+          const delay = retryAfterMs ?? 1500 * Math.pow(2, attempt);
+          console.warn(
+            `[enrich_ai] HTTP ${res.status} from ${provider.name}, retrying in ${delay}ms.`,
+          );
+          await new Promise((r) => setTimeout(r, delay));
+          continue;
+        }
+        console.warn(`[enrich_ai] Provider ${provider.name} failed with HTTP ${res.status}`);
+        break;
+      }
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[enrich_ai] Provider ${provider.name} (${provider.endpoint}) returned HTTP ${res.status}: ${errBody.slice(0, 160)}`,
+        );
+        break;
+      }
+
+      const rawText = await res.text();
+      if (!rawText.trim().startsWith('{')) {
+        console.warn(
+          `[enrich_ai] Non-JSON 200 response from ${provider.endpoint}; tripping circuit-breaker.`,
+        );
+        return { content: null, fatalAuth: false, fatalProvider: true };
+      }
+      let data: { choices?: Array<{ message?: { content?: unknown } }> };
+      try {
+        data = JSON.parse(rawText) as {
+          choices?: Array<{ message?: { content?: unknown } }>;
+        };
+      } catch {
+        console.warn(
+          `[enrich_ai] Malformed JSON 200 response from ${provider.endpoint}; tripping circuit-breaker.`,
+        );
+        return { content: null, fatalAuth: false, fatalProvider: true };
+      }
+      const rawContent = data.choices?.[0]?.message?.content;
+      const content = typeof rawContent === 'string' ? rawContent : null;
+      if (content) return { content, fatalAuth: false, fatalProvider: false };
+      break;
+    } catch (err) {
+      if (isDnsNotFoundError(err)) {
+        console.warn(
+          `[enrich_ai] DNS ENOTFOUND for ${provider.endpoint}; tripping circuit-breaker.`,
+        );
+        return { content: null, fatalAuth: false, fatalProvider: true };
+      }
+      if (attempt < retries) {
+        const delay = 1500 * Math.pow(2, attempt);
+        await new Promise((r) => setTimeout(r, delay));
+      } else {
+        console.warn(`[enrich_ai] Request failed gracefully:`, err);
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
-  return null;
+  return { content: null, fatalAuth: false, fatalProvider: false };
+}
+
+export interface EnrichBatchOptions {
+  batchDelayMs?: number;
 }
 
 export async function enrichCandidatesBatch(
   candidates: RawRepoCandidate[],
   provider: LlmProviderConfig = resolveLlmProvider(),
   batchSize = 12,
+  options: EnrichBatchOptions = {},
 ): Promise<Map<string, EnrichedFields>> {
   const result = new Map<string, EnrichedFields>();
 
@@ -217,7 +340,7 @@ export async function enrichCandidatesBatch(
   }
 
   if (provider.name === 'fallback' || candidates.length === 0) {
-    console.log(`[enrich_ai] Using fallback English metadata for ${candidates.length} repos.`);
+    console.log(`[enrich_ai] Using fallback metadata for ${candidates.length} repos.`);
     return result;
   }
 
@@ -233,8 +356,15 @@ export async function enrichCandidatesBatch(
     '不要虚构仓库不存在的功能，保持克制、准确、极客审美。',
   ].join('\n');
 
+  const batchDelayMs =
+    options.batchDelayMs ?? (provider.name === 'github-models' ? 1000 : 400);
   const batches = chunkArray(candidates, batchSize);
-  for (const batch of batches) {
+  for (let i = 0; i < batches.length; i++) {
+    if (i > 0 && batchDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, batchDelayMs));
+    }
+
+    const batch = batches[i];
     const payload = batch.map((c) => ({
       id: c.id,
       language: c.language,
@@ -244,38 +374,54 @@ export async function enrichCandidatesBatch(
       readmeExcerpt: stripMarkdownForExcerpt(c.readmeRaw ?? '', 400),
     }));
 
-    const content = await callChatCompletion(
+    const { content, fatalAuth, fatalProvider } = await callChatCompletion(
       provider,
       systemPrompt,
       JSON.stringify({ repos: payload }),
     );
+    if (fatalAuth || fatalProvider) {
+      const reason = fatalAuth ? 'Auth' : 'Provider';
+      console.warn(
+        `[enrich_ai] ${reason} circuit-breaker tripped for ${provider.name}; aborting remaining ${batches.length - i - 1} batches and keeping fallback.`,
+      );
+      break;
+    }
     if (!content) continue;
 
     try {
-      const parsed = extractJsonObject(content) as {
-        items?: Array<{
-          id?: string;
-          zhTitle?: string;
-          painPoint?: string;
-          highlights?: unknown;
-        }>;
-      };
-      if (!Array.isArray(parsed.items)) continue;
-      for (const item of parsed.items) {
-        if (!item.id || !item.zhTitle) continue;
-        const key = item.id.toLowerCase();
-        if (!result.has(key)) continue;
+      const parsed = extractJsonObject(content) as
+        | { items?: unknown }
+        | unknown[];
+      const rawItems = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray(parsed.items)
+          ? parsed.items
+          : null;
+      if (!rawItems) continue;
+
+      for (const rawItem of rawItems) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const item = rawItem as Record<string, unknown>;
+        const id = typeof item.id === 'string' ? item.id.trim() : '';
+        const zhTitle = typeof item.zhTitle === 'string' ? item.zhTitle.trim().slice(0, 64) : '';
+        if (!id || !zhTitle) continue;
+        const key = id.toLowerCase();
+        const fallback = result.get(key);
+        if (!fallback) continue;
+
+        const rawPainPoint =
+          typeof item.painPoint === 'string' ? item.painPoint.trim().slice(0, 90) : '';
         const highlights = Array.isArray(item.highlights)
           ? item.highlights
               .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
               .map((h) => h.trim().slice(0, 24))
               .slice(0, 3)
-          : result.get(key)!.highlights;
+          : [];
 
         result.set(key, {
-          zhTitle: item.zhTitle.trim().slice(0, 64),
-          painPoint: (item.painPoint || result.get(key)!.painPoint).trim().slice(0, 90),
-          highlights: highlights.length > 0 ? highlights : result.get(key)!.highlights,
+          zhTitle,
+          painPoint: rawPainPoint || fallback.painPoint,
+          highlights: highlights.length > 0 ? highlights : fallback.highlights,
           aiEnriched: true,
         });
       }
@@ -333,7 +479,7 @@ export async function generateDailySummary(
     painPoint: i.painPoint,
   }));
 
-  const content = await callChatCompletion(
+  const { content } = await callChatCompletion(
     provider,
     systemPrompt,
     JSON.stringify({ date, items: compactItems }),
@@ -343,12 +489,13 @@ export async function generateDailySummary(
   }
 
   try {
-    const parsed = extractJsonObject(content) as { headline?: string; summary?: string };
-    if (parsed.headline && parsed.summary) {
-      return {
-        headline: parsed.headline.trim().slice(0, 60),
-        summary: parsed.summary.trim().slice(0, 260),
-      };
+    const parsed = extractJsonObject(content) as Record<string, unknown>;
+    const headline =
+      parsed && typeof parsed.headline === 'string' ? parsed.headline.trim().slice(0, 60) : '';
+    const summary =
+      parsed && typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 260) : '';
+    if (headline && summary) {
+      return { headline, summary };
     }
   } catch (err) {
     console.warn('[enrich_ai] Failed to parse daily summary JSON, using fallback:', err);

@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: write
-  models: read
 
 concurrency:
   group: gitwan-data-branch
@@ -22,12 +21,29 @@ concurrency:
 jobs:
   build-and-publish-data:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout main repository
         uses: actions/checkout@v4
 
-      - name: Checkout existing data branch (if present)
-        continue-on-error: true
+      - name: Check if remote data branch exists
+        id: check-data-branch
+        run: |
+          set +e
+          git ls-remote --exit-code --heads origin data >/dev/null 2>&1
+          RC=$?
+          set -e
+          if [ "$RC" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$RC" -eq 2 ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Failed to query remote data branch (exit $RC); aborting to protect existing history." >&2
+            exit "$RC"
+          fi
+
+      - name: Checkout existing data branch (when present)
+        if: steps.check-data-branch.outputs.exists == 'true'
         uses: actions/checkout@v4
         with:
           ref: data
@@ -42,7 +58,7 @@ jobs:
 
       - name: Install pipeline dependencies
         working-directory: pipeline
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Typecheck & test pipeline
         working-directory: pipeline
@@ -58,9 +74,14 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           PIPELINE_DATE: ${{ inputs.date }}
+          DATA_BRANCH_EXISTS: ${{ steps.check-data-branch.outputs.exists }}
         run: |
           EXISTING_FLAG=""
-          if [ -d "../existing-data" ] && [ -f "../existing-data/manifest.json" ]; then
+          if [ "$DATA_BRANCH_EXISTS" = "true" ]; then
+            if [ ! -f "../existing-data/manifest.json" ]; then
+              echo "Remote data branch exists but ../existing-data/manifest.json is missing; aborting to avoid wiping history." >&2
+              exit 1
+            fi
             EXISTING_FLAG="--existing-dir ../existing-data"
           fi
           npm run run-pipeline -- --out-dir ../dist-data $EXISTING_FLAG
@@ -68,19 +89,42 @@ jobs:
       - name: Build GitWan Web Edition overlay
         if: hashFiles('web/package.json') != ''
         working-directory: web
+        env:
+          VITE_OAUTH_WORKER_URL: ${{ vars.VITE_OAUTH_WORKER_URL }}
+          VITE_GITHUB_OAUTH_CLIENT_ID: ${{ vars.VITE_GITHUB_OAUTH_CLIENT_ID }}
         run: |
-          npm ci || npm install
+          set -euo pipefail
+          npm ci
           npm run build
           cp -r dist/. ../dist-data/
+          for extra in CNAME robots.txt; do
+            if [ -f "../existing-data/$extra" ]; then
+              cp "../existing-data/$extra" "../dist-data/$extra"
+            fi
+          done
           touch ../dist-data/.nojekyll
 
       - name: Publish static JSON to orphan data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          DATA_DATE=$(node -e "const m = JSON.parse(require('fs').readFileSync('dist-data/manifest.json','utf8')); console.log(m.latestDaily);")
           cd dist-data
           git init -b data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore(data): update daily GitWan static feed ($(date -u +%Y-%m-%d))"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push --force origin data
+          git commit -m "chore(data): update daily GitWan static feed (${DATA_DATE})"
+          AUTH_HEADER=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push --force "https://github.com/${GITHUB_REPOSITORY}.git" data
+
+      - name: Purge jsDelivr cache (best-effort)
+        continue-on-error: true
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/manifest.json" || true
+          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/feed.xml" || true

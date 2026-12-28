@@ -52,6 +52,31 @@ const BLOCKED_ALT_PATTERNS = [
   /\b(badge|build status|license|coverage|npm version|pypi|downloads|stars|forks|ci|workflow|sponsor|donate|logo|icon|avatar|discord|twitter|wechat)\b/i,
 ];
 
+const NON_IMAGE_EXT_PATTERN =
+  /\.(mp4|webm|mov|avi|mkv|m4v|ogv|mp3|wav|ogg|pdf|zip|tar|gz|7z|md|markdown|html?|txt|json|xml)(\?|#|$)/i;
+
+function safeParseUrl(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+function encodePathSegments(relPath: string): string {
+  return relPath
+    .split('/')
+    .map((seg) => {
+      if (!seg) return seg;
+      try {
+        return encodeURIComponent(decodeURIComponent(seg));
+      } catch {
+        return encodeURIComponent(seg);
+      }
+    })
+    .join('/');
+}
+
 export function resolveGitHubAssetUrl(
   rawUrl: string,
   owner: string,
@@ -72,7 +97,7 @@ export function resolveGitHubAssetUrl(
     url = url.slice(0, spaceIdx).trim();
   }
 
-  if (url.startsWith('data:') || url.startsWith('mailto:') || url.startsWith('#')) {
+  if (!url || url.startsWith('#')) {
     return null;
   }
 
@@ -81,39 +106,88 @@ export function resolveGitHubAssetUrl(
     url = `https:${url}`;
   }
 
-  if (/^https?:\/\//i.test(url)) {
-    // Convert github.com/owner/repo/blob/branch/path -> raw.githubusercontent.com
-    const blobMatch = url.match(
-      /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i,
-    );
-    if (blobMatch) {
-      const [, uOwner, uRepo, uBranch, uPath] = blobMatch;
-      const cleanedPath = uPath.replace(/\?raw=true/i, '');
-      return `https://raw.githubusercontent.com/${uOwner}/${uRepo}/${uBranch}/${cleanedPath}`;
+  // Reject any explicit URI scheme other than https: (blocks http:, data:, javascript:, file:, mailto:, etc.)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+    if (!/^https:\/\//i.test(url)) {
+      return null;
     }
-    return url;
+    const parsed = safeParseUrl(url);
+    if (!parsed || parsed.protocol !== 'https:') return null;
+
+    // Convert github.com/owner/repo/(blob|raw)/branch/path -> raw.githubusercontent.com
+    if (parsed.hostname.toLowerCase() === 'github.com') {
+      const blobMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i);
+      if (blobMatch) {
+        const [, uOwner, uRepo, uBranch, uPath] = blobMatch;
+        const params = new URLSearchParams(parsed.search);
+        params.delete('raw');
+        const qs = params.toString();
+        return `https://raw.githubusercontent.com/${uOwner}/${uRepo}/${uBranch}/${uPath}${qs ? `?${qs}` : ''}${parsed.hash}`;
+      }
+    }
+    return parsed.toString();
   }
 
-  // Relative path resolution
+  // Relative path resolution: separate query/hash and URL-encode each path segment
+  let hash = '';
+  const hashIdx = url.indexOf('#');
+  if (hashIdx >= 0) {
+    hash = url.slice(hashIdx);
+    url = url.slice(0, hashIdx);
+  }
+  let query = '';
+  const queryIdx = url.indexOf('?');
+  if (queryIdx >= 0) {
+    query = url.slice(queryIdx);
+    url = url.slice(0, queryIdx);
+  }
+
   const cleanRel = url
     .replace(/^\.?\//, '')
     .replace(/^(\.\.\/)+/, '');
   if (!cleanRel) return null;
 
-  return `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${cleanRel}`;
+  const encodedPath = encodePathSegments(cleanRel);
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${encodedPath}${query}${hash}`;
+}
+
+function getInspectableAssetPath(parsed: URL): string {
+  const host = parsed.hostname.toLowerCase();
+  let pathname = parsed.pathname;
+  if (host === 'raw.githubusercontent.com') {
+    // Strip /{owner}/{repo}/{branch}/ so repo names like lucide-icons/lucide don't false-match
+    const segments = pathname.split('/').filter(Boolean);
+    if (segments.length >= 4) {
+      pathname = `/${segments.slice(3).join('/')}`;
+    }
+  }
+  return `${pathname}${parsed.search}`;
 }
 
 export function isFilteredMediaUrl(url: string, altText = '', width?: number, height?: number): boolean {
-  const lowerUrl = url.toLowerCase();
+  const parsed = safeParseUrl(url);
+  if (!parsed || parsed.protocol !== 'https:') return true;
 
+  const host = parsed.hostname.toLowerCase();
   for (const domain of BLOCKED_DOMAINS) {
-    if (lowerUrl.includes(domain)) return true;
+    const d = domain.toLowerCase();
+    if (
+      host === d ||
+      host.endsWith(`.${d}`) ||
+      (d === 'visitor-badge' && host.includes('visitor-badge'))
+    ) {
+      return true;
+    }
   }
 
-  // Strip fragment for path checking
-  const noHash = url.split('#')[0];
+  if (NON_IMAGE_EXT_PATTERN.test(parsed.pathname)) {
+    return true;
+  }
+
+  // Check path patterns only against the asset path (excluding owner/repo segments on raw.githubusercontent.com)
+  const assetPath = getInspectableAssetPath(parsed);
   for (const pattern of BLOCKED_PATH_PATTERNS) {
-    if (pattern.test(noHash)) return true;
+    if (pattern.test(assetPath)) return true;
   }
 
   if (altText && BLOCKED_ALT_PATTERNS.some((p) => p.test(altText))) {
@@ -139,15 +213,25 @@ export function isFilteredMediaUrl(url: string, altText = '', width?: number, he
   return false;
 }
 
-function parseDimensionAttr(tag: string, attr: 'width' | 'height'): number | undefined {
-  const match = tag.match(new RegExp(`${attr}\\s*=\\s*["']?(\\d+)(?:px)?["']?`, 'i'));
-  if (!match) return undefined;
-  return Number.parseInt(match[1], 10);
+function parseAttr(tag: string, attr: string): string {
+  const match = tag.match(new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
 }
 
-function parseAttr(tag: string, attr: string): string {
-  const match = tag.match(new RegExp(`${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
-  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+export function parseDimensionAttr(tag: string, attr: 'width' | 'height'): number | undefined {
+  const raw = parseAttr(tag, attr);
+  if (!raw) return undefined;
+  // Ignore relative CSS units such as %, em, rem, vw, vh (e.g. width="100%")
+  const pxMatch = raw.match(/^(\d+)(?:\.\d+)?(?:px)?$/i);
+  if (!pxMatch) return undefined;
+  return Number.parseInt(pxMatch[1], 10);
+}
+
+function stripCodeBlocksAndHtmlComments(readme: string): string {
+  return readme
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/~~~[\s\S]*?~~~/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
 }
 
 export function extractReadmeImages(
@@ -159,6 +243,7 @@ export function extractReadmeImages(
 ): string[] {
   if (!readme) return [];
 
+  const sanitized = stripCodeBlocksAndHtmlComments(readme);
   const seen = new Set<string>();
   const results: string[] = [];
 
@@ -179,16 +264,33 @@ export function extractReadmeImages(
     results.push(cleanUrl);
   };
 
-  // 1. Markdown images: ![alt](url)
-  const mdImgRegex = /!\[([^\]]*)\]\(([^)\n]+)\)/g;
+  // 1. Inline Markdown images: ![alt](url) (supports single-level parentheses in URLs)
+  const mdImgRegex = /!\[([^\]]*)\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)/g;
   let match: RegExpExecArray | null;
-  while ((match = mdImgRegex.exec(readme)) !== null) {
+  while ((match = mdImgRegex.exec(sanitized)) !== null) {
     tryPush(match[2], match[1]);
   }
 
-  // 2. HTML <img> tags
+  // 2. Reference-style Markdown images: ![alt][ref] with [ref]: url
+  const refDefs = new Map<string, string>();
+  const refDefRegex = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(\S+)(?:[ \t]+["'(][^\n]*)?$/gm;
+  while ((match = refDefRegex.exec(sanitized)) !== null) {
+    refDefs.set(match[1].trim().toLowerCase(), match[2].trim());
+  }
+  if (refDefs.size > 0) {
+    const mdRefImgRegex = /!\[([^\]]*)\]\[([^\]]*)\]/g;
+    while ((match = mdRefImgRegex.exec(sanitized)) !== null) {
+      const refKey = (match[2] || match[1]).trim().toLowerCase();
+      const targetUrl = refDefs.get(refKey);
+      if (targetUrl) {
+        tryPush(targetUrl, match[1]);
+      }
+    }
+  }
+
+  // 3. HTML <img> tags
   const htmlImgRegex = /<img\b[^>]*>/gi;
-  while ((match = htmlImgRegex.exec(readme)) !== null) {
+  while ((match = htmlImgRegex.exec(sanitized)) !== null) {
     const tag = match[0];
     const src = parseAttr(tag, 'src');
     if (!src) continue;
@@ -207,16 +309,18 @@ export function extractCustomSocialPreview(html: string): string | null {
   const metaRegex = /<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:image|twitter:image:src)["'][^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = metaRegex.exec(html)) !== null) {
-    const content = parseAttr(match[0], 'content');
-    if (!content) continue;
-    const lower = content.toLowerCase();
+    const rawContent = parseAttr(match[0], 'content').replace(/&amp;/g, '&');
+    if (!rawContent) continue;
+    const parsed = safeParseUrl(rawContent);
+    if (!parsed || parsed.protocol !== 'https:') continue;
+    const host = parsed.hostname.toLowerCase();
     // Explicitly reject auto-generated GitHub OpenGraph text cards
-    if (lower.includes('opengraph.githubassets.com')) {
+    if (host === 'opengraph.githubassets.com') {
       continue;
     }
-    // Strictly accept only author-uploaded custom Social Previews
-    if (lower.includes('repository-images.githubusercontent.com')) {
-      return content;
+    // Strictly accept only author-uploaded custom Social Previews on exact host
+    if (host === 'repository-images.githubusercontent.com') {
+      return parsed.toString();
     }
   }
   return null;

@@ -37,11 +37,116 @@ function parseNumberText(text: string): number {
   return cleaned ? Number.parseInt(cleaned, 10) : 0;
 }
 
+const MAX_TRENDING_HTML_BYTES = 2 * 1024 * 1024; // 2MB DoS/stack-overflow safety cap
+
+const SOURCE_PRIORITY: Record<TrendingSource, number> = {
+  trending_daily: 5,
+  new_7d: 4,
+  trending_weekly: 3,
+  rising_30d: 2,
+  stack: 1,
+};
+
+export function sourcePriority(source: TrendingSource): number {
+  return SOURCE_PRIORITY[source] ?? 0;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeyword(text: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  if (/^[a-z0-9][a-z0-9 .+#-]*$/i.test(kw)) {
+    const pattern = new RegExp(`(?<![a-z0-9])${escapeRegExp(kw)}(?![a-z0-9])`, 'i');
+    return pattern.test(text);
+  }
+  return text.includes(kw);
+}
+
+export function mergeRepoCandidate(
+  existing: RawRepoCandidate,
+  incoming: RawRepoCandidate,
+): RawRepoCandidate {
+  const existingPrio = sourcePriority(existing.trendingSource);
+  const incomingPrio = sourcePriority(incoming.trendingSource);
+  const keepExistingSource = existingPrio >= incomingPrio;
+
+  const topics = incoming.topics.length > 0 ? incoming.topics : existing.topics;
+  const keepExistingCategory =
+    existingPrio > incomingPrio &&
+    existing.topics.length > 0 &&
+    incoming.trendingSource === 'stack';
+
+  return {
+    ...existing,
+    ...incoming,
+    defaultBranch: incoming.defaultBranch || existing.defaultBranch || 'main',
+    stars: Math.max(existing.stars, incoming.stars),
+    starsDelta24h: Math.max(existing.starsDelta24h, incoming.starsDelta24h),
+    forks: Math.max(existing.forks, incoming.forks),
+    language: incoming.language ?? existing.language,
+    license: incoming.license ?? existing.license,
+    topics,
+    category: keepExistingCategory ? existing.category : incoming.category,
+    desc: incoming.desc || existing.desc,
+    avatarUrl: incoming.avatarUrl || existing.avatarUrl,
+    createdAt: incoming.createdAt ?? existing.createdAt,
+    updatedAt: incoming.updatedAt ?? existing.updatedAt,
+    pushedAt: incoming.pushedAt ?? existing.pushedAt,
+    homepage: incoming.homepage ?? existing.homepage,
+    trendingSource: keepExistingSource ? existing.trendingSource : incoming.trendingSource,
+  };
+}
+
+export interface StackSearchJob {
+  query: string;
+  source: TrendingSource;
+  hintStack?: string;
+  perPage: number;
+  minStars?: number;
+}
+
+export function buildStackSearchJobs(
+  stacks: StackConfig[],
+  pushedSince: string,
+  maxPerSearch: number,
+): StackSearchJob[] {
+  const jobs: StackSearchJob[] = [];
+  for (const stack of stacks) {
+    const queries =
+      stack.queries.length > 0
+        ? stack.queries
+        : [`topic:${stack.id} stars:>${stack.minStars}`];
+    const perPage = Math.min(queries.length > 1 ? 8 : 12, maxPerSearch);
+    for (const q of queries) {
+      const trimmed = q.trim();
+      if (!trimmed) continue;
+      jobs.push({
+        query: `${trimmed} pushed:>${pushedSince}`,
+        source: 'stack',
+        hintStack: stack.id,
+        perPage,
+        minStars: stack.minStars,
+      });
+    }
+  }
+  return jobs;
+}
+
 export function parseTrendingHtml(
   html: string,
   source: 'trending_daily' | 'trending_weekly',
 ): TrendingScrapedItem[] {
-  const $ = cheerio.load(html);
+  let safeHtml = html;
+  if (safeHtml.length > MAX_TRENDING_HTML_BYTES) {
+    console.warn(
+      `[fetch_github] Trending HTML exceeded ${MAX_TRENDING_HTML_BYTES} bytes (${safeHtml.length}), truncating.`,
+    );
+    safeHtml = safeHtml.slice(0, MAX_TRENDING_HTML_BYTES);
+  }
+  const $ = cheerio.load(safeHtml);
   const items: TrendingScrapedItem[] = [];
 
   $('article.Box-row').each((_, el) => {
@@ -90,6 +195,9 @@ export function classifyStack(
   stacks: StackConfig[],
   hintStackId?: string,
 ): string {
+  if (stacks.length === 0) {
+    return hintStackId ?? 'ai';
+  }
   const lowerTopics = new Set(repo.topics.map((t) => t.toLowerCase()));
   const text = `${repo.name} ${repo.desc}`.toLowerCase();
   const lang = (repo.language ?? '').toLowerCase();
@@ -107,7 +215,7 @@ export function classifyStack(
     }
 
     for (const kw of stack.keywords) {
-      if (text.includes(kw.toLowerCase())) {
+      if (matchesKeyword(text, kw)) {
         score += 2;
       }
     }
@@ -137,6 +245,23 @@ function buildGitHubHeaders(token?: string): Record<string, string> {
   return headers;
 }
 
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(65000, Math.ceil(seconds * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) {
+      return Math.min(65000, diff);
+    }
+  }
+  return null;
+}
+
 async function fetchJsonWithRetry<T>(
   url: string,
   headers: Record<string, string>,
@@ -149,25 +274,51 @@ async function fetchJsonWithRetry<T>(
       const res = await fetch(url, { headers, signal: controller.signal });
       if (res.status === 403 || res.status === 429) {
         const remaining = res.headers.get('x-ratelimit-remaining');
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
         if (remaining === '0') {
-          console.warn(`[fetch_github] Rate limit reached for ${url}`);
+          const resetSec = Number(res.headers.get('x-ratelimit-reset'));
+          const waitMs =
+            Number.isFinite(resetSec) && resetSec > 0
+              ? resetSec * 1000 - Date.now() + 500
+              : null;
+          if (waitMs !== null && waitMs > 0 && waitMs <= 65000 && attempt < retries) {
+            console.warn(
+              `[fetch_github] Rate limit exhausted for ${url}, waiting ${Math.ceil(waitMs / 1000)}s until reset.`,
+            );
+            await new Promise((r) => setTimeout(r, waitMs));
+            continue;
+          }
+          console.warn(`[fetch_github] Rate limit reached for ${url} (HTTP ${res.status})`);
           return null;
         }
         if (attempt < retries) {
-          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+          const delay = retryAfterMs ?? 1500 * (attempt + 1);
+          console.warn(
+            `[fetch_github] Secondary rate limit HTTP ${res.status} for ${url}, retrying in ${delay}ms.`,
+          );
+          await new Promise((r) => setTimeout(r, delay));
           continue;
         }
+        console.warn(`[fetch_github] Rate limit persisted (HTTP ${res.status}) for ${url}`);
         return null;
       }
       if (!res.ok) {
         if (attempt < retries && res.status >= 500) {
+          console.warn(
+            `[fetch_github] Server HTTP ${res.status} for ${url}, retrying (attempt ${attempt + 1}/${retries + 1}).`,
+          );
           await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
           continue;
         }
+        console.warn(`[fetch_github] Request failed HTTP ${res.status} for ${url}`);
         return null;
       }
       return (await res.json()) as T;
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[fetch_github] Network error for ${url} (attempt ${attempt + 1}/${retries + 1}): ${msg}`,
+      );
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
       }
@@ -262,6 +413,7 @@ async function fetchReadmeRaw(candidate: RawRepoCandidate, token?: string): Prom
   const rawCandidates = [
     `https://raw.githubusercontent.com/${candidate.owner}/${candidate.name}/${branch}/README.md`,
     `https://raw.githubusercontent.com/${candidate.owner}/${candidate.name}/${branch}/readme.md`,
+    `https://raw.githubusercontent.com/${candidate.owner}/${candidate.name}/${branch}/Readme.md`,
   ];
 
   for (const url of rawCandidates) {
@@ -283,18 +435,16 @@ async function fetchReadmeRaw(candidate: RawRepoCandidate, token?: string): Prom
     }
   }
 
-  // Fallback to GitHub API readme endpoint when token is present
-  if (token) {
-    const apiData = await fetchJsonWithRetry<{ content?: string; encoding?: string }>(
-      `https://api.github.com/repos/${candidate.owner}/${candidate.name}/readme`,
-      buildGitHubHeaders(token),
-      1,
-    );
-    if (apiData?.content && apiData.encoding === 'base64') {
-      return Buffer.from(apiData.content.replace(/\n/g, ''), 'base64')
-        .toString('utf8')
-        .slice(0, 30000);
-    }
+  // Fallback to GitHub API readme endpoint (handles non-standard names like README.rst)
+  const apiData = await fetchJsonWithRetry<{ content?: string; encoding?: string }>(
+    `https://api.github.com/repos/${candidate.owner}/${candidate.name}/readme`,
+    buildGitHubHeaders(token),
+    token ? 1 : 0,
+  );
+  if (apiData?.content && apiData.encoding === 'base64') {
+    return Buffer.from(apiData.content.replace(/\n/g, ''), 'base64')
+      .toString('utf8')
+      .slice(0, 30000);
   }
 
   return '';
@@ -342,19 +492,7 @@ export async function fetchGitHubCandidates(
       byId.set(key, candidate);
       return;
     }
-    byId.set(key, {
-      ...existing,
-      ...candidate,
-      stars: Math.max(existing.stars, candidate.stars),
-      starsDelta24h: Math.max(existing.starsDelta24h, candidate.starsDelta24h),
-      topics: candidate.topics.length > 0 ? candidate.topics : existing.topics,
-      desc: candidate.desc || existing.desc,
-      avatarUrl: candidate.avatarUrl || existing.avatarUrl,
-      trendingSource:
-        existing.trendingSource === 'trending_daily'
-          ? 'trending_daily'
-          : candidate.trendingSource,
-    });
+    byId.set(key, mergeRepoCandidate(existing, candidate));
   };
 
   // Source A: Fault-tolerant GitHub Trending HTML (daily + weekly)
@@ -379,7 +517,8 @@ export async function fetchGitHubCandidates(
         headers,
         1,
       );
-      if (hydrated && !hydrated.archived && !hydrated.fork) {
+      if (hydrated) {
+        if (hydrated.archived || hydrated.fork) return;
         upsert(mapApiRepo(hydrated, stacks, item.source, item.starsDelta24h));
       } else {
         upsert({
@@ -407,7 +546,7 @@ export async function fetchGitHubCandidates(
   }
 
   // Source B1: Official Search API — 7-day & 30-day high-velocity new repos
-  const searchJobs: Array<{ query: string; source: TrendingSource; hintStack?: string; perPage: number }> = [
+  const searchJobs: StackSearchJob[] = [
     {
       query: `created:>${isoDateDaysAgo(7)} stars:>30`,
       source: 'new_7d',
@@ -420,39 +559,29 @@ export async function fetchGitHubCandidates(
     },
   ];
 
-  // Source B2: 8 built-in tech stack channels (recently active high-star repos)
+  // Source B2: All configured queries across the 8 built-in tech stack channels
   const pushedSince = isoDateDaysAgo(21);
-  for (const stack of stacks) {
-    const primaryQuery = stack.queries[0] ?? `topic:${stack.id} stars:>${stack.minStars}`;
-    searchJobs.push({
-      query: `${primaryQuery} pushed:>${pushedSince}`,
-      source: 'stack',
-      hintStack: stack.id,
-      perPage: Math.min(12, maxPerSearch),
-    });
-  }
+  searchJobs.push(...buildStackSearchJobs(stacks, pushedSince, maxPerSearch));
 
   for (const job of searchJobs) {
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(
       job.query,
     )}&sort=stars&order=desc&per_page=${job.perPage}`;
     const data = await fetchJsonWithRetry<{ items?: GitHubSearchRepo[] }>(url, headers, 1);
-    if (!data?.items) continue;
-    for (const repo of data.items) {
-      if (repo.archived || repo.fork) continue;
-      if (!repo.description && repo.stargazers_count < 100) continue;
-      upsert(mapApiRepo(repo, stacks, job.source, 0, job.hintStack));
+    if (data?.items) {
+      for (const repo of data.items) {
+        if (repo.archived || repo.fork) continue;
+        if (typeof job.minStars === 'number' && repo.stargazers_count < job.minStars) continue;
+        if (!repo.description && repo.stargazers_count < 100) continue;
+        upsert(mapApiRepo(repo, stacks, job.source, 0, job.hintStack));
+      }
     }
-    // Gentle pause when unauthenticated to respect GitHub Search API 10 req/min limit
-    if (!token) {
-      await new Promise((r) => setTimeout(r, 1200));
-    }
+    // Respect GitHub Search API rate limits (10 req/min unauthenticated, 30 req/min authenticated)
+    await new Promise((r) => setTimeout(r, token ? 300 : 6500));
   }
 
   const allSorted = Array.from(byId.values()).sort((a, b) => {
-    const sourceWeight = (s: TrendingSource) =>
-      s === 'trending_daily' ? 4 : s === 'new_7d' ? 3 : s === 'trending_weekly' ? 2 : 1;
-    const diff = sourceWeight(b.trendingSource) - sourceWeight(a.trendingSource);
+    const diff = sourcePriority(b.trendingSource) - sourcePriority(a.trendingSource);
     if (diff !== 0) return diff;
     return b.starsDelta24h * 10 + b.stars - (a.starsDelta24h * 10 + a.stars);
   });

@@ -10,6 +10,15 @@ import type {
   StackConfig,
 } from './types.js';
 
+export const DEFAULT_SITE_URL = 'https://buguoshixc.github.io/gitwan';
+
+export function isValidIsoDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const parsed = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.toISOString().slice(0, 10) === dateStr;
+}
+
 export function getIsoWeek(dateStr: string): string {
   const date = new Date(`${dateStr}T00:00:00Z`);
   const dayNum = date.getUTCDay() || 7;
@@ -23,6 +32,84 @@ export function daysBetween(earlierDate: string, laterDate: string): number {
   const a = new Date(`${earlierDate}T00:00:00Z`).getTime();
   const b = new Date(`${laterDate}T00:00:00Z`).getTime();
   return Math.floor((b - a) / 86400000);
+}
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export interface RssFeedParams {
+  date: string;
+  updatedAt: string;
+  siteUrl?: string;
+  dailyHeadline: string;
+  dailySummary: string;
+  dailyItems: RepoCardItem[];
+  stacks?: StackConfig[];
+}
+
+export function buildRssFeedXml(params: RssFeedParams): string {
+  const { date, updatedAt, dailyHeadline, dailySummary, dailyItems, stacks = [] } = params;
+  const baseUrl = (params.siteUrl?.trim() || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  const stackNameMap = new Map(stacks.map((s) => [s.id, s.name]));
+
+  const lastBuildDateObj = new Date(updatedAt);
+  const lastBuildDate = Number.isNaN(lastBuildDateObj.getTime())
+    ? new Date(`${date}T00:00:00Z`).toUTCString()
+    : lastBuildDateObj.toUTCString();
+  const pubDate = new Date(`${date}T00:00:00Z`).toUTCString();
+
+  const channelDesc = `${dailyHeadline} — ${dailySummary}`;
+
+  const itemXmls = dailyItems.map((item) => {
+    const categoryLabel = stackNameMap.get(item.category) ?? item.category;
+    const summaryText = (item.painPoint || item.desc || item.zhTitle).trim();
+    const starText =
+      item.starsDelta24h > 0
+        ? `★ ${item.stars} (+${item.starsDelta24h}/24h)`
+        : `★ ${item.stars}`;
+    const metaParts = [starText];
+    if (item.language) metaParts.push(item.language);
+    if (item.highlights.length > 0) metaParts.push(item.highlights.join(' · '));
+    const webReaderUrl = `${baseUrl}/#/repo/${item.id}`;
+    const fullDescription = [
+      `${item.id}: ${summaryText}`,
+      metaParts.join(' | '),
+      `GitWan Web 阅读: ${webReaderUrl}`,
+    ].join('\n');
+
+    return [
+      '    <item>',
+      `      <title>${escapeXml(item.zhTitle)}</title>`,
+      `      <link>${escapeXml(item.htmlUrl)}</link>`,
+      `      <guid isPermaLink="false">${escapeXml(`gitwan:${date}:${item.id}`)}</guid>`,
+      `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
+      `      <category>${escapeXml(categoryLabel)}</category>`,
+      `      <description>${escapeXml(fullDescription)}</description>`,
+      '    </item>',
+    ].join('\n');
+  });
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    '  <channel>',
+    '    <title>GitWan（极玩开源）每日开源早报</title>',
+    `    <link>${escapeXml(baseUrl)}/</link>`,
+    `    <description>${escapeXml(channelDesc)}</description>`,
+    '    <language>zh-CN</language>',
+    `    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`,
+    `    <atom:link href="${escapeXml(baseUrl)}/feed.xml" rel="self" type="application/rss+xml" />`,
+    ...itemXmls,
+    '  </channel>',
+    '</rss>',
+    '',
+  ].join('\n');
 }
 
 export function pruneHistoryIndex(
@@ -53,20 +140,23 @@ export function selectDailyItems(
   const cooldownDays = options.cooldownDays ?? 14;
 
   const eligible: Array<{ item: RepoCardItem; score: number }> = [];
+  const cooledFallback: Array<{ item: RepoCardItem; age: number; score: number }> = [];
 
   for (const rawItem of pool) {
     const key = rawItem.id.toLowerCase();
     const prev = history.entries[key];
     let reFeatured = false;
+    let cooledAge: number | null = null;
 
     if (prev) {
       const age = daysBetween(prev.lastFeaturedAt, currentDate);
-      if (age >= 0 && age < cooldownDays) {
+      // age === 0 means re-running the same date; do not self-cooldown today's picks
+      if (age > 0 && age < cooldownDays) {
         // Cooldown exemption: stars doubled (>= 2x) -> "热度再起"
         if (prev.starsAtFeatured > 0 && rawItem.stars >= prev.starsAtFeatured * 2) {
           reFeatured = true;
         } else {
-          continue;
+          cooledAge = age;
         }
       }
     }
@@ -85,10 +175,16 @@ export function selectDailyItems(
     const starBonus = Math.min(18, Math.log10(1 + Math.max(0, rawItem.stars)) * 3.5);
     const mediaBonus = rawItem.coverType === 'readme' ? 8 : rawItem.coverType === 'social' ? 5 : 0;
     const reFeatureBonus = reFeatured ? 10 : 0;
+    const score = sourceBonus + deltaBonus + starBonus + mediaBonus + reFeatureBonus;
+
+    if (cooledAge !== null) {
+      cooledFallback.push({ item: rawItem, age: cooledAge, score });
+      continue;
+    }
 
     eligible.push({
       item: reFeatured ? { ...rawItem, reFeatured: true } : rawItem,
-      score: sourceBonus + deltaBonus + starBonus + mediaBonus + reFeatureBonus,
+      score,
     });
   }
 
@@ -117,6 +213,15 @@ export function selectDailyItems(
     }
   }
 
+  // Third pass fallback: if all candidates were cooled down, relax cooldown (oldest first) to prevent an empty daily
+  if (selected.length === 0 && cooledFallback.length > 0) {
+    cooledFallback.sort((a, b) => (b.age !== a.age ? b.age - a.age : b.score - a.score));
+    for (const entry of cooledFallback) {
+      if (selected.length >= targetCount) break;
+      selected.push(entry.item);
+    }
+  }
+
   return selected;
 }
 
@@ -134,31 +239,57 @@ function writeJson(filePath: string, data: unknown): void {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
 }
 
-function mergeRepoLists(
+export function mergeRepoLists(
   incoming: RepoCardItem[],
   existing: RepoCardItem[],
   maxItems: number,
+  options: { decayExistingDelta?: boolean } = {},
 ): RepoCardItem[] {
+  const decayExistingDelta = options.decayExistingDelta ?? true;
   const byId = new Map<string, RepoCardItem>();
-  // Existing first, incoming overwrites with fresher stats & enrichment
+
+  // Existing first (decay historical 24h delta so old trending spikes don't stay pinned forever)
   for (const item of existing) {
-    byId.set(item.id.toLowerCase(), item);
+    const decayedDelta = decayExistingDelta
+      ? Math.floor(Math.max(0, item.starsDelta24h) * 0.5)
+      : item.starsDelta24h;
+    byId.set(item.id.toLowerCase(), {
+      ...item,
+      starsDelta24h: decayedDelta,
+    });
   }
+
+  // Incoming overwrites with fresher stats while preserving valid prior AI enrichment and cover media
   for (const item of incoming) {
     const key = item.id.toLowerCase();
     const prev = byId.get(key);
-    // Preserve previous AI-enriched Chinese metadata if today ran in fallback mode
-    if (prev?.aiEnriched && !item.aiEnriched) {
-      byId.set(key, {
-        ...item,
+    let merged: RepoCardItem = item;
+
+    if (prev?.aiEnriched && !merged.aiEnriched) {
+      merged = {
+        ...merged,
         zhTitle: prev.zhTitle,
         painPoint: prev.painPoint,
         highlights: prev.highlights,
         aiEnriched: true,
-      });
-    } else {
-      byId.set(key, item);
+      };
     }
+
+    if (
+      prev &&
+      merged.coverType === 'poster' &&
+      prev.coverType !== 'poster' &&
+      prev.images.length > 0
+    ) {
+      merged = {
+        ...merged,
+        images: prev.images,
+        coverType: prev.coverType,
+        aspectHint: prev.aspectHint,
+      };
+    }
+
+    byId.set(key, merged);
   }
 
   return Array.from(byId.values())
@@ -174,6 +305,7 @@ export interface BuildStaticParams {
   date: string;
   outDir: string;
   existingDir?: string;
+  siteUrl?: string;
   stacks: StackConfig[];
   allItems: RepoCardItem[];
   dailyItems: RepoCardItem[];
@@ -197,6 +329,7 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
     date,
     outDir,
     existingDir,
+    siteUrl,
     stacks,
     allItems,
     dailyItems,
@@ -204,6 +337,10 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
     dailySummary,
     updatedHistory,
   } = params;
+
+  if (!isValidIsoDate(date)) {
+    throw new Error(`Invalid pipeline date (expected valid YYYY-MM-DD): ${date}`);
+  }
 
   const nowIso = new Date().toISOString();
   fs.mkdirSync(outDir, { recursive: true });
@@ -234,8 +371,13 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   };
   writeJson(path.join(outDir, 'daily', `${date}.json`), dailyDoc);
 
-  // 2. Write history_index.json (30-day rolling index)
+  // 2. Write history_index.json (30-day rolling index); replace any stale entries from same date
   const nextHistory = pruneHistoryIndex(updatedHistory, date, 30);
+  for (const [key, entry] of Object.entries(nextHistory.entries)) {
+    if (entry.lastFeaturedAt === date) {
+      delete nextHistory.entries[key];
+    }
+  }
   for (const item of dailyItems) {
     nextHistory.entries[item.id.toLowerCase()] = {
       id: item.id,
@@ -289,36 +431,62 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
 
   // Sort weeks descending and keep latest 9 weeks (~60 days)
   const sortedWeeks = Array.from(weekFiles.keys()).sort().reverse().slice(0, 9);
-  const latestPool: RepoCardItem[] = [];
+  const selectedWeeksForLatest: FeedWeekJson[] = [];
+  let collectedCount = 0;
   for (const weekKey of sortedWeeks) {
     const doc = weekFiles.get(weekKey)!;
     writeJson(path.join(outDir, 'feed', 'weeks', `${weekKey}.json`), doc);
-    if (latestPool.length < 100) {
-      latestPool.push(...doc.items);
+    if (collectedCount < 100) {
+      selectedWeeksForLatest.push(doc);
+      collectedCount += doc.items.length;
     }
   }
 
+  // Feed older weeks first, newest week last so fresher stats overwrite older shards
+  const latestPool: RepoCardItem[] = [];
+  for (const doc of selectedWeeksForLatest.reverse()) {
+    latestPool.push(...doc.items);
+  }
+
   // Convenience feed/latest.json snapshot
-  const latestUnique = mergeRepoLists(latestPool, [], 80);
+  const latestUnique = mergeRepoLists(latestPool, [], 80, { decayExistingDelta: false });
   writeJson(path.join(outDir, 'feed', 'latest.json'), {
     updatedAt: nowIso,
     count: latestUnique.length,
     items: latestUnique,
   });
 
-  // 5. Write manifest.json
+  // 5. Write manifest.json (latestDaily always reflects the newest available date)
   const availableDailies = Array.from(availableDailySet).sort().reverse();
+  const latestDaily = availableDailies[0] ?? date;
+  const latestWeek = sortedWeeks[0] ?? currentWeek;
   const manifest: ManifestJson = {
     schemaVersion: 1,
     updatedAt: nowIso,
-    latestDaily: date,
+    latestDaily,
     availableDailies,
     feedWeeks: sortedWeeks,
     stacks: manifestStacks,
   };
   writeJson(path.join(outDir, 'manifest.json'), manifest);
 
-  // 6. GitHub Pages helper files
+  // 6. Write static RSS 2.0 feed (feed.xml) reflecting the newest available daily briefing
+  const rssDailyDoc =
+    latestDaily === date
+      ? dailyDoc
+      : readJsonSafe<DailyJson>(path.join(outDir, 'daily', `${latestDaily}.json`)) ?? dailyDoc;
+  const rssXml = buildRssFeedXml({
+    date: rssDailyDoc.date,
+    updatedAt: nowIso,
+    siteUrl,
+    dailyHeadline: rssDailyDoc.headline,
+    dailySummary: rssDailyDoc.summary,
+    dailyItems: rssDailyDoc.items,
+    stacks,
+  });
+  fs.writeFileSync(path.join(outDir, 'feed.xml'), rssXml, 'utf8');
+
+  // 7. GitHub Pages helper files
   fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
   fs.writeFileSync(
     path.join(outDir, 'index.html'),
@@ -338,13 +506,14 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   <h1>GitWan（极玩开源）静态内容源</h1>
   <p>本站点由 GitHub Actions 自动生成并发布至 orphan <code>data</code> 分支，为 GitWan App 提供零服务器静态 JSON 数据。</p>
   <div class="card">
-    <p>最新日报：<strong>${date}</strong></p>
+    <p>最新日报：<strong>${latestDaily}</strong></p>
     <p>更新时间：<code>${nowIso}</code></p>
     <ul>
       <li><a href="./manifest.json">manifest.json</a></li>
-      <li><a href="./daily/${date}.json">daily/${date}.json</a></li>
+      <li><a href="./feed.xml">feed.xml (RSS)</a></li>
+      <li><a href="./daily/${latestDaily}.json">daily/${latestDaily}.json</a></li>
       <li><a href="./feed/latest.json">feed/latest.json</a></li>
-      <li><a href="./feed/weeks/${currentWeek}.json">feed/weeks/${currentWeek}.json</a></li>
+      <li><a href="./feed/weeks/${latestWeek}.json">feed/weeks/${latestWeek}.json</a></li>
     </ul>
   </div>
 </body>
@@ -356,11 +525,26 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   return manifest;
 }
 
+function validateRepoCardItem(item: RepoCardItem, context: string): void {
+  if (!item.id || !item.owner || !item.name || !item.zhTitle?.trim() || !item.category) {
+    throw new Error(`Invalid repo item in ${context}: ${JSON.stringify(item)}`);
+  }
+  if (!['readme', 'social', 'poster'].includes(item.coverType)) {
+    throw new Error(`Invalid coverType in ${context} (${item.id}): ${item.coverType}`);
+  }
+  if (!Array.isArray(item.images)) {
+    throw new Error(`Invalid images array in ${context} (${item.id})`);
+  }
+  if (item.images.some((img) => img.includes('opengraph.githubassets.com'))) {
+    throw new Error(`Forbidden opengraph.githubassets.com image leaked in ${context} (${item.id})`);
+  }
+}
+
 export function validateStaticBundle(outDir: string): void {
   const manifest = readJsonSafe<ManifestJson>(path.join(outDir, 'manifest.json'));
   if (!manifest) throw new Error('Missing or invalid manifest.json');
   if (manifest.schemaVersion !== 1) throw new Error(`Invalid schemaVersion: ${manifest.schemaVersion}`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(manifest.latestDaily)) {
+  if (!isValidIsoDate(manifest.latestDaily)) {
     throw new Error(`Invalid latestDaily: ${manifest.latestDaily}`);
   }
   if (!Array.isArray(manifest.availableDailies) || manifest.availableDailies.length === 0) {
@@ -375,25 +559,20 @@ export function validateStaticBundle(outDir: string): void {
 
   const daily = readJsonSafe<DailyJson>(path.join(outDir, 'daily', `${manifest.latestDaily}.json`));
   if (!daily) throw new Error(`Missing daily/${manifest.latestDaily}.json`);
-  if (!daily.headline || !daily.summary || !Array.isArray(daily.items)) {
-    throw new Error('Invalid daily JSON structure');
+  if (!daily.headline?.trim() || !daily.summary?.trim() || !Array.isArray(daily.items) || daily.items.length === 0) {
+    throw new Error('Invalid or empty daily JSON structure');
   }
   for (const item of daily.items) {
-    if (!item.id || !item.owner || !item.name || !item.zhTitle || !item.category) {
-      throw new Error(`Invalid daily repo item: ${JSON.stringify(item)}`);
-    }
-    if (!['readme', 'social', 'poster'].includes(item.coverType)) {
-      throw new Error(`Invalid coverType: ${item.coverType}`);
-    }
-    if (item.images.some((img) => img.includes('opengraph.githubassets.com'))) {
-      throw new Error(`Forbidden opengraph.githubassets.com image leaked in ${item.id}`);
-    }
+    validateRepoCardItem(item, `daily/${manifest.latestDaily}.json`);
   }
 
   for (const stack of manifest.stacks) {
     const ch = readJsonSafe<ChannelJson>(path.join(outDir, 'channels', `${stack.id}.json`));
     if (!ch || ch.id !== stack.id || !Array.isArray(ch.items)) {
       throw new Error(`Invalid channel JSON for ${stack.id}`);
+    }
+    for (const item of ch.items) {
+      validateRepoCardItem(item, `channels/${stack.id}.json`);
     }
   }
 
@@ -402,10 +581,22 @@ export function validateStaticBundle(outDir: string): void {
     if (!wk || wk.week !== week || !Array.isArray(wk.items)) {
       throw new Error(`Invalid feed week JSON for ${week}`);
     }
+    for (const item of wk.items) {
+      validateRepoCardItem(item, `feed/weeks/${week}.json`);
+    }
   }
 
   const history = readJsonSafe<HistoryIndexJson>(path.join(outDir, 'history_index.json'));
   if (!history || typeof history.entries !== 'object') {
     throw new Error('Invalid history_index.json');
+  }
+
+  const feedXmlPath = path.join(outDir, 'feed.xml');
+  if (!fs.existsSync(feedXmlPath)) {
+    throw new Error('Missing feed.xml');
+  }
+  const feedXml = fs.readFileSync(feedXmlPath, 'utf8').trim();
+  if (!feedXml.startsWith('<?xml') || !feedXml.includes('<rss') || !feedXml.includes('<channel>')) {
+    throw new Error('Invalid feed.xml: missing RSS 2.0 XML prolog, <rss>, or <channel>');
   }
 }

@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { GitCompareArrows, Star } from 'lucide-react';
 import type { RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
-import { isSafeHttpUrl } from '../lib/safeHtml';
+import { isSafeHttpUrl } from '../lib/urlSafety';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
 import { CoverImage } from './CoverImage';

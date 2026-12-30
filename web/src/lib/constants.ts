@@ -1,5 +1,5 @@
 import type { AiProviderPreset, AppSettings } from '../types/gitwan';
-import { isSafeHttpUrl } from './safeHtml';
+import { isSafeHttpUrl } from './urlSafety';
 
 export const REPO_OWNER = 'buguoshixc';
 export const REPO_NAME = 'gitwan';

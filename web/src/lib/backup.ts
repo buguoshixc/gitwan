@@ -5,7 +5,7 @@ import type {
   RepoItem,
   ThemeKind,
 } from '../types/gitwan';
-import { isSafeHttpUrl } from './safeHtml';
+import { isSafeHttpUrl } from './urlSafety';
 
 export interface SafeBackupSettings {
   theme?: ThemeKind;

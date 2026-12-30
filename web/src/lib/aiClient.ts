@@ -1,6 +1,6 @@
 import type { CustomChannelRule, ReleaseAiHighlights, RepoItem } from '../types/gitwan';
 import { getLocalDateKey } from './constants';
-import { isSafeHttpUrl } from './safeHtml';
+import { isSafeHttpUrl } from './urlSafety';
 
 export interface AiRuntimeConfig {
   baseUrl: string;

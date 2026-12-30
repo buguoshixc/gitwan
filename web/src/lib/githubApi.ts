@@ -343,15 +343,36 @@ export async function fetchMyStarredRepos(
   token: string,
   perPage = 60,
   signal?: AbortSignal,
+  maxPages = 1,
 ): Promise<RepoItem[]> {
-  const res = await fetchWithTimeout(
-    `https://api.github.com/user/starred?sort=created&direction=desc&per_page=${perPage}`,
-    { headers: buildAuthHeaders(token), signal },
-  );
-  captureRateLimit(res.headers);
-  if (!res.ok) throw new GitHubApiError(`同步 Star 列表失败 (HTTP ${res.status})`, res.status);
-  const items = (await res.json()) as RawGitHubRepo[];
-  return items.map((r) => mapGitHubApiRepo(r, false));
+  const safePerPage = Math.min(100, Math.max(1, perPage));
+  const safePages = Math.min(5, Math.max(1, maxPages));
+  const collected: RepoItem[] = [];
+  const seen = new Set<string>();
+
+  for (let page = 1; page <= safePages; page++) {
+    const res = await fetchWithTimeout(
+      `https://api.github.com/user/starred?sort=created&direction=desc&per_page=${safePerPage}&page=${page}`,
+      { headers: buildAuthHeaders(token), signal },
+    );
+    captureRateLimit(res.headers);
+    if (!res.ok) {
+      if (page === 1) {
+        throw new GitHubApiError(`同步 Star 列表失败 (HTTP ${res.status})`, res.status);
+      }
+      break;
+    }
+    const items = (await res.json()) as RawGitHubRepo[];
+    for (const raw of items) {
+      const mapped = mapGitHubApiRepo(raw, false);
+      const key = mapped.id.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      collected.push(mapped);
+    }
+    if (items.length < safePerPage) break;
+  }
+  return collected;
 }
 
 export async function setGitHubStar(
@@ -538,16 +559,38 @@ export async function fetchReadmeWithChineseProbe(params: {
   return { originalMarkdown: original, chineseMarkdown, chineseFilePath };
 }
 
-function buildBatchReleasesGraphQLQuery(repoIds: string[]): { query: string; count: number } {
+function buildBatchReleasesGraphQLQuery(
+  repoIds: string[],
+  includePrerelease: boolean,
+): { query: string; count: number } {
   const lines = ['query GitWanReleaseRadar {'];
   let count = 0;
   repoIds.forEach((repoId, i) => {
     const parsed = parseValidRepoId(repoId);
     if (!parsed) return;
     count++;
-    lines.push(`
-  r${i}: repository(owner: ${JSON.stringify(parsed.owner)}, name: ${JSON.stringify(parsed.name)}) {
-    nameWithOwner
+    // Query latestRelease directly when excluding prereleases so nightly-heavy repos never vanish
+    const releaseSelection = includePrerelease
+      ? `releases(first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        tagName
+        name
+        description
+        publishedAt
+        url
+        isPrerelease
+        isDraft
+      }
+    }`
+      : `latestRelease {
+      tagName
+      name
+      description
+      publishedAt
+      url
+      isPrerelease
+      isDraft
+    }
     releases(first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
         tagName
@@ -558,7 +601,11 @@ function buildBatchReleasesGraphQLQuery(repoIds: string[]): { query: string; cou
         isPrerelease
         isDraft
       }
-    }
+    }`;
+    lines.push(`
+  r${i}: repository(owner: ${JSON.stringify(parsed.owner)}, name: ${JSON.stringify(parsed.name)}) {
+    nameWithOwner
+    ${releaseSelection}
   }`);
   });
   lines.push('}');
@@ -580,7 +627,7 @@ export async function fetchBatchReleases(
 
     for (let i = 0; i < validRepoIds.length; i += batchSize) {
       const chunk = validRepoIds.slice(i, i + batchSize);
-      const { query, count } = buildBatchReleasesGraphQLQuery(chunk);
+      const { query, count } = buildBatchReleasesGraphQLQuery(chunk, includePrerelease);
       if (count === 0) continue;
 
       try {
@@ -606,14 +653,12 @@ export async function fetchBatchReleases(
           if (res.status === 401) throw lastError;
           continue;
         }
-        const json = await res.json();
-        succeededChunks++;
-        const data = (json?.data ?? {}) as Record<
-          string,
-          {
-            nameWithOwner?: string;
-            releases?: {
-              nodes?: Array<{
+        const json = (await res.json()) as {
+          data?: Record<
+            string,
+            {
+              nameWithOwner?: string;
+              latestRelease?: {
                 tagName?: string;
                 name?: string;
                 description?: string;
@@ -621,13 +666,58 @@ export async function fetchBatchReleases(
                 url?: string;
                 isPrerelease?: boolean;
                 isDraft?: boolean;
-              }>;
-            };
-          } | null
-        >;
+              } | null;
+              releases?: {
+                nodes?: Array<{
+                  tagName?: string;
+                  name?: string;
+                  description?: string;
+                  publishedAt?: string;
+                  url?: string;
+                  isPrerelease?: boolean;
+                  isDraft?: boolean;
+                }>;
+              };
+            } | null
+          > | null;
+          errors?: Array<{ type?: string; message?: string }>;
+        };
 
-        for (const repoObj of Object.values(data)) {
+        const rawErrors = Array.isArray(json?.errors) ? json.errors : [];
+        const dataEntries = json?.data ? Object.values(json.data).filter(Boolean) : [];
+        if (dataEntries.length === 0 && rawErrors.length > 0) {
+          const isRateLimit = rawErrors.some(
+            (e) =>
+              e?.type === 'RATE_LIMITED' ||
+              (typeof e?.message === 'string' && /rate limit/i.test(e.message)),
+          );
+          lastError = new GitHubApiError(
+            isRateLimit
+              ? 'GitHub GraphQL 触发速率限制，请稍后再试'
+              : rawErrors[0]?.message || 'GitHub GraphQL 返回错误',
+            isRateLimit ? 403 : 502,
+          );
+          continue;
+        }
+
+        succeededChunks++;
+        for (const repoObj of dataEntries) {
           if (!repoObj?.nameWithOwner) continue;
+          const latest = !includePrerelease ? repoObj.latestRelease : null;
+          if (latest && !latest.isDraft && !latest.isPrerelease && latest.tagName) {
+            results.push({
+              repoId: repoObj.nameWithOwner,
+              tagName: latest.tagName,
+              releaseName: latest.name || latest.tagName,
+              body: latest.description ?? '',
+              publishedAt: latest.publishedAt ?? '',
+              htmlUrl: latest.url ?? `https://github.com/${repoObj.nameWithOwner}/releases`,
+              isPrerelease: Boolean(latest.isPrerelease),
+              isDraft: Boolean(latest.isDraft),
+            });
+            continue;
+          }
+
           const nodes = repoObj.releases?.nodes ?? [];
           for (const node of nodes) {
             if (node.isDraft) continue;

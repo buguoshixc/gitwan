@@ -13,12 +13,14 @@ import { DEFAULT_SETTINGS, getLocalDateKey } from './constants';
 export { getLocalDateKey };
 
 const PREFIX = 'gitwan_web_v1_';
-const MAX_REPO_CACHE = 400;
-const MAX_OFFLINE_READMES = 25;
-const MAX_OFFLINE_TOTAL_CHARS = 1_200_000; // ~2.4 MB UTF-16 budget so critical data never starves
-const MAX_SINGLE_README_CHARS = 400_000;
+const MAX_REPO_CACHE = 320;
+const MAX_OFFLINE_READMES = 20;
+const MAX_OFFLINE_TOTAL_CHARS = 900_000; // ~1.8 MB UTF-16 budget so critical data never starves
+const MAX_SINGLE_README_CHARS = 350_000;
 const MAX_CACHED_RELEASES = 60;
 const MAX_RELEASE_BODY_CHARS = 6000;
+const SNAPSHOT_INDEX_KEY = 'gitwan_web_v1_feed_snap_index';
+const SNAPSHOT_PREFIX = 'gitwan_web_v1_feed_snap_::';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -71,9 +73,49 @@ function readRecord<T>(key: string, fallback: Record<string, T>): Record<string,
   }
 }
 
-function writeJson(key: string, value: unknown): boolean {
+function reclaimNonCriticalStorage(): void {
   try {
-    return safeSetItem(PREFIX + key, JSON.stringify(value));
+    // 1. Clear offline feed snapshots first (can be re-fetched from network/SW)
+    const rawIdx = safeGetItem(SNAPSHOT_INDEX_KEY);
+    if (rawIdx) {
+      const parsed = JSON.parse(rawIdx);
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) {
+          if (typeof k === 'string') safeRemoveItem(SNAPSHOT_PREFIX + k);
+        }
+      }
+      safeRemoveItem(SNAPSHOT_INDEX_KEY);
+    }
+    // 2. Halve offline READMEs if still needed
+    const rawReadmes = safeGetItem(PREFIX + 'offline_readmes');
+    if (rawReadmes) {
+      const parsed = JSON.parse(rawReadmes);
+      if (isPlainObject(parsed)) {
+        const entries = Object.values(parsed as Record<string, OfflineReadmeCache>).sort(
+          (a, b) => (b.cachedAt ?? 0) - (a.cachedAt ?? 0),
+        );
+        const keep = entries.slice(0, Math.max(0, Math.floor(entries.length / 2)));
+        const next: Record<string, OfflineReadmeCache> = {};
+        for (const item of keep) {
+          if (item?.repoId) next[item.repoId.toLowerCase()] = item;
+        }
+        safeSetItem(PREFIX + 'offline_readmes', JSON.stringify(next));
+      }
+    }
+  } catch {
+    // Best-effort reclaim
+  }
+}
+
+function writeJson(key: string, value: unknown, critical = false): boolean {
+  try {
+    const serialized = JSON.stringify(value);
+    if (safeSetItem(PREFIX + key, serialized)) return true;
+    if (critical) {
+      reclaimNonCriticalStorage();
+      return safeSetItem(PREFIX + key, serialized);
+    }
+    return false;
   } catch {
     return false;
   }
@@ -180,8 +222,8 @@ export const storage = {
     };
     return merged;
   },
-  saveSettings(settings: AppSettings): void {
-    writeJson('settings', settings);
+  saveSettings(settings: AppSettings): boolean {
+    return writeJson('settings', settings, true);
   },
 
   getGitHubToken(): string {
@@ -255,8 +297,8 @@ export const storage = {
   getStarredIds(): string[] {
     return dedupeCaseInsensitive(readArray<string>('starred_ids', []));
   },
-  saveStarredIds(ids: string[]): void {
-    writeJson('starred_ids', dedupeCaseInsensitive(ids));
+  saveStarredIds(ids: string[]): boolean {
+    return writeJson('starred_ids', dedupeCaseInsensitive(ids), true);
   },
 
   getFollowedLogins(): string[] {
@@ -278,8 +320,8 @@ export const storage = {
   getReadLaterIds(): string[] {
     return dedupeCaseInsensitive(readArray<string>('read_later_ids', []));
   },
-  saveReadLaterIds(ids: string[]): void {
-    writeJson('read_later_ids', dedupeCaseInsensitive(ids));
+  saveReadLaterIds(ids: string[]): boolean {
+    return writeJson('read_later_ids', dedupeCaseInsensitive(ids), true);
   },
 
   getReadRepoIds(): string[] {
@@ -356,13 +398,14 @@ export const storage = {
         repoIds: dedupeCaseInsensitive(c.repoIds),
       }));
   },
-  saveCollections(cols: LocalCollection[]): void {
-    writeJson(
+  saveCollections(cols: LocalCollection[]): boolean {
+    return writeJson(
       'collections',
       cols.map((c) => ({
         ...c,
         repoIds: dedupeCaseInsensitive(c.repoIds),
       })),
+      true,
     );
   },
 
@@ -390,7 +433,7 @@ export const storage = {
     }
     return clean;
   },
-  saveNotes(notes: Record<string, { content: string; updatedAt: number }>): void {
+  saveNotes(notes: Record<string, { content: string; updatedAt: number }>): boolean {
     const normalized: Record<string, { content: string; updatedAt: number }> = {};
     for (const [k, v] of Object.entries(notes)) {
       const key = k.trim().toLowerCase();
@@ -401,7 +444,7 @@ export const storage = {
         normalized[key] = { content: v.content, updatedAt };
       }
     }
-    writeJson('notes', normalized);
+    return writeJson('notes', normalized, true);
   },
 
   getCustomChannels(): CustomChannelRule[] {
@@ -516,5 +559,52 @@ export const storage = {
       }
       budgeted.pop();
     }
+  },
+  removeOfflineReadme(repoId: string): Record<string, OfflineReadmeCache> {
+    const map = this.getOfflineReadmes();
+    delete map[repoId.trim().toLowerCase()];
+    writeJson('offline_readmes', map);
+    return map;
+  },
+  clearOfflineReadmes(): void {
+    safeRemoveItem(PREFIX + 'offline_readmes');
+  },
+  getSearchHistory(): string[] {
+    return readArray<string>('search_history', [])
+      .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+      .slice(0, 10);
+  },
+  saveSearchHistory(items: string[]): void {
+    const deduped = Array.from(
+      new Set(items.map((s) => s.trim()).filter(Boolean)),
+    ).slice(0, 10);
+    writeJson('search_history', deduped);
+  },
+  getStorageUsageSummary(): { totalKB: number; readmesKB: number; cacheKB: number; snapshotsKB: number } {
+    let totalBytes = 0;
+    let readmesBytes = 0;
+    let cacheBytes = 0;
+    let snapshotsBytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(PREFIX)) continue;
+        const v = localStorage.getItem(k) ?? '';
+        const bytes = (k.length + v.length) * 2;
+        totalBytes += bytes;
+        if (k === PREFIX + 'offline_readmes') readmesBytes += bytes;
+        else if (k === PREFIX + 'repo_cache' || k === PREFIX + 'radar_releases') cacheBytes += bytes;
+        else if (k.startsWith(SNAPSHOT_PREFIX) || k === SNAPSHOT_INDEX_KEY) snapshotsBytes += bytes;
+      }
+    } catch {
+      // ignore
+    }
+    const toKB = (b: number) => Math.round((b / 1024) * 10) / 10;
+    return {
+      totalKB: toKB(totalBytes),
+      readmesKB: toKB(readmesBytes),
+      cacheKB: toKB(cacheBytes),
+      snapshotsKB: toKB(snapshotsBytes),
+    };
   },
 };

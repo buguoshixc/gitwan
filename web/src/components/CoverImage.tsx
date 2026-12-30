@@ -10,9 +10,8 @@ const WIDE_RATIO_THRESHOLD = 1.45;
  * - renders `fallback` (e.g. a GeekPoster) underneath while loading, then cross-fades the image in;
  * - permanently swaps to `fallback` on error or when a blocked host stalls (timer only starts once
  *   the image is near the viewport, so lazy off-screen covers aren't failed prematurely);
- * - very wide banners are shown uncropped (object-contain) over a blurred copy of themselves.
- *
- * The parent must give this component a sized box (it fills 100% width/height).
+ * - very wide banners are shown uncropped (object-contain) over a lightweight themed letterbox
+ *   backdrop (avoids costly GPU blur-2xl compositing across large masonry grids).
  */
 export function CoverImage({
   src,
@@ -39,11 +38,8 @@ export function CoverImage({
     onFail?.();
   };
 
-  const markReady = (img: HTMLImageElement) => {
-    if (img.naturalWidth === 0 || img.naturalHeight === 0) {
-      fail();
-      return;
-    }
+  const evaluateAspect = (img: HTMLImageElement) => {
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) return;
     const boxW = img.clientWidth;
     const boxH = img.clientHeight;
     if (boxW > 0 && boxH > 0) {
@@ -51,7 +47,18 @@ export function CoverImage({
       if (naturalRatio > (boxW / boxH) * WIDE_RATIO_THRESHOLD) {
         setContainSrc(src);
       }
+    } else if (img.naturalWidth / img.naturalHeight >= 2.2) {
+      // Fallback heuristic when loaded inside a hidden keep-alive tab (clientWidth === 0)
+      setContainSrc(src);
     }
+  };
+
+  const markReady = (img: HTMLImageElement) => {
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+      fail();
+      return;
+    }
+    evaluateAspect(img);
     setLoadedSrc(src);
   };
 
@@ -86,19 +93,21 @@ export function CoverImage({
   if (failed) return <>{fallback}</>;
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div
+      className="relative h-full w-full overflow-hidden"
+      style={
+        contain
+          ? {
+              background:
+                'radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--gw-accent) 14%, var(--gw-code-bg)), var(--gw-code-bg))',
+            }
+          : undefined
+      }
+    >
       {!loaded && (
         <div aria-hidden="true" className="absolute inset-0">
           {fallback}
         </div>
-      )}
-      {contain && (
-        <img
-          aria-hidden="true"
-          alt=""
-          src={src}
-          className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-2xl"
-        />
       )}
       <img
         ref={imgRef}
@@ -109,7 +118,7 @@ export function CoverImage({
         onLoad={(e) => markReady(e.currentTarget)}
         onError={fail}
         className={`relative h-full w-full transition-[opacity,transform] duration-300 group-hover:scale-[1.03] ${
-          contain ? 'object-contain' : 'object-cover'
+          contain ? 'object-contain p-1.5' : 'object-cover'
         } ${loaded ? 'opacity-100' : 'opacity-0'}`}
       />
     </div>

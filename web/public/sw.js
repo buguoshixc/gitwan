@@ -1,7 +1,9 @@
-/* GitWan Web Edition — Offline-First PWA Service Worker */
-const SHELL_CACHE = 'gitwan-shell-v2';
-const DATA_CACHE = 'gitwan-data-v2';
+/* GitWan Web Edition — Offline-First PWA Service Worker (v3) */
+const SHELL_CACHE = 'gitwan-shell-v3';
+const DATA_CACHE = 'gitwan-data-v3';
 const ACTIVE_CACHES = [SHELL_CACHE, DATA_CACHE];
+const MAX_SHELL_ENTRIES = 60;
+const MAX_DATA_ENTRIES = 50;
 
 const STATIC_SHELL_URLS = ['./', './index.html', './favicon.svg', './manifest.webmanifest'];
 
@@ -22,12 +24,18 @@ function isBypassHost(url) {
   return path.includes('/chat/completions') || path.includes('/api/github/');
 }
 
-function isImmutableAsset(url) {
+function isHashedAsset(url) {
+  return url.pathname.toLowerCase().includes('/assets/');
+}
+
+function isRevalidatableShellMeta(url) {
   const path = url.pathname.toLowerCase();
   return (
-    path.includes('/assets/') ||
     path.endsWith('/favicon.svg') ||
-    path.endsWith('/manifest.webmanifest')
+    path.endsWith('/manifest.webmanifest') ||
+    path.endsWith('/icon-192.png') ||
+    path.endsWith('/icon-512.png') ||
+    path.endsWith('/apple-touch-icon.png')
   );
 }
 
@@ -40,6 +48,17 @@ function isStaticDataRequest(url) {
     path.includes('/channels/') ||
     path.includes('/feed/')
   );
+}
+
+async function trimCache(cache, maxEntries) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const overflow = keys.length - maxEntries;
+    await Promise.all(keys.slice(0, overflow).map((k) => cache.delete(k)));
+  } catch {
+    // Best-effort cache pruning
+  }
 }
 
 self.addEventListener('install', (event) => {
@@ -76,17 +95,39 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
   if (isBypassHost(url)) return;
 
-  // Same-origin immutable hashed Vite assets: Cache-First
-  if (url.origin === self.location.origin && isImmutableAsset(url)) {
+  // Same-origin immutable hashed Vite assets: Cache-First with bounded pruning
+  if (url.origin === self.location.origin && isHashedAsset(url)) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
         if (cached) return cached;
         const fresh = await fetch(req);
         if (fresh && fresh.ok && fresh.type === 'basic') {
-          cache.put(req, fresh.clone()).catch(() => undefined);
+          cache
+            .put(req, fresh.clone())
+            .then(() => trimCache(cache, MAX_SHELL_ENTRIES))
+            .catch(() => undefined);
         }
         return fresh;
+      }),
+    );
+    return;
+  }
+
+  // Unhashed manifest/icons: Stale-While-Revalidate so branding/PWA updates propagate cleanly
+  if (url.origin === self.location.origin && isRevalidatableShellMeta(url)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        const networkPromise = fetch(req)
+          .then((fresh) => {
+            if (fresh && fresh.ok && fresh.type === 'basic') {
+              cache.put(req, fresh.clone()).catch(() => undefined);
+            }
+            return fresh;
+          })
+          .catch(() => undefined);
+        return cached || (await networkPromise) || Response.error();
       }),
     );
     return;
@@ -110,7 +151,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static JSON / RSS feed data (same-origin Pages or jsDelivr): Network-First with cache fallback
+  // Static JSON / RSS feed data (same-origin Pages or jsDelivr): Network-First with bounded cache fallback
   if (
     isStaticDataRequest(url) &&
     (url.origin === self.location.origin || url.hostname.toLowerCase() === 'cdn.jsdelivr.net')
@@ -120,7 +161,10 @@ self.addEventListener('fetch', (event) => {
         try {
           const fresh = await fetch(req);
           if (fresh && fresh.ok) {
-            cache.put(req, fresh.clone()).catch(() => undefined);
+            cache
+              .put(req, fresh.clone())
+              .then(() => trimCache(cache, MAX_DATA_ENTRIES))
+              .catch(() => undefined);
           }
           return fresh;
         } catch {

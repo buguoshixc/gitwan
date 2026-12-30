@@ -131,6 +131,7 @@ export function SubscribePage() {
   const mountedRef = useRef(true);
   const stackReqIdRef = useRef(0);
   const radarReqIdRef = useRef(0);
+  const radarAbortRef = useRef<AbortController | null>(null);
   const loadingRadarLockRef = useRef(false);
   const radarAutoScannedRef = useRef(false);
   const cachedReleasesRef = useRef<ReleaseRadarItem[]>(cachedReleases);
@@ -145,6 +146,8 @@ export function SubscribePage() {
       mountedRef.current = false;
       stackReqIdRef.current += 1;
       radarReqIdRef.current += 1;
+      radarAbortRef.current?.abort();
+      radarAbortRef.current = null;
     };
   }, []);
 
@@ -211,6 +214,9 @@ export function SubscribePage() {
     if (loadingRadarLockRef.current) return;
     loadingRadarLockRef.current = true;
     const reqId = ++radarReqIdRef.current;
+    radarAbortRef.current?.abort();
+    const controller = new AbortController();
+    radarAbortRef.current = controller;
     setLoadingRadar(true);
 
     try {
@@ -227,6 +233,7 @@ export function SubscribePage() {
       const fetched = await fetchBatchReleases(targets, {
         token: githubToken,
         includePrerelease,
+        signal: controller.signal,
       });
       if (radarReqIdRef.current !== reqId || !mountedRef.current) return;
 
@@ -259,8 +266,13 @@ export function SubscribePage() {
       );
     } catch (err) {
       if (radarReqIdRef.current !== reqId || !mountedRef.current) return;
-      showToast(err instanceof Error ? err.message : 'Release 雷达刷新失败', 'error');
+      if ((err as Error).name !== 'AbortError') {
+        showToast(err instanceof Error ? err.message : 'Release 雷达刷新失败', 'error');
+      }
     } finally {
+      if (radarAbortRef.current === controller) {
+        radarAbortRef.current = null;
+      }
       if (radarReqIdRef.current === reqId) {
         loadingRadarLockRef.current = false;
         if (mountedRef.current) {

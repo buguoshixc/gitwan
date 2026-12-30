@@ -71,8 +71,6 @@ export function AiCompanionDrawer({
     getAiRuntimeConfig,
     showToast,
     setActiveTab,
-    closeReadmeReader,
-    closeRepoDetail,
   } = useApp();
 
   const [mode, setMode] = useState<'chat' | 'translate'>('chat');
@@ -155,8 +153,7 @@ export function AiCompanionDrawer({
   const handleJumpToAiSettings = () => {
     abortRef.current?.abort();
     onClose();
-    closeReadmeReader();
-    closeRepoDetail();
+    // Navigate directly to profile without triggering async history.back() races from modal closers
     setActiveTab('profile');
   };
 

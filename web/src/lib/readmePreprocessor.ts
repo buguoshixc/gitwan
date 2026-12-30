@@ -1,5 +1,5 @@
 import { rewriteImageUrl } from './constants';
-import { escapeHtmlAttr, isSafeHttpUrl, isSafeImageDataUrl } from './safeHtml';
+import { escapeHtmlAttr, isSafeHttpUrl, isSafeImageDataUrl } from './urlSafety';
 
 export interface TocHeading {
   level: number;
@@ -573,7 +573,11 @@ export function slugifyHeading(text: string): string {
   return (
     text
       .toLowerCase()
-      .replace(/[^\w\u4e00-\u9fa5]+/g, '-')
+      .replace(/['’`]/g, '')
+      .replace(/[^\p{L}\p{N}\s-]/gu, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
       .replace(/^-+|-+$/g, '') || 'section'
   );
 }

@@ -18,7 +18,7 @@ import type { DailyBriefing, FeedManifest, RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
 import { fetchReadmeWithChineseProbe } from '../lib/githubApi';
 import { buildShareUrl } from '../lib/router';
-import { isSafeHttpUrl } from '../lib/safeHtml';
+import { isSafeHttpUrl } from '../lib/urlSafety';
 import { fetchDailyBriefing, fetchManifest } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from '../components/GeekPoster';
@@ -59,6 +59,7 @@ export function DailyPage() {
     isInCompare,
     toggleCompareRepo,
     isRepoRead,
+    offlineReadmes,
     cacheRepos,
     saveOfflineReadme,
     openRepoDetail,
@@ -78,6 +79,7 @@ export function DailyPage() {
 
   const requestIdRef = useRef(0);
   const cacheSessionRef = useRef(0);
+  const loadedBaseUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -124,6 +126,7 @@ export function DailyPage() {
         setManifest(mf);
         setSelectedDate(target);
         setBriefing(normalized);
+        loadedBaseUrlRef.current = settings.customDataBaseUrl;
         cacheRepos(items);
         if (date) {
           setDailyDate(target, true);
@@ -144,8 +147,9 @@ export function DailyPage() {
   );
 
   useEffect(() => {
-    if (selectedDailyDate && selectedDailyDate === selectedDate && briefing) return;
-    void loadDaily(selectedDailyDate || undefined);
+    const baseUrlChanged = loadedBaseUrlRef.current !== settings.customDataBaseUrl;
+    if (!baseUrlChanged && selectedDailyDate && selectedDailyDate === selectedDate && briefing) return;
+    void loadDaily(baseUrlChanged ? undefined : (selectedDailyDate || undefined), baseUrlChanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDailyDate, settings.customDataBaseUrl]);
 
@@ -201,10 +205,17 @@ export function DailyPage() {
     setCachingOffline(true);
     setCachedProgress({ done: 0, total: briefingItems.length });
     let okCount = 0;
+    let skippedCount = 0;
 
     for (let i = 0; i < briefingItems.length; i++) {
       if (cacheSessionRef.current !== session || !mountedRef.current) return;
       const repo = briefingItems[i];
+      if (offlineReadmes[repo.id.toLowerCase()]) {
+        okCount++;
+        skippedCount++;
+        setCachedProgress({ done: i + 1, total: briefingItems.length });
+        continue;
+      }
       try {
         const res = await fetchReadmeWithChineseProbe({
           owner: repo.owner,
@@ -232,10 +243,13 @@ export function DailyPage() {
     setCachingOffline(false);
     const tone =
       okCount === 0 ? 'error' : okCount < briefingItems.length ? 'info' : 'success';
+    const newlyCached = okCount - skippedCount;
     showToast(
       okCount === 0
         ? '本期 README 缓存失败，请检查网络连接或配置 GitHub PAT 后重试'
-        : `已缓存本期 ${okCount} / ${briefingItems.length} 篇 README 到浏览器本地`,
+        : skippedCount === briefingItems.length
+          ? `本期 ${briefingItems.length} 篇 README 均已在本地离线缓存`
+          : `已新缓存 ${newlyCached} 篇（共 ${okCount} / ${briefingItems.length} 篇可离线精读）`,
       tone,
     );
   };

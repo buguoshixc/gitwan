@@ -11,14 +11,26 @@ import dart from 'highlight.js/lib/languages/dart';
 import yaml from 'highlight.js/lib/languages/yaml';
 import xml from 'highlight.js/lib/languages/xml';
 import css from 'highlight.js/lib/languages/css';
+import c from 'highlight.js/lib/languages/c';
+import cpp from 'highlight.js/lib/languages/cpp';
+import java from 'highlight.js/lib/languages/java';
+import kotlin from 'highlight.js/lib/languages/kotlin';
+import swift from 'highlight.js/lib/languages/swift';
+import sql from 'highlight.js/lib/languages/sql';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
+import diff from 'highlight.js/lib/languages/diff';
+import markdownLang from 'highlight.js/lib/languages/markdown';
+import ini from 'highlight.js/lib/languages/ini';
 import { Marked } from 'marked';
 import {
   ArrowLeft,
+  Bookmark,
   BookOpenText,
   ChevronDown,
   ChevronUp,
   Clock,
   ExternalLink,
+  GitCompareArrows,
   Languages,
   ListTree,
   Minus,
@@ -27,6 +39,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   Sun,
   Type,
   X,
@@ -48,23 +61,48 @@ import { AiCompanionDrawer } from './AiCompanionDrawer';
 
 hljs.registerLanguage('javascript', javascript);
 hljs.registerLanguage('js', javascript);
+hljs.registerLanguage('jsx', javascript);
+hljs.registerLanguage('mjs', javascript);
+hljs.registerLanguage('cjs', javascript);
 hljs.registerLanguage('typescript', typescript);
 hljs.registerLanguage('ts', typescript);
+hljs.registerLanguage('tsx', typescript);
 hljs.registerLanguage('python', python);
 hljs.registerLanguage('py', python);
 hljs.registerLanguage('bash', bash);
 hljs.registerLanguage('sh', bash);
 hljs.registerLanguage('shell', bash);
+hljs.registerLanguage('zsh', bash);
 hljs.registerLanguage('json', json);
+hljs.registerLanguage('jsonc', json);
 hljs.registerLanguage('rust', rust);
 hljs.registerLanguage('rs', rust);
 hljs.registerLanguage('go', go);
+hljs.registerLanguage('golang', go);
 hljs.registerLanguage('dart', dart);
 hljs.registerLanguage('yaml', yaml);
 hljs.registerLanguage('yml', yaml);
 hljs.registerLanguage('html', xml);
 hljs.registerLanguage('xml', xml);
+hljs.registerLanguage('svg', xml);
 hljs.registerLanguage('css', css);
+hljs.registerLanguage('c', c);
+hljs.registerLanguage('cpp', cpp);
+hljs.registerLanguage('c++', cpp);
+hljs.registerLanguage('cc', cpp);
+hljs.registerLanguage('java', java);
+hljs.registerLanguage('kotlin', kotlin);
+hljs.registerLanguage('kt', kotlin);
+hljs.registerLanguage('swift', swift);
+hljs.registerLanguage('sql', sql);
+hljs.registerLanguage('dockerfile', dockerfile);
+hljs.registerLanguage('docker', dockerfile);
+hljs.registerLanguage('diff', diff);
+hljs.registerLanguage('patch', diff);
+hljs.registerLanguage('markdown', markdownLang);
+hljs.registerLanguage('md', markdownLang);
+hljs.registerLanguage('toml', ini);
+hljs.registerLanguage('ini', ini);
 
 function formatChineseFileLabel(rawPath?: string): string {
   const cleaned = (rawPath ?? '').trim();
@@ -198,6 +236,12 @@ export function ReadmeReaderModal() {
     githubToken,
     offlineReadmes,
     saveOfflineReadme,
+    starredIds,
+    toggleStar,
+    isReadLater,
+    toggleReadLater,
+    isInCompare,
+    toggleCompareRepo,
     showToast,
   } = useApp();
 
@@ -214,6 +258,7 @@ export function ReadmeReaderModal() {
   const [searchQuery, setSearchQuery] = useState('');
   const [scrollProgress, setScrollProgress] = useState(0);
   const [activeTocIdx, setActiveTocIdx] = useState<number>(0);
+  const [lightboxImg, setLightboxImg] = useState<{ src: string; alt: string } | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -224,7 +269,8 @@ export function ReadmeReaderModal() {
   const repo = activeReaderRepo;
   const bundle = repo && bundleState?.repoId === repo.id ? bundleState.data : null;
 
-  useFocusTrap(dialogRef, Boolean(repo && !showAiDrawer), false);
+  // Keep focus trapped inside the fullscreen reader dialog even when AI drawer is open
+  useFocusTrap(dialogRef, Boolean(repo), false);
 
   useEffect(() => {
     if (!repo) {
@@ -244,6 +290,7 @@ export function ReadmeReaderModal() {
     }
 
     let cancelled = false;
+    const abortController = new AbortController();
     setError(null);
     setBadgesExpanded(false);
     setShowAiDrawer(false);
@@ -251,6 +298,7 @@ export function ReadmeReaderModal() {
     setShowTypographyMobile(false);
     setShowSearchBar(false);
     setSearchQuery('');
+    setLightboxImg(null);
 
     const isForceRetry = retryState.repoId === repo.id && retryState.count > 0;
     const cached = offlineReadmes[repo.id.toLowerCase()];
@@ -278,6 +326,7 @@ export function ReadmeReaderModal() {
       repo: repo.name,
       defaultBranch: repo.defaultBranch || 'main',
       token: githubToken,
+      signal: abortController.signal,
     })
       .then((res) => {
         if (cancelled) return;
@@ -295,7 +344,7 @@ export function ReadmeReaderModal() {
         }
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || (err as Error).name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'README 加载失败');
       })
       .finally(() => {
@@ -304,6 +353,7 @@ export function ReadmeReaderModal() {
 
     return () => {
       cancelled = true;
+      abortController.abort();
     };
   }, [repo?.id, retryState.repoId, retryState.count]);
 
@@ -316,18 +366,13 @@ export function ReadmeReaderModal() {
     setActiveTocIdx(0);
   }, [repo?.id, useChinese]);
 
-  // Handle Escape, Ctrl/Cmd+F in-README search, and +/- font size shortcuts
+  // Handle Escape, / in-README section search (preserving native Ctrl/Cmd+F), and +/- font size shortcuts
   useEffect(() => {
     if (!repo) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setShowSearchBar(true);
-        window.setTimeout(() => searchInputRef.current?.focus(), 20);
-        return;
-      }
       if (e.key === 'Escape') {
-        if (showAiDrawer) setShowAiDrawer(false);
+        if (lightboxImg) setLightboxImg(null);
+        else if (showAiDrawer) setShowAiDrawer(false);
         else if (showSearchBar) {
           setShowSearchBar(false);
           setSearchQuery('');
@@ -344,6 +389,12 @@ export function ReadmeReaderModal() {
       ) {
         return;
       }
+      if (e.key === '/') {
+        e.preventDefault();
+        setShowSearchBar(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+        return;
+      }
       if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         updateSettings({ readerFontSize: Math.min(20, settings.readerFontSize + 1) });
@@ -356,6 +407,7 @@ export function ReadmeReaderModal() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     repo,
+    lightboxImg,
     showAiDrawer,
     showSearchBar,
     showTypographyMobile,
@@ -449,23 +501,26 @@ export function ReadmeReaderModal() {
     };
   }, []);
 
-  // Post-sanitization DOM enhancement: wrap <pre> blocks with non-spoofable copy buttons
-  // and intercept internal #anchor links so they scroll locally without clobbering SPA hash.
+  // Post-sanitization DOM enhancement: wrap <pre> blocks with non-spoofable WeakSet-tracked copy buttons,
+  // support click-to-zoom on README diagrams, and intercept internal #anchor links locally.
   useEffect(() => {
     const el = contentRef.current;
     if (!el || !renderedHtml) return;
 
     const timers: number[] = [];
+    const trustedCopyButtons = new WeakSet<HTMLButtonElement>();
     const pres = Array.from(el.querySelectorAll('pre'));
     for (const pre of pres) {
-      if (pre.parentElement?.classList.contains('gw-code-wrap')) continue;
+      if (pre.parentElement?.dataset.gwTrustedCodeWrap === '1') continue;
       const wrap = document.createElement('div');
       wrap.className = 'gw-code-wrap';
+      wrap.dataset.gwTrustedCodeWrap = '1';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'gw-code-copy-btn';
       btn.textContent = '复制';
       btn.setAttribute('aria-label', '复制代码');
+      trustedCopyButtons.add(btn);
       pre.parentNode?.insertBefore(wrap, pre);
       wrap.appendChild(btn);
       wrap.appendChild(pre);
@@ -475,8 +530,8 @@ export function ReadmeReaderModal() {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
-      const copyBtn = target.closest('.gw-code-wrap > button.gw-code-copy-btn') as HTMLButtonElement | null;
-      if (copyBtn && el.contains(copyBtn)) {
+      const copyBtn = target.closest('button.gw-code-copy-btn') as HTMLButtonElement | null;
+      if (copyBtn && trustedCopyButtons.has(copyBtn) && el.contains(copyBtn)) {
         const code = copyBtn.parentElement?.querySelector('pre code')?.textContent ?? '';
         try {
           await navigator.clipboard.writeText(code);
@@ -489,6 +544,16 @@ export function ReadmeReaderModal() {
           showToast('复制失败', 'error');
         }
         return;
+      }
+
+      // Click-to-zoom non-linked README images (architecture diagrams / screenshots)
+      if (target instanceof HTMLImageElement && el.contains(target) && !target.closest('a')) {
+        const imgSrc = target.getAttribute('src') ?? '';
+        if (imgSrc && target.naturalWidth >= 140 && !target.classList.contains('gw-img-broken')) {
+          e.preventDefault();
+          setLightboxImg({ src: imgSrc, alt: target.alt || 'README 图片预览' });
+          return;
+        }
       }
 
       const anchor = target.closest('a[href^="#"]') as HTMLAnchorElement | null;
@@ -664,6 +729,50 @@ export function ReadmeReaderModal() {
             </button>
           )}
 
+          {/* Quick Star / Read Later / Compare directly inside Reader */}
+          <button
+            type="button"
+            onClick={() => void toggleStar(repo)}
+            aria-label={starredIds.has(repo.id) ? '取消 Star' : 'Star 仓库'}
+            title={starredIds.has(repo.id) ? '已标星（点击取消）' : 'Star 仓库'}
+            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 sm:inline-flex"
+            style={{
+              borderColor: starredIds.has(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: starredIds.has(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
+              color: starredIds.has(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            <Star className={`h-3.5 w-3.5 ${starredIds.has(repo.id) ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleReadLater(repo)}
+            aria-label={isReadLater(repo.id) ? '移出稍后读' : '加入稍后读'}
+            title={isReadLater(repo.id) ? '已在稍后读' : '加入稍后读'}
+            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 sm:inline-flex"
+            style={{
+              borderColor: isReadLater(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: isReadLater(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
+              color: isReadLater(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            <Bookmark className={`h-3.5 w-3.5 ${isReadLater(repo.id) ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleCompareRepo(repo)}
+            aria-label={isInCompare(repo.id) ? '移出对比台' : '加入对比台'}
+            title={isInCompare(repo.id) ? '已在对比台' : '加入项目对比台'}
+            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 md:inline-flex"
+            style={{
+              borderColor: isInCompare(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: isInCompare(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
+              color: isInCompare(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            <GitCompareArrows className="h-3.5 w-3.5" />
+          </button>
+
           {/* In-README Quick Search */}
           <button
             type="button"
@@ -677,7 +786,7 @@ export function ReadmeReaderModal() {
             }}
             aria-label="在文档中查找"
             aria-expanded={showSearchBar}
-            title="在 README 中快速查找章节与关键词 (Ctrl/Cmd + F)"
+            title="在 README 中快速查找章节与关键词 (快捷键 /)"
             className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
             style={{
               borderColor: showSearchBar ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -1210,6 +1319,32 @@ export function ReadmeReaderModal() {
           </>
         )}
       </div>
+
+      {/* Inline README Image Lightbox */}
+      {lightboxImg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="README 图片放大预览"
+          onClick={() => setLightboxImg(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImg(null)}
+            aria-label="关闭预览"
+            className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxImg.src}
+            alt={lightboxImg.alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[94vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

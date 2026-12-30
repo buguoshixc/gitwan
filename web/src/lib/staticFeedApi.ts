@@ -1,6 +1,6 @@
 import type { ChannelData, DailyBriefing, FeedManifest, FeedWeekData, RepoItem } from '../types/gitwan';
 import { DEFAULT_JSDELIVR_DATA_URL, DEFAULT_PAGES_DATA_URL } from './constants';
-import { isSafeHttpUrl } from './safeHtml';
+import { isSafeHttpUrl } from './urlSafety';
 
 export interface SourceProbeResult {
   label: string;
@@ -17,7 +17,7 @@ const preferredBaseByCustom = new Map<string, string>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const SNAPSHOT_INDEX_KEY = 'gitwan_web_v1_feed_snap_index';
 const SNAPSHOT_PREFIX = 'gitwan_web_v1_feed_snap_::';
-const MAX_PERSISTED_SNAPSHOTS = 10;
+const MAX_PERSISTED_SNAPSHOTS = 6;
 
 function isPersistableFeedPath(relPath: string): boolean {
   return (
@@ -32,7 +32,7 @@ function saveOfflineSnapshot(cacheKey: string, relPath: string, data: unknown): 
   if (!isPersistableFeedPath(relPath) || typeof localStorage === 'undefined') return;
   try {
     const serialized = JSON.stringify({ data, savedAt: Date.now() });
-    if (serialized.length > 260_000) return;
+    if (serialized.length > 180_000) return;
     localStorage.setItem(SNAPSHOT_PREFIX + cacheKey, serialized);
     const rawIdx = localStorage.getItem(SNAPSHOT_INDEX_KEY);
     const parsedIdx = rawIdx ? (JSON.parse(rawIdx) as unknown) : [];

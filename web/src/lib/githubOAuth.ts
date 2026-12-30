@@ -1,4 +1,4 @@
-import { isSafeHttpUrl } from './safeHtml';
+import { isSafeHttpUrl } from './urlSafety';
 
 export const DEFAULT_GITHUB_OAUTH_CLIENT_ID = 'Ov23liDVFjowXjqd9X1G';
 export const GITHUB_OAUTH_SCOPES = 'public_repo read:user user:follow';

@@ -33,6 +33,7 @@ import {
 } from '../lib/githubOAuth';
 import { recordRepoInterest } from '../lib/interestEngine';
 import { parseHashRoute } from '../lib/router';
+import { clearStaticFeedCache } from '../lib/staticFeedApi';
 import { storage } from '../lib/storage';
 
 export interface ToastItem {
@@ -76,6 +77,8 @@ interface AppContextValue {
   startGitHubOAuth: (overrideWorkerUrl?: string, overrideClientId?: string) => Promise<void>;
   loginWithPat: (token: string) => Promise<void>;
   retryGitHubAuth: () => Promise<void>;
+  syncGitHubLibrary: () => Promise<void>;
+  syncingGitHubLibrary: boolean;
   logoutGitHub: () => void;
   aiApiKey: string;
   saveAiApiKey: (key: string) => void;
@@ -141,8 +144,10 @@ interface AppContextValue {
 
   offlineReadmes: Record<string, OfflineReadmeCache>;
   saveOfflineReadme: (entry: OfflineReadmeCache) => void;
+  deleteOfflineReadme: (repoId: string) => void;
+  clearOfflineReadmes: () => void;
 
-  importBackupData: (backup: GitWanBackupV1) => void;
+  importBackupData: (backup: GitWanBackupV1, mode?: 'replace' | 'merge') => void;
 
   activeDetailRepo: RepoItem | null;
   openRepoDetail: (repo: RepoItem) => void;
@@ -229,6 +234,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [oauthAuthenticating, setOauthAuthenticating] = useState(false);
   const [retryingGitHubAuth, setRetryingGitHubAuth] = useState(false);
+  const [syncingGitHubLibrary, setSyncingGitHubLibrary] = useState(false);
 
   const effectiveOAuthWorkerUrl = useMemo(
     () => (settings.oauthWorkerUrl || import.meta.env.VITE_OAUTH_WORKER_URL || '').trim().replace(/\/+$/, ''),
@@ -246,6 +252,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const followingInFlightRef = useRef<Set<string>>(new Set());
   const skipScrollRestoreRef = useRef(false);
   const deepLinkReqIdRef = useRef(0);
+  const lastSyncedHashRef = useRef<string>('');
   const lastBaseHashRef = useRef<string>(
     initialRoute.kind === 'daily'
       ? initialRoute.date
@@ -358,8 +365,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRepoCache(merged);
   }, []);
 
+  // Dynamic document.title per route & active modal
+  useEffect(() => {
+    if (activeReaderRepo) {
+      document.title = `${activeReaderRepo.id} README — GitWan`;
+    } else if (activeDetailRepo) {
+      document.title = `${activeDetailRepo.id} — GitWan`;
+    } else if (compareModalOpen) {
+      document.title = '项目对比台 — GitWan';
+    } else if (activeTab === 'daily') {
+      document.title = selectedDailyDate
+        ? `${selectedDailyDate} 开源早报 — GitWan`
+        : '每日开源早报 — GitWan';
+    } else if (activeTab === 'subscribe') {
+      document.title = '技术栈与 Release 雷达 — GitWan';
+    } else if (activeTab === 'profile') {
+      document.title = '我的收藏与设置 — GitWan';
+    } else {
+      document.title = 'GitWan · 极玩开源 — 开源发现与沉浸阅读';
+    }
+  }, [activeTab, selectedDailyDate, activeDetailRepo, activeReaderRepo, compareModalOpen]);
+
+  // Cross-tab localStorage sync so theme/stars/collections/notes stay fresh across tabs
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || !e.key.startsWith('gitwan_web_v1_')) return;
+      const suffix = e.key.slice('gitwan_web_v1_'.length);
+      if (suffix === 'settings') setSettings(storage.getSettings());
+      else if (suffix === 'starred_ids') setStarredList(storage.getStarredIds());
+      else if (suffix === 'read_later_ids') setReadLaterIds(storage.getReadLaterIds());
+      else if (suffix === 'collections') setCollections(storage.getCollections());
+      else if (suffix === 'notes') setNotes(storage.getNotes());
+      else if (suffix === 'hidden_repo_ids') setHiddenRepoList(storage.getHiddenRepoIds());
+      else if (suffix === 'compare_repo_ids') setCompareRepoIds(storage.getCompareRepoIds());
+      else if (suffix === 'offline_readmes') setOfflineReadmes(storage.getOfflineReadmes());
+      else if (suffix === 'read_release_keys') setReadReleaseList(storage.getReadReleaseKeys());
+      else if (suffix === 'custom_channels') setCustomChannels(storage.getCustomChannels());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Resolve a hash route into app state (tabs, daily dates, and on-demand repo deep links)
-  const syncFromLocationHash = useCallback(() => {
+  const syncFromLocationHash = useCallback((force = false) => {
+    const currentHash = window.location.hash || '#/discover';
+    if (!force && lastSyncedHashRef.current === currentHash) {
+      return;
+    }
+    lastSyncedHashRef.current = currentHash;
+
     const route = parseHashRoute(window.location.hash);
 
     if (route.kind === 'tab') {
@@ -367,6 +421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setResolvingDeepLinkRepo(null);
       setActiveDetailRepo(null);
       setActiveReaderRepo(null);
+      setCompareModalOpen(false);
       setActiveTabState(route.tab);
       lastBaseHashRef.current = `#/${route.tab}`;
       return;
@@ -377,6 +432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setResolvingDeepLinkRepo(null);
       setActiveDetailRepo(null);
       setActiveReaderRepo(null);
+      setCompareModalOpen(false);
       setActiveTabState('daily');
       if (route.date) {
         setSelectedDailyDateState(route.date);
@@ -388,6 +444,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     // route.kind === 'repo'
+    setCompareModalOpen(false);
     const lower = route.repoId.toLowerCase();
     const cached = repoCacheRef.current[lower];
     if (cached) {
@@ -419,6 +476,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (deepLinkReqIdRef.current !== reqId) return;
         showToast(err instanceof Error ? err.message : `无法加载仓库 ${route.repoId}`, 'error');
         const fallback = lastBaseHashRef.current || '#/discover';
+        lastSyncedHashRef.current = fallback;
         try {
           window.history.replaceState(null, '', fallback);
         } catch {
@@ -435,9 +493,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Initial deep link resolution & browser Back/Forward + hashchange listener
   useEffect(() => {
     if (initialRoute.kind === 'repo') {
-      syncFromLocationHash();
+      syncFromLocationHash(true);
+    } else {
+      lastSyncedHashRef.current = window.location.hash || '#/discover';
     }
-    const onNav = () => syncFromLocationHash();
+    const onNav = () => syncFromLocationHash(false);
     window.addEventListener('popstate', onNav);
     window.addEventListener('hashchange', onNav);
     return () => {
@@ -452,6 +512,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setResolvingDeepLinkRepo(null);
     setActiveDetailRepo(null);
     setActiveReaderRepo(null);
+    setCompareModalOpen(false);
     setActiveTabState(tab);
 
     const nextHash =
@@ -459,6 +520,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? `#/daily/${selectedDailyDateRef.current}`
         : `#/${tab}`;
     lastBaseHashRef.current = nextHash;
+    lastSyncedHashRef.current = nextHash;
 
     if (window.location.hash !== nextHash) {
       try {
@@ -577,7 +639,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setGithubScopes(scopes);
 
       const [starsRes, followingRes] = await Promise.allSettled([
-        fetchMyStarredRepos(token, 60),
+        fetchMyStarredRepos(token, 100, undefined, 3),
         fetchMyFollowingLogins(token, 100),
       ]);
 
@@ -655,6 +717,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const syncGitHubLibrary = useCallback(async () => {
+    const token = githubTokenRef.current.trim();
+    if (!token || syncingGitHubLibrary) return;
+    setSyncingGitHubLibrary(true);
+    try {
+      const [starsRes, followingRes] = await Promise.allSettled([
+        fetchMyStarredRepos(token, 100, undefined, 3),
+        fetchMyFollowingLogins(token, 100),
+      ]);
+      let syncedStars = 0;
+      let syncedFollowing = 0;
+      if (starsRes.status === 'fulfilled') {
+        const starredRepos = starsRes.value;
+        syncedStars = starredRepos.length;
+        cacheRepos(starredRepos);
+        const existingLocal = storage.getStarredIds();
+        const seen = new Set<string>();
+        const mergedStars: string[] = [];
+        for (const id of [...starredRepos.map((r) => r.id), ...existingLocal]) {
+          const lower = id.toLowerCase();
+          if (seen.has(lower)) continue;
+          seen.add(lower);
+          mergedStars.push(id);
+        }
+        storage.saveStarredIds(mergedStars);
+        setStarredList(mergedStars);
+      }
+      if (followingRes.status === 'fulfilled') {
+        syncedFollowing = followingRes.value.length;
+        const mergedFollowing = Array.from(
+          new Set([...followingRes.value, ...storage.getFollowedLogins()]),
+        );
+        storage.saveFollowedLogins(mergedFollowing);
+        setFollowedList(mergedFollowing);
+      }
+      if (starsRes.status === 'rejected' && followingRes.status === 'rejected') {
+        throw starsRes.reason instanceof Error ? starsRes.reason : new Error('同步 GitHub 数据失败');
+      }
+      showToast(`已同步 ${syncedStars} 个 Star 与 ${syncedFollowing} 位关注作者`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '同步 GitHub 数据失败', 'error');
+    } finally {
+      setSyncingGitHubLibrary(false);
+    }
+  }, [syncingGitHubLibrary, cacheRepos, showToast]);
 
   const logoutGitHub = useCallback(() => {
     verifiedTokenRef.current = null;
@@ -833,9 +941,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openCompareModal = useCallback(() => {
+    const hadRepoRoute = parseHashRoute(window.location.hash).kind === 'repo';
     setActiveDetailRepo(null);
     setActiveReaderRepo(null);
     setCompareModalOpen(true);
+    if (hadRepoRoute) {
+      const base = lastBaseHashRef.current || '#/discover';
+      lastSyncedHashRef.current = base;
+      try {
+        window.history.replaceState(null, '', base);
+      } catch {
+        // ignore
+      }
+    }
   }, []);
 
   const closeCompareModal = useCallback(() => {
@@ -1037,6 +1155,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (repo: RepoItem, content: string) => {
       cacheRepos([repo]);
       const key = repo.id.toLowerCase();
+      let persisted = true;
       setNotes((prev) => {
         const next: Record<string, { content: string; updatedAt: number }> = {};
         for (const [k, v] of Object.entries(prev)) {
@@ -1047,10 +1166,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (content.trim()) {
           next[key] = { content, updatedAt: Date.now() };
         }
-        storage.saveNotes(next);
+        persisted = storage.saveNotes(next);
         return next;
       });
-      showToast('本地私密笔记已保存', 'success');
+      if (persisted) {
+        showToast('本地私密笔记已保存', 'success');
+      } else {
+        showToast('浏览器本地存储空间不足，笔记未能持久化，请先清理离线 README 缓存', 'error');
+      }
     },
     [cacheRepos, showToast],
   );
@@ -1137,57 +1260,117 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setOfflineReadmes(storage.getOfflineReadmes());
   }, []);
 
+  const deleteOfflineReadme = useCallback(
+    (repoId: string) => {
+      const next = storage.removeOfflineReadme(repoId);
+      setOfflineReadmes(next);
+      showToast(`已删除 ${repoId} 离线缓存`, 'info');
+    },
+    [showToast],
+  );
+
+  const clearOfflineReadmes = useCallback(() => {
+    storage.clearOfflineReadmes();
+    setOfflineReadmes({});
+    showToast('已清空全部离线 README 缓存', 'info');
+  }, [showToast]);
+
   const importBackupData = useCallback(
-    (backup: GitWanBackupV1) => {
-      storage.saveCollections(backup.collections);
-      setCollections(storage.getCollections());
+    (backup: GitWanBackupV1, mode: 'replace' | 'merge' = 'replace') => {
+      if (mode === 'merge') {
+        const curCols = storage.getCollections();
+        const byName = new Map(curCols.map((c) => [c.name.toLowerCase(), { ...c, repoIds: [...c.repoIds] }]));
+        for (const incoming of backup.collections) {
+          const existing = byName.get(incoming.name.toLowerCase());
+          if (existing) {
+            existing.repoIds = Array.from(new Set([...incoming.repoIds, ...existing.repoIds]));
+          } else {
+            byName.set(incoming.name.toLowerCase(), incoming);
+          }
+        }
+        storage.saveCollections(Array.from(byName.values()));
+        setCollections(storage.getCollections());
 
-      storage.saveReadLaterIds(backup.readLaterIds);
-      setReadLaterIds(storage.getReadLaterIds());
+        storage.saveReadLaterIds([...backup.readLaterIds, ...storage.getReadLaterIds()]);
+        setReadLaterIds(storage.getReadLaterIds());
 
-      storage.saveNotes(backup.notes);
-      setNotes(storage.getNotes());
+        const mergedNotes = { ...storage.getNotes(), ...backup.notes };
+        storage.saveNotes(mergedNotes);
+        setNotes(storage.getNotes());
 
-      storage.saveCustomChannels(backup.customChannels);
-      setCustomChannels(storage.getCustomChannels());
+        const curChannels = storage.getCustomChannels();
+        const seenCh = new Set(curChannels.map((c) => c.name.toLowerCase()));
+        const mergedChannels = [
+          ...curChannels,
+          ...backup.customChannels.filter((c) => !seenCh.has(c.name.toLowerCase())),
+        ];
+        storage.saveCustomChannels(mergedChannels);
+        setCustomChannels(storage.getCustomChannels());
 
-      storage.savePinnedRadarRepos(backup.radarPinned);
-      setPinnedRadarRepos(storage.getPinnedRadarRepos());
+        storage.savePinnedRadarRepos([...backup.radarPinned, ...storage.getPinnedRadarRepos()]);
+        setPinnedRadarRepos(storage.getPinnedRadarRepos());
 
-      storage.saveMutedRadarRepos(backup.radarMuted);
-      setMutedRadarRepos(storage.getMutedRadarRepos());
+        storage.saveMutedRadarRepos([...backup.radarMuted, ...storage.getMutedRadarRepos()]);
+        setMutedRadarRepos(storage.getMutedRadarRepos());
 
-      storage.saveFollowedLogins(backup.followedLogins);
-      setFollowedList(storage.getFollowedLogins());
+        storage.saveFollowedLogins([...backup.followedLogins, ...storage.getFollowedLogins()]);
+        setFollowedList(storage.getFollowedLogins());
 
-      if (backup.hiddenRepoIds && backup.hiddenRepoIds.length > 0) {
-        storage.saveHiddenRepoIds(backup.hiddenRepoIds);
+        storage.saveHiddenRepoIds([...(backup.hiddenRepoIds ?? []), ...storage.getHiddenRepoIds()]);
+        setHiddenRepoList(storage.getHiddenRepoIds());
+      } else {
+        storage.saveCollections(backup.collections);
+        setCollections(storage.getCollections());
+
+        storage.saveReadLaterIds(backup.readLaterIds);
+        setReadLaterIds(storage.getReadLaterIds());
+
+        storage.saveNotes(backup.notes);
+        setNotes(storage.getNotes());
+
+        storage.saveCustomChannels(backup.customChannels);
+        setCustomChannels(storage.getCustomChannels());
+
+        storage.savePinnedRadarRepos(backup.radarPinned);
+        setPinnedRadarRepos(storage.getPinnedRadarRepos());
+
+        storage.saveMutedRadarRepos(backup.radarMuted);
+        setMutedRadarRepos(storage.getMutedRadarRepos());
+
+        storage.saveFollowedLogins(backup.followedLogins);
+        setFollowedList(storage.getFollowedLogins());
+
+        storage.saveHiddenRepoIds(backup.hiddenRepoIds ?? []);
         setHiddenRepoList(storage.getHiddenRepoIds());
       }
 
-      if (backup.blockedTopics.length > 0) {
-        setInterestEvidences((prev) => {
-          const byKey = new Map(prev.map((e) => [e.key, { ...e }]));
-          for (const key of backup.blockedTopics) {
-            const existing = byKey.get(key);
-            if (existing) {
-              existing.blocked = true;
-            } else {
-              byKey.set(key, {
-                key,
-                label: key.replace(/^(topic|lang|cat):/i, ''),
-                weight: 1,
-                sourceRepos: [],
-                updatedAt: Date.now(),
-                blocked: true,
-              });
-            }
+      setInterestEvidences((prev) => {
+        const incomingBlocks = new Set(backup.blockedTopics);
+        const byKey = new Map(
+          prev.map((e) => [
+            e.key,
+            mode === 'replace' ? { ...e, blocked: incomingBlocks.has(e.key) } : { ...e },
+          ]),
+        );
+        for (const key of backup.blockedTopics) {
+          const existing = byKey.get(key);
+          if (existing) {
+            existing.blocked = true;
+          } else {
+            byKey.set(key, {
+              key,
+              label: key.replace(/^(topic|lang|cat):/i, ''),
+              weight: 1,
+              sourceRepos: [],
+              updatedAt: Date.now(),
+              blocked: true,
+            });
           }
-          const next = Array.from(byKey.values());
-          storage.saveInterestEvidences(next);
-          return next;
-        });
-      }
+        }
+        const next = Array.from(byKey.values());
+        storage.saveInterestEvidences(next);
+        return next;
+      });
 
       setSettings((prev) => {
         const next: AppSettings = {
@@ -1196,6 +1379,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           subscribedStacks:
             backup.subscribedStacks.length > 0 ? backup.subscribedStacks : prev.subscribedStacks,
         };
+        if (next.customDataBaseUrl !== prev.customDataBaseUrl) {
+          clearStaticFeedCache();
+        }
         storage.saveSettings(next);
         return next;
       });
@@ -1203,15 +1389,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const isStubRepo = (repo: RepoItem): boolean =>
+    (repo.category === 'local' || repo.category === 'radar') &&
+    repo.stars === 0 &&
+    !repo.desc &&
+    !repo.pushedAt;
+
+  const hydrateIfStub = useCallback(
+    (repo: RepoItem, target: 'detail' | 'reader') => {
+      if (!isStubRepo(repo)) return;
+      void fetchRepoDetail(repo.id, githubTokenRef.current)
+        .then((fetched) => {
+          cacheRepos([fetched]);
+          if (target === 'detail') {
+            setActiveDetailRepo((cur) => (cur?.id.toLowerCase() === fetched.id.toLowerCase() ? fetched : cur));
+          } else {
+            setActiveReaderRepo((cur) => (cur?.id.toLowerCase() === fetched.id.toLowerCase() ? fetched : cur));
+          }
+        })
+        .catch(() => {
+          // Keep stub gracefully if offline / rate-limited
+        });
+    },
+    [cacheRepos],
+  );
+
   const openRepoDetail = useCallback(
     (repo: RepoItem) => {
-      cacheRepos([repo]);
-      trackInterest(repo, 1.0);
+      const stub = isStubRepo(repo);
+      if (!stub) {
+        cacheRepos([repo]);
+        trackInterest(repo, 1.0);
+      }
       setReadRepoList(storage.markRepoRead(repo.id));
       setActiveReaderRepo(null);
       setActiveDetailRepo(repo);
+      if (stub) hydrateIfStub(repo, 'detail');
 
       const nextHash = `#/repo/${repo.id}`;
+      lastSyncedHashRef.current = nextHash;
       if (window.location.hash !== nextHash) {
         try {
           window.history.pushState(
@@ -1224,7 +1440,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [cacheRepos, trackInterest],
+    [cacheRepos, trackInterest, hydrateIfStub],
   );
 
   const closeRepoDetail = useCallback(() => {
@@ -1235,8 +1451,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (state?.gwModal === 'detail') {
         window.history.back();
       } else {
+        const base = lastBaseHashRef.current || '#/discover';
+        lastSyncedHashRef.current = base;
         try {
-          window.history.replaceState(null, '', lastBaseHashRef.current || '#/discover');
+          window.history.replaceState(null, '', base);
         } catch {
           // ignore
         }
@@ -1246,12 +1464,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const openReadmeReader = useCallback(
     (repo: RepoItem) => {
-      cacheRepos([repo]);
-      trackInterest(repo, 2.5);
+      const stub = isStubRepo(repo);
+      if (!stub) {
+        cacheRepos([repo]);
+        trackInterest(repo, 2.5);
+      }
       setReadRepoList(storage.markRepoRead(repo.id));
       setActiveReaderRepo(repo);
+      if (stub) hydrateIfStub(repo, 'reader');
 
       const nextHash = `#/repo/${repo.id}/readme`;
+      lastSyncedHashRef.current = nextHash;
       if (window.location.hash !== nextHash) {
         try {
           window.history.pushState(
@@ -1264,7 +1487,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [cacheRepos, trackInterest],
+    [cacheRepos, trackInterest, hydrateIfStub],
   );
 
   const closeReadmeReader = useCallback(() => {
@@ -1275,14 +1498,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (state?.gwModal === 'readme') {
         window.history.back();
       } else if (activeDetailRepoRef.current) {
+        const detailHash = `#/repo/${activeDetailRepoRef.current.id}`;
+        lastSyncedHashRef.current = detailHash;
         try {
-          window.history.replaceState(null, '', `#/repo/${activeDetailRepoRef.current.id}`);
+          window.history.replaceState(null, '', detailHash);
         } catch {
           // ignore
         }
       } else {
+        const base = lastBaseHashRef.current || '#/discover';
+        lastSyncedHashRef.current = base;
         try {
-          window.history.replaceState(null, '', lastBaseHashRef.current || '#/discover');
+          window.history.replaceState(null, '', base);
         } catch {
           // ignore
         }
@@ -1349,102 +1576,208 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return val;
   }, [pendingDiscoverAction]);
 
-  const value: AppContextValue = {
-    activeTab,
-    setActiveTab,
-    selectedDailyDate,
-    setDailyDate,
-    resolvingDeepLinkRepo,
-    settings,
-    updateSettings,
-    setTheme,
-    githubToken,
-    githubUser,
-    githubScopes,
-    rateLimit,
-    oauthAuthenticating,
-    retryingGitHubAuth,
-    effectiveOAuthWorkerUrl,
-    effectiveOAuthClientId,
-    startGitHubOAuth,
-    loginWithPat,
-    retryGitHubAuth,
-    logoutGitHub,
-    aiApiKey,
-    saveAiApiKey,
-    getAiRuntimeConfig,
-    repoCache,
-    cacheRepos,
-    starredIds,
-    toggleStar,
-    followedLogins,
-    toggleFollow,
-    readLaterIds,
-    isReadLater,
-    toggleReadLater,
-    readRepoIds,
-    readRepoHistory,
-    isRepoRead,
-    clearReadHistory,
-    hiddenRepoIds,
-    hiddenRepoList,
-    isRepoHidden,
-    hideRepo,
-    unhideRepo,
-    clearHiddenRepos,
-    compareRepoIds,
-    compareRepos,
-    isInCompare,
-    toggleCompareRepo,
-    clearCompareRepos,
-    compareModalOpen,
-    openCompareModal,
-    closeCompareModal,
-    readReleaseKeys,
-    isReleaseRead,
-    markReleaseRead,
-    markAllReleasesRead,
-    collections,
-    isRepoInCollection,
-    createCollection,
-    deleteCollection,
-    toggleRepoInCollection,
-    notes,
-    getRepoNote,
-    saveNote,
-    customChannels,
-    addCustomChannel,
-    removeCustomChannel,
-    toggleStackSubscription,
-    interestEvidences,
-    trackInterest,
-    toggleInterestBlock,
-    clearInterestProfile,
-    pinnedRadarRepos,
-    mutedRadarRepos,
-    togglePinRadarRepo,
-    toggleMuteRadarRepo,
-    cachedReleases,
-    setCachedReleases,
-    offlineReadmes,
-    saveOfflineReadme,
-    importBackupData,
-    activeDetailRepo,
-    openRepoDetail,
-    closeRepoDetail,
-    activeReaderRepo,
-    openReadmeReader,
-    closeReadmeReader,
-    pendingTopicSearch,
-    jumpToTopicSearch,
-    consumePendingTopicSearch,
-    pendingDiscoverAction,
-    jumpToDiscoverChannel,
-    jumpToAiExplore,
-    consumePendingDiscoverAction,
-    toasts,
-    showToast,
-  };
+  const value = useMemo<AppContextValue>(
+    () => ({
+      activeTab,
+      setActiveTab,
+      selectedDailyDate,
+      setDailyDate,
+      resolvingDeepLinkRepo,
+      settings,
+      updateSettings,
+      setTheme,
+      githubToken,
+      githubUser,
+      githubScopes,
+      rateLimit,
+      oauthAuthenticating,
+      retryingGitHubAuth,
+      effectiveOAuthWorkerUrl,
+      effectiveOAuthClientId,
+      startGitHubOAuth,
+      loginWithPat,
+      retryGitHubAuth,
+      syncGitHubLibrary,
+      syncingGitHubLibrary,
+      logoutGitHub,
+      aiApiKey,
+      saveAiApiKey,
+      getAiRuntimeConfig,
+      repoCache,
+      cacheRepos,
+      starredIds,
+      toggleStar,
+      followedLogins,
+      toggleFollow,
+      readLaterIds,
+      isReadLater,
+      toggleReadLater,
+      readRepoIds,
+      readRepoHistory,
+      isRepoRead,
+      clearReadHistory,
+      hiddenRepoIds,
+      hiddenRepoList,
+      isRepoHidden,
+      hideRepo,
+      unhideRepo,
+      clearHiddenRepos,
+      compareRepoIds,
+      compareRepos,
+      isInCompare,
+      toggleCompareRepo,
+      clearCompareRepos,
+      compareModalOpen,
+      openCompareModal,
+      closeCompareModal,
+      readReleaseKeys,
+      isReleaseRead,
+      markReleaseRead,
+      markAllReleasesRead,
+      collections,
+      isRepoInCollection,
+      createCollection,
+      deleteCollection,
+      toggleRepoInCollection,
+      notes,
+      getRepoNote,
+      saveNote,
+      customChannels,
+      addCustomChannel,
+      removeCustomChannel,
+      toggleStackSubscription,
+      interestEvidences,
+      trackInterest,
+      toggleInterestBlock,
+      clearInterestProfile,
+      pinnedRadarRepos,
+      mutedRadarRepos,
+      togglePinRadarRepo,
+      toggleMuteRadarRepo,
+      cachedReleases,
+      setCachedReleases,
+      offlineReadmes,
+      saveOfflineReadme,
+      deleteOfflineReadme,
+      clearOfflineReadmes,
+      importBackupData,
+      activeDetailRepo,
+      openRepoDetail,
+      closeRepoDetail,
+      activeReaderRepo,
+      openReadmeReader,
+      closeReadmeReader,
+      pendingTopicSearch,
+      jumpToTopicSearch,
+      consumePendingTopicSearch,
+      pendingDiscoverAction,
+      jumpToDiscoverChannel,
+      jumpToAiExplore,
+      consumePendingDiscoverAction,
+      toasts,
+      showToast,
+    }),
+    [
+      activeTab,
+      setActiveTab,
+      selectedDailyDate,
+      setDailyDate,
+      resolvingDeepLinkRepo,
+      settings,
+      updateSettings,
+      setTheme,
+      githubToken,
+      githubUser,
+      githubScopes,
+      rateLimit,
+      oauthAuthenticating,
+      retryingGitHubAuth,
+      effectiveOAuthWorkerUrl,
+      effectiveOAuthClientId,
+      startGitHubOAuth,
+      loginWithPat,
+      retryGitHubAuth,
+      syncGitHubLibrary,
+      syncingGitHubLibrary,
+      logoutGitHub,
+      aiApiKey,
+      saveAiApiKey,
+      getAiRuntimeConfig,
+      repoCache,
+      cacheRepos,
+      starredIds,
+      toggleStar,
+      followedLogins,
+      toggleFollow,
+      readLaterIds,
+      isReadLater,
+      toggleReadLater,
+      readRepoIds,
+      readRepoHistory,
+      isRepoRead,
+      clearReadHistory,
+      hiddenRepoIds,
+      hiddenRepoList,
+      isRepoHidden,
+      hideRepo,
+      unhideRepo,
+      clearHiddenRepos,
+      compareRepoIds,
+      compareRepos,
+      isInCompare,
+      toggleCompareRepo,
+      clearCompareRepos,
+      compareModalOpen,
+      openCompareModal,
+      closeCompareModal,
+      readReleaseKeys,
+      isReleaseRead,
+      markReleaseRead,
+      markAllReleasesRead,
+      collections,
+      isRepoInCollection,
+      createCollection,
+      deleteCollection,
+      toggleRepoInCollection,
+      notes,
+      getRepoNote,
+      saveNote,
+      customChannels,
+      addCustomChannel,
+      removeCustomChannel,
+      toggleStackSubscription,
+      interestEvidences,
+      trackInterest,
+      toggleInterestBlock,
+      clearInterestProfile,
+      pinnedRadarRepos,
+      mutedRadarRepos,
+      togglePinRadarRepo,
+      toggleMuteRadarRepo,
+      cachedReleases,
+      setCachedReleases,
+      offlineReadmes,
+      saveOfflineReadme,
+      deleteOfflineReadme,
+      clearOfflineReadmes,
+      importBackupData,
+      activeDetailRepo,
+      openRepoDetail,
+      closeRepoDetail,
+      activeReaderRepo,
+      openReadmeReader,
+      closeReadmeReader,
+      pendingTopicSearch,
+      jumpToTopicSearch,
+      consumePendingTopicSearch,
+      pendingDiscoverAction,
+      jumpToDiscoverChannel,
+      jumpToAiExplore,
+      consumePendingDiscoverAction,
+      toasts,
+      showToast,
+    ],
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

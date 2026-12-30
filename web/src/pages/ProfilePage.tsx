@@ -45,7 +45,9 @@ import {
   exportLocalBackup,
   exportNotesAsMarkdown,
   parseAndValidateBackup,
+  type GitWanBackupV1,
 } from '../lib/backup';
+import { storage } from '../lib/storage';
 import {
   DEFAULT_GITHUB_OAUTH_CLIENT_ID,
   GITHUB_PAT_CREATE_URL,
@@ -53,7 +55,7 @@ import {
   type OAuthWorkerHealth,
 } from '../lib/githubOAuth';
 import { decayedWeight } from '../lib/interestEngine';
-import { isSafeHttpUrl } from '../lib/safeHtml';
+import { isSafeHttpUrl } from '../lib/urlSafety';
 import { clearStaticFeedCache, probeDataSources, type SourceProbeResult } from '../lib/staticFeedApi';
 import { useApp } from '../context/AppContext';
 
@@ -62,6 +64,7 @@ type ConfirmAction =
   | { type: 'clearInterest' }
   | { type: 'clearHistory' }
   | { type: 'clearHidden' }
+  | { type: 'clearOffline' }
   | { type: 'deleteCollection'; id: string };
 
 function isValidImageProxyTemplate(template: string): boolean {
@@ -89,6 +92,8 @@ export function ProfilePage() {
     startGitHubOAuth,
     loginWithPat,
     retryGitHubAuth,
+    syncGitHubLibrary,
+    syncingGitHubLibrary,
     logoutGitHub,
     aiApiKey,
     saveAiApiKey,
@@ -113,6 +118,8 @@ export function ProfilePage() {
     pinnedRadarRepos,
     mutedRadarRepos,
     offlineReadmes,
+    deleteOfflineReadme,
+    clearOfflineReadmes,
     importBackupData,
     openRepoDetail,
     openReadmeReader,
@@ -121,6 +128,7 @@ export function ProfilePage() {
 
   const [libTab, setLibTab] = useState<'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history'>('starred');
   const [historyFilter, setHistoryFilter] = useState('');
+  const [pendingBackup, setPendingBackup] = useState<GitWanBackupV1 | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [patInput, setPatInput] = useState('');
@@ -512,17 +520,28 @@ export function ProfilePage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('备份文件超过 5 MB 上限，请确认选择了正确的 GitWan 备份文件', 'error');
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = parseAndValidateBackup(text);
-      importBackupData(parsed);
-      showToast(
-        `备份导入成功：${parsed.collections.length} 个收藏夹、${Object.keys(parsed.notes).length} 篇笔记、${parsed.readLaterIds.length} 条稍后读`,
-        'success',
-      );
+      setPendingBackup(parsed);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '备份文件解析失败', 'error');
     }
+  };
+
+  const confirmImportBackup = (mode: 'merge' | 'replace') => {
+    if (!pendingBackup) return;
+    const parsed = pendingBackup;
+    importBackupData(parsed, mode);
+    setPendingBackup(null);
+    showToast(
+      `${mode === 'merge' ? '合并' : '覆盖'}导入成功：${parsed.collections.length} 个收藏夹、${Object.keys(parsed.notes).length} 篇笔记、${parsed.readLaterIds.length} 条稍后读`,
+      'success',
+    );
   };
 
   const handleExportNotesMarkdown = () => {
@@ -643,15 +662,31 @@ export function ProfilePage() {
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmAction({ type: 'logout' })}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
-                style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                退出登录
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void syncGitHubLibrary()}
+                  disabled={syncingGitHubLibrary}
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-60"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-primary)',
+                  }}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingGitHubLibrary ? 'animate-spin' : ''}`} />
+                  {syncingGitHubLibrary ? '同步中…' : '同步 Stars/关注'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction({ type: 'logout' })}
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
+                  style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  退出登录
+                </button>
+              </div>
             )
           ) : (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
@@ -1127,7 +1162,59 @@ export function ProfilePage() {
           )}
 
           {libTab === 'offline' && (
-            <div className="space-y-2">
+            <div className="space-y-3">
+              {(() => {
+                const usage = storage.getStorageUsageSummary();
+                return (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-[11px]"
+                    style={{
+                      borderColor: 'var(--gw-border)',
+                      backgroundColor: 'var(--gw-canvas)',
+                      color: 'var(--gw-ink-muted)',
+                    }}
+                  >
+                    <span>
+                      本地存储占用：总计 <strong style={{ color: 'var(--gw-ink-primary)' }}>{usage.totalKB} KB</strong>
+                      （离线 README {usage.readmesKB} KB · 仓库缓存 {usage.cacheKB} KB · 快照 {usage.snapshotsKB} KB）
+                    </span>
+                    {offlineEntries.length > 0 &&
+                      (confirmAction?.type === 'clearOffline' ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearOfflineReadmes();
+                              setConfirmAction(null);
+                            }}
+                            className="rounded-lg px-2 py-1 text-[11px] font-bold text-white"
+                            style={{ backgroundColor: 'var(--gw-danger)' }}
+                          >
+                            确认清空
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAction(null)}
+                            className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                            style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmAction({ type: 'clearOffline' })}
+                          className="inline-flex items-center gap-1 font-semibold"
+                          style={{ color: 'var(--gw-danger)' }}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          清空全部离线文档
+                        </button>
+                      ))}
+                  </div>
+                );
+              })()}
               {offlineEntries.length === 0 ? (
                 <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
                   暂无已缓存的 README，前往「每日早报」可一键缓存整期文档。
@@ -1146,14 +1233,26 @@ export function ProfilePage() {
                         约 {Math.max(1, Math.round(entry.originalMarkdown.length / 1024))} KB
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openReadmeReader(repo)}
-                      className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
-                    >
-                      立即精读
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openReadmeReader(repo)}
+                        className="rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                        style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                      >
+                        立即精读
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteOfflineReadme(repo.id)}
+                        aria-label={`删除 ${repo.id} 离线缓存`}
+                        title="删除此篇离线缓存"
+                        className="rounded-lg border p-1.5 transition-opacity hover:opacity-80"
+                        style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -1712,6 +1811,68 @@ export function ProfilePage() {
           </a>
         </div>
       </section>
+
+      {/* Backup Import Preview & Confirmation Modal */}
+      {pendingBackup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认导入 GitWan 备份"
+          onClick={() => setPendingBackup(null)}
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+          >
+            <h3 className="text-base font-extrabold">确认导入备份文件</h3>
+            <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
+              已解析备份（导出时间：{pendingBackup.exportedAt.slice(0, 19).replace('T', ' ')}）：
+            </p>
+            <div
+              className="mt-3 grid grid-cols-2 gap-2 rounded-xl border p-3 text-xs"
+              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+            >
+              <div>收藏夹：<strong>{pendingBackup.collections.length}</strong> 个</div>
+              <div>私密笔记：<strong>{Object.keys(pendingBackup.notes).length}</strong> 篇</div>
+              <div>稍后读：<strong>{pendingBackup.readLaterIds.length}</strong> 条</div>
+              <div>自定义频道：<strong>{pendingBackup.customChannels.length}</strong> 个</div>
+              <div>雷达置顶：<strong>{pendingBackup.radarPinned.length}</strong> 仓</div>
+              <div>隐藏仓库：<strong>{pendingBackup.hiddenRepoIds?.length ?? 0}</strong> 仓</div>
+            </div>
+            <p className="mt-2.5 text-[11px] leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
+              「合并导入」保留本机现有数据并追加新条目；「覆盖导入」将使用备份文件完整替换本地收藏、笔记与频道。
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingBackup(null)}
+                className="rounded-xl border px-3.5 py-2 text-xs font-semibold"
+                style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => confirmImportBackup('replace')}
+                className="rounded-xl border px-3.5 py-2 text-xs font-bold"
+                style={{ borderColor: 'var(--gw-danger)', color: 'var(--gw-danger)' }}
+              >
+                覆盖导入
+              </button>
+              <button
+                type="button"
+                onClick={() => confirmImportBackup('merge')}
+                className="rounded-xl px-4 py-2 text-xs font-bold text-white"
+                style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+              >
+                合并导入（推荐）
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

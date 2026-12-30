@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Marked } from 'marked';
 import {
   Bookmark,
   BookOpen,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Star,
   StickyNote,
+  Terminal,
   UserCheck,
   UserPlus,
   X,
@@ -30,13 +32,17 @@ import {
   languageColor,
   rewriteImageUrl,
 } from '../lib/constants';
-import { isSafeHttpUrl } from '../lib/safeHtml';
+import { isSafeHttpUrl } from '../lib/urlSafety';
+import { sanitizeRichHtml } from '../lib/safeHtml';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { aiComplete } from '../lib/aiClient';
 import { fetchOwnerRepos } from '../lib/githubApi';
 import { buildShareUrl } from '../lib/router';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
+
+const briefMarked = new Marked({ gfm: true, breaks: true });
+const aiBriefCache = new Map<string, string>();
 
 export function RepoDetailModal() {
   const {
@@ -87,6 +93,7 @@ export function RepoDetailModal() {
   const briefReqIdRef = useRef(0);
   const briefAbortRef = useRef<AbortController | null>(null);
   const ownerReposReqIdRef = useRef(0);
+  const ownerReposAbortRef = useRef<AbortController | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +121,8 @@ export function RepoDetailModal() {
     briefAbortRef.current?.abort();
     briefAbortRef.current = null;
     ownerReposReqIdRef.current += 1;
+    ownerReposAbortRef.current?.abort();
+    ownerReposAbortRef.current = null;
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
@@ -123,7 +132,8 @@ export function RepoDetailModal() {
     setAvatarFailed(false);
     setLightboxOpen(false);
     setCopiedPrompt(false);
-    setAiBriefState(null);
+    const cachedBrief = repo ? aiBriefCache.get(repo.id.toLowerCase()) : undefined;
+    setAiBriefState(repo && cachedBrief ? { repoId: repo.id, content: cachedBrief } : null);
     setLoadingBrief(false);
     setShowNoteEditor(false);
     setShowCollectionPicker(false);
@@ -154,6 +164,8 @@ export function RepoDetailModal() {
     return () => {
       briefAbortRef.current?.abort();
       briefAbortRef.current = null;
+      ownerReposAbortRef.current?.abort();
+      ownerReposAbortRef.current = null;
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -243,6 +255,7 @@ export function RepoDetailModal() {
         signal: controller.signal,
       });
       if (briefReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
+      aiBriefCache.set(targetRepoId.toLowerCase(), res.content);
       setAiBriefState({ repoId: targetRepoId, content: res.content });
     } catch (err) {
       if (briefReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
@@ -259,22 +272,41 @@ export function RepoDetailModal() {
     }
   };
 
+  const handleCopyCloneCmd = async () => {
+    const cloneUrl = `https://github.com/${repo.owner}/${repo.name}.git`;
+    const cmd = `git clone ${cloneUrl}`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      showToast(`已复制：${cmd}`, 'success');
+    } catch {
+      showToast('复制失败，请检查剪贴板权限', 'error');
+    }
+  };
+
   const handleLoadOwnerRepos = async () => {
     if (ownerRepos) {
       setOwnerReposState(null);
       return;
     }
     const reqId = ++ownerReposReqIdRef.current;
+    ownerReposAbortRef.current?.abort();
+    const controller = new AbortController();
+    ownerReposAbortRef.current = controller;
     const targetRepoId = repo.id;
     setLoadingOwnerRepos(true);
     try {
-      const list = await fetchOwnerRepos(repo.owner, githubToken, 12);
+      const list = await fetchOwnerRepos(repo.owner, githubToken, 12, controller.signal);
       if (ownerReposReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
       setOwnerReposState({ repoId: targetRepoId, items: list });
     } catch (err) {
       if (ownerReposReqIdRef.current !== reqId || activeRepoIdRef.current !== targetRepoId) return;
-      showToast(err instanceof Error ? err.message : '加载作者仓库失败', 'error');
+      if ((err as Error).name !== 'AbortError') {
+        showToast(err instanceof Error ? err.message : '加载作者仓库失败', 'error');
+      }
     } finally {
+      if (ownerReposAbortRef.current === controller) {
+        ownerReposAbortRef.current = null;
+      }
       if (ownerReposReqIdRef.current === reqId) {
         setLoadingOwnerRepos(false);
       }
@@ -854,19 +886,69 @@ export function RepoDetailModal() {
             </button>
           </div>
 
+          {/* Developer Quick Actions: git clone / github.dev / DeepWiki */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={() => void handleCopyCloneCmd()}
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono font-semibold transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-canvas)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--gw-accent)' }} />
+              复制 git clone
+            </button>
+            <a
+              href={`https://github.dev/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-canvas)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              github.dev 源码
+            </a>
+            <a
+              href={`https://deepwiki.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-canvas)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              DeepWiki 架构图
+            </a>
+          </div>
+
           {aiBrief && (
             <div
-              className="mt-3 whitespace-pre-wrap rounded-xl border p-3.5 text-xs leading-relaxed"
+              className="mt-3 rounded-xl border p-3.5 text-xs leading-relaxed"
               style={{
                 borderColor: 'var(--gw-accent)',
                 backgroundColor: 'var(--gw-accent-soft)',
                 color: 'var(--gw-ink-primary)',
               }}
             >
-              <div className="mb-1 flex items-center gap-1 font-bold" style={{ color: 'var(--gw-accent)' }}>
+              <div className="mb-1.5 flex items-center gap-1 font-bold" style={{ color: 'var(--gw-accent)' }}>
                 <Sparkles className="h-3.5 w-3.5" /> AI 速览
               </div>
-              {aiBrief}
+              <div
+                className="gw-markdown gw-markdown-compact"
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeRichHtml(briefMarked.parse(aiBrief) as string),
+                }}
+              />
             </div>
           )}
         </div>

@@ -19,8 +19,11 @@ import { aiBatchTranslateRepos, aiCurateExploreResults, aiExtractExploreQueries 
 import { buildCustomChannelQuery, searchRepositories } from '../lib/githubApi';
 import { rerankCandidates } from '../lib/interestEngine';
 import { fetchChannelItems, fetchRollingCuratedPool } from '../lib/staticFeedApi';
+import { storage } from '../lib/storage';
 import { useApp } from '../context/AppContext';
 import { MasonryGrid } from '../components/MasonryGrid';
+
+const QUICK_SEARCH_PRESETS = ['topic:mcp', 'Rust CLI', 'local llm', 'self-hosted'];
 
 const BATCH_SIZE = 24;
 const MAX_GITHUB_SEARCH_PAGE = 40; // GitHub Search API caps total results at 1,000
@@ -111,6 +114,7 @@ export function DiscoverPage() {
     hiddenRepoIds,
     cacheRepos,
     openRepoDetail,
+    setActiveTab,
     getAiRuntimeConfig,
     pendingTopicSearch,
     consumePendingTopicSearch,
@@ -124,6 +128,8 @@ export function DiscoverPage() {
   const [visualOnly, setVisualOnly] = useState(false);
   const [languageFilter, setLanguageFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState('');
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => storage.getSearchHistory());
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null);
   const [aiExploreMode, setAiExploreMode] = useState(false);
 
@@ -162,11 +168,23 @@ export function DiscoverPage() {
 
   useEffect(() => {
     mountedRef.current = true;
+    const onScroll = () => setShowBackToTop(window.scrollY > 720);
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       mountedRef.current = false;
       requestIdRef.current += 1;
+      window.removeEventListener('scroll', onScroll);
     };
   }, []);
+
+  // Auto-fallback to 'recommend' if the currently active custom channel was deleted in SubscribePage
+  useEffect(() => {
+    if (!selectedChannel.startsWith('custom:')) return;
+    const chId = selectedChannel.slice(7);
+    if (!customChannels.some((c) => c.id === chId)) {
+      setSelectedChannel('recommend');
+    }
+  }, [selectedChannel, customChannels]);
 
   useEffect(() => {
     topBatchRef.current = topBatch;
@@ -480,6 +498,11 @@ export function DiscoverPage() {
 
       const useAi = forceAi ?? aiExploreMode;
       setActiveSearchQuery(q);
+      setSearchHistory((prev) => {
+        const next = [q, ...prev.filter((item) => item.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+        storage.saveSearchHistory(next);
+        return next;
+      });
       setLoading(true);
       setLoadingMore(false);
       setError(null);
@@ -1036,6 +1059,46 @@ export function DiscoverPage() {
         </div>
       </div>
 
+      {/* Search History & Quick Discovery Chips */}
+      {!activeSearchQuery && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span style={{ color: 'var(--gw-ink-muted)' }}>
+            {searchHistory.length > 0 ? '最近搜索：' : '快捷探索：'}
+          </span>
+          {(searchHistory.length > 0 ? searchHistory.slice(0, 5) : QUICK_SEARCH_PRESETS).map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => {
+                setSearchInput(chip);
+                void runSearch(chip, false, 1);
+              }}
+              className="rounded-lg border px-2 py-0.5 font-medium transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-border)',
+                backgroundColor: 'var(--gw-card)',
+                color: 'var(--gw-ink-secondary)',
+              }}
+            >
+              {chip}
+            </button>
+          ))}
+          {searchHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                storage.saveSearchHistory([]);
+                setSearchHistory([]);
+              }}
+              className="ml-1 text-[11px] hover:underline"
+              style={{ color: 'var(--gw-ink-muted)' }}
+            >
+              清空记录
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Channel pills */}
       <div
         role="tablist"
@@ -1223,19 +1286,54 @@ export function DiscoverPage() {
           <p className="text-sm font-medium" style={{ color: 'var(--gw-danger)' }}>
             {error}
           </p>
-          <button
-            type="button"
-            onClick={() =>
-              activeSearchQuery
-                ? void runSearch(activeSearchQuery)
-                : void loadChannel(selectedChannel, { forceRefresh: true })
-            }
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
-            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            重新加载
-          </button>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                activeSearchQuery
+                  ? void runSearch(activeSearchQuery)
+                  : void loadChannel(selectedChannel, { forceRefresh: true })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
+              style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              重新加载
+            </button>
+            {aiExploreMode && activeSearchQuery && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiExploreMode(false);
+                    void runSearch(activeSearchQuery, false, 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-primary)',
+                  }}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  改用普通 GitHub 搜索
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profile')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold"
+                  style={{
+                    borderColor: 'var(--gw-accent)',
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  去配置 AI 接口
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -1465,6 +1563,24 @@ export function DiscoverPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Floating Back-to-Top Button (always reachable during infinite scroll) */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="回到顶部"
+          title="回到顶部"
+          className="fixed right-4 bottom-20 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition-transform hover:scale-105 md:right-6 md:bottom-6"
+          style={{
+            backgroundColor: 'var(--gw-card)',
+            borderColor: 'var(--gw-border)',
+            color: 'var(--gw-ink-primary)',
+          }}
+        >
+          <ArrowUp className="h-4 w-4" />
+        </button>
       )}
     </div>
   );

@@ -16,13 +16,11 @@ import {
 } from 'lucide-react';
 import type { ActiveTab, ThemeKind } from './types/gitwan';
 import { REPO_GITHUB_URL, REPO_RELEASES_URL, rewriteImageUrl } from './lib/constants';
-import { isSafeHttpUrl } from './lib/safeHtml';
+import { isSafeHttpUrl } from './lib/urlSafety';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLogo } from './components/AppLogo';
-import { CommandPalette, ShortcutsHelpModal } from './components/CommandPalette';
 import { CompareTray } from './components/CompareTray';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { RepoDetailModal } from './components/RepoDetailModal';
 import { DiscoverPage } from './pages/DiscoverPage';
 
 const DailyPage = lazy(() =>
@@ -34,11 +32,20 @@ const SubscribePage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
+const RepoDetailModal = lazy(() =>
+  import('./components/RepoDetailModal').then((m) => ({ default: m.RepoDetailModal })),
+);
 const RepoCompareModal = lazy(() =>
   import('./components/RepoCompareModal').then((m) => ({ default: m.RepoCompareModal })),
 );
 const ReadmeReaderModal = lazy(() =>
   import('./components/ReadmeReaderModal').then((m) => ({ default: m.ReadmeReaderModal })),
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const ShortcutsHelpModal = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.ShortcutsHelpModal })),
 );
 
 function TabFallback() {
@@ -90,9 +97,17 @@ function AppShell() {
     activeReaderRepo,
     compareRepos,
     compareModalOpen,
+    cachedReleases,
+    mutedRadarRepos,
+    isReleaseRead,
     showToast,
     toasts,
   } = useApp();
+
+  const unreadRadarCount = cachedReleases.reduce((count, rel) => {
+    if (mutedRadarRepos.includes(rel.repoId.toLowerCase())) return count;
+    return isReleaseRead(rel.repoId, rel.tagName) ? count : count + 1;
+  }, 0);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [startingOAuth, setStartingOAuth] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -248,19 +263,18 @@ function AppShell() {
           </button>
 
           {/* Desktop Navigation */}
-          <nav aria-label="主导航" role="tablist" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="主导航" className="hidden items-center gap-1 md:flex">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
+              const showBadge = item.id === 'subscribe' && unreadRadarCount > 0;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
                   onClick={() => setActiveTab(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors"
+                  className="relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
                     color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
@@ -268,6 +282,15 @@ function AppShell() {
                 >
                   <Icon className="h-4 w-4" />
                   {item.label}
+                  {showBadge && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-white"
+                      style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                      aria-label={`${unreadRadarCount} 条未读 Release`}
+                    >
+                      {unreadRadarCount > 99 ? '99+' : unreadRadarCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -476,16 +499,30 @@ function AppShell() {
                 className="absolute top-0 left-1/2 h-[3px] w-8 -translate-x-1/2 rounded-b-full transition-opacity"
                 style={{ backgroundColor: 'var(--gw-accent)', opacity: active ? 1 : 0 }}
               />
-              <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
+              <span className="relative">
+                <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
+                {item.id === 'subscribe' && unreadRadarCount > 0 && (
+                  <span
+                    className="absolute -top-1 -right-2 min-w-[15px] rounded-full px-1 text-center text-[9px] font-extrabold leading-[15px] text-white"
+                    style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                  >
+                    {unreadRadarCount > 9 ? '9+' : unreadRadarCount}
+                  </span>
+                )}
+              </span>
               {item.label}
             </button>
           );
         })}
       </nav>
 
-      {/* Floating Compare Tray & Modals */}
+      {/* Floating Compare Tray & Lazy-Loaded Modals */}
       <CompareTray />
-      <RepoDetailModal />
+      {activeDetailRepo && (
+        <Suspense fallback={null}>
+          <RepoDetailModal />
+        </Suspense>
+      )}
       {compareModalOpen && (
         <Suspense
           fallback={
@@ -528,12 +565,20 @@ function AppShell() {
           <ReadmeReaderModal />
         </Suspense>
       )}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-      />
-      <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
+          />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Toast Stack */}
       {toasts.length > 0 && (

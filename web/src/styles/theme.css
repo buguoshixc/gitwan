@@ -356,36 +356,64 @@ a,
   padding: 0.65rem 0.75rem;
 }
 
-/* Highlight.js minimal adaptive palette */
+/* Highlight.js adaptive palette */
 .hljs-keyword,
 .hljs-selector-tag,
+.hljs-doctag,
+.hljs-template-tag,
 .hljs-title.class_ {
   color: #cf222e;
 }
 [data-theme="dark"] .hljs-keyword,
-[data-theme="dark"] .hljs-selector-tag {
+[data-theme="dark"] .hljs-selector-tag,
+[data-theme="dark"] .hljs-doctag,
+[data-theme="dark"] .hljs-template-tag {
   color: #ff7b72;
 }
 [data-theme="dark"] .hljs-title.class_ {
   color: #ffa657;
 }
 .hljs-string,
-.hljs-attr {
+.hljs-attr,
+.hljs-regexp {
   color: #0a3069;
 }
 [data-theme="dark"] .hljs-string,
-[data-theme="dark"] .hljs-attr {
+[data-theme="dark"] .hljs-attr,
+[data-theme="dark"] .hljs-regexp {
   color: #a5d6ff;
 }
 .hljs-number,
 .hljs-literal,
-.hljs-variable {
+.hljs-variable,
+.hljs-meta,
+.hljs-attribute {
   color: #0550ae;
 }
 [data-theme="dark"] .hljs-number,
 [data-theme="dark"] .hljs-literal,
-[data-theme="dark"] .hljs-variable {
+[data-theme="dark"] .hljs-variable,
+[data-theme="dark"] .hljs-meta,
+[data-theme="dark"] .hljs-attribute {
   color: #79c0ff;
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-symbol {
+  color: #953800;
+}
+[data-theme="dark"] .hljs-built_in,
+[data-theme="dark"] .hljs-type,
+[data-theme="dark"] .hljs-symbol {
+  color: #ffa657;
+}
+.hljs-tag,
+.hljs-name {
+  color: #116329;
+}
+[data-theme="dark"] .hljs-tag,
+[data-theme="dark"] .hljs-name {
+  color: #7ee787;
 }
 .hljs-title.function_,
 .hljs-section {
@@ -394,6 +422,22 @@ a,
 [data-theme="dark"] .hljs-title.function_,
 [data-theme="dark"] .hljs-section {
   color: #d2a8ff;
+}
+.hljs-addition {
+  color: #116329;
+  background-color: rgba(46, 160, 67, 0.14);
+}
+[data-theme="dark"] .hljs-addition {
+  color: #aff5b4;
+  background-color: rgba(46, 160, 67, 0.22);
+}
+.hljs-deletion {
+  color: #82071e;
+  background-color: rgba(248, 81, 73, 0.14);
+}
+[data-theme="dark"] .hljs-deletion {
+  color: #ffdcd7;
+  background-color: rgba(248, 81, 73, 0.22);
 }
 .hljs-comment,
 .hljs-quote {

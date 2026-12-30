@@ -104,7 +104,9 @@ export function buildFallbackEnrichment(candidate: RawRepoCandidate): EnrichedFi
     ? trimAtWordBoundary(`${prefix}${cleanDesc}`, 64, prefix.length)
     : trimAtWordBoundary(`${prefix}${candidate.language || 'Open Source'} 开源项目`, 64, prefix.length);
 
-  const painPoint = cleanDesc || `${candidate.name} · ${candidate.language || 'Open Source'} 开源项目`;
+  const painPoint = cleanDesc
+    ? trimAtWordBoundary(cleanDesc, 160)
+    : `${candidate.name} · ${candidate.language || 'Open Source'} 开源项目`;
 
   const highlights: string[] = [];
   if (candidate.starsDelta24h > 0) {
@@ -154,10 +156,11 @@ function parseRetryAfterMs(header: string | null): number | null {
   return null;
 }
 
-function extractJsonObject(text: string): unknown {
-  const trimmed = text.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
+export function extractJsonObject(text: string): unknown {
+  // Strip reasoning model <think>...</think> blocks so braces inside thoughts don't break JSON parsing
+  const withoutThink = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const fenced = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : withoutThink;
   const firstBrace = candidate.indexOf('{');
   const lastBrace = candidate.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -169,6 +172,15 @@ function extractJsonObject(text: string): unknown {
     return JSON.parse(candidate.slice(firstBracket, lastBracket + 1));
   }
   throw new Error('No JSON object found in LLM response');
+}
+
+function normalizeLlmRepoId(rawId: string): string {
+  const trimmed = rawId.trim();
+  const ghMatch = trimmed.match(/^https?:\/\/github\.com\/([^/\s#?]+)\/([^/\s#?]+)/i);
+  if (ghMatch) {
+    return `${ghMatch[1]}/${ghMatch[2].replace(/\.git$/i, '')}`.toLowerCase();
+  }
+  return trimmed.replace(/^\/+|\/+$/g, '').toLowerCase();
 }
 
 function isDnsNotFoundError(err: unknown): boolean {
@@ -211,18 +223,23 @@ async function callChatCompletion(
   };
 
   let useJsonFormat = true;
+  let useTemperature = true;
+  let compatRetries = 0;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const bodyPayload: Record<string, unknown> = {
         model: provider.model,
-        temperature: 0.3,
+        max_tokens: 4096,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
       };
+      if (useTemperature) {
+        bodyPayload.temperature = 0.3;
+      }
       if (useJsonFormat) {
         bodyPayload.response_format = { type: 'json_object' };
       }
@@ -250,12 +267,21 @@ async function callChatCompletion(
         return { content: null, fatalAuth: false, fatalProvider: true };
       }
 
-      if (res.status === 400 && useJsonFormat) {
+      if (res.status === 400 && (useJsonFormat || useTemperature) && compatRetries < 2) {
         const errBody = await res.text().catch(() => '');
-        console.warn(
-          `[enrich_ai] HTTP 400 with response_format from ${provider.endpoint}, retrying without response_format: ${errBody.slice(0, 120)}`,
-        );
-        useJsonFormat = false;
+        if (useJsonFormat) {
+          console.warn(
+            `[enrich_ai] HTTP 400 with response_format from ${provider.endpoint}, retrying without response_format: ${errBody.slice(0, 120)}`,
+          );
+          useJsonFormat = false;
+        } else if (useTemperature) {
+          console.warn(
+            `[enrich_ai] HTTP 400 with temperature from ${provider.endpoint}, retrying without temperature: ${errBody.slice(0, 120)}`,
+          );
+          useTemperature = false;
+        }
+        compatRetries++;
+        attempt--; // Do not consume transient retry budget for parameter compatibility
         continue;
       }
 
@@ -323,8 +349,17 @@ async function callChatCompletion(
   return { content: null, fatalAuth: false, fatalProvider: false };
 }
 
+export interface CachedEnrichedEntry {
+  zhTitle: string;
+  painPoint: string;
+  highlights: string[];
+  desc: string;
+}
+
 export interface EnrichBatchOptions {
   batchDelayMs?: number;
+  existingCache?: Map<string, CachedEnrichedEntry>;
+  onCircuitBreak?: () => void;
 }
 
 export async function enrichCandidatesBatch(
@@ -334,18 +369,43 @@ export async function enrichCandidatesBatch(
   options: EnrichBatchOptions = {},
 ): Promise<Map<string, EnrichedFields>> {
   const result = new Map<string, EnrichedFields>();
+  const toEnrich: RawRepoCandidate[] = [];
+  let reusedCount = 0;
 
   for (const c of candidates) {
-    result.set(c.id.toLowerCase(), buildFallbackEnrichment(c));
+    const key = c.id.toLowerCase();
+    const cached = options.existingCache?.get(key);
+    const sameDesc =
+      cached &&
+      cached.zhTitle.trim().length > 0 &&
+      cached.desc.trim() === (c.desc || '').trim();
+    if (sameDesc) {
+      result.set(key, {
+        zhTitle: cached.zhTitle,
+        painPoint: cached.painPoint,
+        highlights: cached.highlights,
+        aiEnriched: true,
+      });
+      reusedCount++;
+    } else {
+      result.set(key, buildFallbackEnrichment(c));
+      toEnrich.push(c);
+    }
   }
 
-  if (provider.name === 'fallback' || candidates.length === 0) {
-    console.log(`[enrich_ai] Using fallback metadata for ${candidates.length} repos.`);
+  if (reusedCount > 0) {
+    console.log(`[enrich_ai] Reused cached AI metadata for ${reusedCount}/${candidates.length} unchanged repos.`);
+  }
+
+  if (provider.name === 'fallback' || toEnrich.length === 0) {
+    if (provider.name === 'fallback') {
+      console.log(`[enrich_ai] Using fallback metadata for ${toEnrich.length} repos.`);
+    }
     return result;
   }
 
   console.log(
-    `[enrich_ai] Enriching ${candidates.length} repos via ${provider.name} (${provider.model}) in batches of ${batchSize}...`,
+    `[enrich_ai] Enriching ${toEnrich.length} repos via ${provider.name} (${provider.model}) in batches of ${batchSize}...`,
   );
 
   const systemPrompt = [
@@ -358,7 +418,7 @@ export async function enrichCandidatesBatch(
 
   const batchDelayMs =
     options.batchDelayMs ?? (provider.name === 'github-models' ? 1000 : 400);
-  const batches = chunkArray(candidates, batchSize);
+  const batches = chunkArray(toEnrich, batchSize);
   for (let i = 0; i < batches.length; i++) {
     if (i > 0 && batchDelayMs > 0) {
       await new Promise((r) => setTimeout(r, batchDelayMs));
@@ -384,6 +444,7 @@ export async function enrichCandidatesBatch(
       console.warn(
         `[enrich_ai] ${reason} circuit-breaker tripped for ${provider.name}; aborting remaining ${batches.length - i - 1} batches and keeping fallback.`,
       );
+      options.onCircuitBreak?.();
       break;
     }
     if (!content) continue;
@@ -405,7 +466,7 @@ export async function enrichCandidatesBatch(
         const id = typeof item.id === 'string' ? item.id.trim() : '';
         const zhTitle = typeof item.zhTitle === 'string' ? item.zhTitle.trim().slice(0, 64) : '';
         if (!id || !zhTitle) continue;
-        const key = id.toLowerCase();
+        const key = normalizeLlmRepoId(id);
         const fallback = result.get(key);
         if (!fallback) continue;
 

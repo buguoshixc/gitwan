@@ -108,10 +108,42 @@ export interface StackSearchJob {
   minStars?: number;
 }
 
+const SPAM_TEXT_PATTERN =
+  /\b(jailbreak|no[-_ ]?filter|nsfw|uncensored[-_ ]?nsfw|keygen|cracked|warez|pirated|free[-_ ]?nitro|crypto[-_ ]?drainer|wallet[-_ ]?stealer|airdrop[-_ ]?farm|bypass[-_ ]?paywall[-_ ]?crack|cheat[-_ ]?hack)\b/i;
+
+export function isSuspiciousSpamRepo(
+  repo: {
+    name: string;
+    desc?: string | null;
+    topics?: string[];
+    stars: number;
+    forks: number;
+    createdAt?: string;
+  },
+  referenceDateMs = Date.now(),
+): boolean {
+  const combined = `${repo.name} ${repo.desc ?? ''} ${(repo.topics ?? []).join(' ')}`;
+  if (SPAM_TEXT_PATTERN.test(combined)) {
+    return true;
+  }
+  // Reject young star-farmed repos with abnormally low fork ratio (< 2% forks on >= 300 stars within 30 days)
+  if (repo.createdAt && repo.stars >= 300) {
+    const createdMs = Date.parse(repo.createdAt);
+    if (Number.isFinite(createdMs)) {
+      const ageDays = Math.max(0, (referenceDateMs - createdMs) / 86400000);
+      if (ageDays <= 30 && repo.forks / repo.stars < 0.02) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function buildStackSearchJobs(
   stacks: StackConfig[],
   pushedSince: string,
   maxPerSearch: number,
+  createdSince?: string,
 ): StackSearchJob[] {
   const jobs: StackSearchJob[] = [];
   for (const stack of stacks) {
@@ -120,17 +152,21 @@ export function buildStackSearchJobs(
         ? stack.queries
         : [`topic:${stack.id} stars:>${stack.minStars}`];
     const perPage = Math.min(queries.length > 1 ? 8 : 12, maxPerSearch);
-    for (const q of queries) {
+    queries.forEach((q, idx) => {
       const trimmed = q.trim();
-      if (!trimmed) continue;
+      if (!trimmed) return;
+      // Avoid evergreen 200k-star dinosaur stagnation by bounding upper stars on stack discovery queries
+      const bounded = trimmed.replace(/\bstars:>(\d+)\b/i, 'stars:$1..45000');
+      const freshnessQualifier =
+        idx === 1 && createdSince ? `created:>${createdSince}` : `pushed:>${pushedSince}`;
       jobs.push({
-        query: `${trimmed} pushed:>${pushedSince}`,
+        query: `${bounded} ${freshnessQualifier}`,
         source: 'stack',
         hintStack: stack.id,
         perPage,
         minStars: stack.minStars,
       });
-    }
+    });
   }
   return jobs;
 }
@@ -202,8 +238,12 @@ export function classifyStack(
   const text = `${repo.name} ${repo.desc}`.toLowerCase();
   const lang = (repo.language ?? '').toLowerCase();
 
-  let bestId = hintStackId && stacks.some((s) => s.id === hintStackId) ? hintStackId : stacks[0].id;
-  let bestScore = -1;
+  const fallbackId =
+    hintStackId && stacks.some((s) => s.id === hintStackId)
+      ? hintStackId
+      : stacks.find((s) => s.id === 'productivity')?.id ?? stacks[0].id;
+  let bestId = fallbackId;
+  let bestScore = 0;
 
   for (const stack of stacks) {
     let score = stack.id === hintStackId ? 2 : 0;
@@ -329,9 +369,35 @@ async function fetchJsonWithRetry<T>(
   return null;
 }
 
-function isoDateDaysAgo(days: number): string {
-  const d = new Date(Date.now() - days * 86400 * 1000);
+function isoDateDaysAgo(days: number, referenceDate?: string): string {
+  const baseMs =
+    referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? Date.parse(`${referenceDate}T00:00:00Z`)
+      : Date.now();
+  const d = new Date((Number.isFinite(baseMs) ? baseMs : Date.now()) - days * 86400 * 1000);
   return d.toISOString().slice(0, 10);
+}
+
+function estimateStarDelta24h(
+  repo: GitHubSearchRepo,
+  source: TrendingSource,
+  explicitDelta: number,
+  priorStarsById?: Map<string, number>,
+  referenceDateMs = Date.now(),
+): number {
+  if (explicitDelta > 0) return explicitDelta;
+  const priorStars = priorStarsById?.get(repo.full_name.toLowerCase());
+  if (typeof priorStars === 'number' && repo.stargazers_count > priorStars) {
+    return repo.stargazers_count - priorStars;
+  }
+  if ((source === 'new_7d' || source === 'rising_30d') && repo.created_at) {
+    const createdMs = Date.parse(repo.created_at);
+    if (Number.isFinite(createdMs)) {
+      const ageDays = Math.max(1, Math.min(30, (referenceDateMs - createdMs) / 86400000));
+      return Math.max(1, Math.round(repo.stargazers_count / ageDays));
+    }
+  }
+  return 0;
 }
 
 function mapApiRepo(
@@ -471,6 +537,8 @@ export interface FetchOptions {
   maxTrendingHydrate?: number;
   maxTotalCandidates?: number;
   skipTrending?: boolean;
+  referenceDate?: string;
+  priorStarsById?: Map<string, number>;
 }
 
 export async function fetchGitHubCandidates(
@@ -480,8 +548,13 @@ export async function fetchGitHubCandidates(
   const token = options.token ?? process.env.GITHUB_TOKEN;
   const headers = buildGitHubHeaders(token);
   const maxPerSearch = options.maxPerSearch ?? 15;
-  const maxTrendingHydrate = options.maxTrendingHydrate ?? 20;
+  const maxTrendingHydrate = options.maxTrendingHydrate ?? 24;
   const maxTotalCandidates = options.maxTotalCandidates ?? 120;
+  const referenceDate = options.referenceDate;
+  const referenceDateMs =
+    referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? Date.parse(`${referenceDate}T23:59:59Z`)
+      : Date.now();
 
   const byId = new Map<string, RawRepoCandidate>();
 
@@ -495,15 +568,32 @@ export async function fetchGitHubCandidates(
     byId.set(key, mergeRepoCandidate(existing, candidate));
   };
 
-  // Source A: Fault-tolerant GitHub Trending HTML (daily + weekly)
+  // Source A: Fault-tolerant GitHub Trending HTML (daily + weekly, reserving slots for both)
   if (!options.skipTrending) {
     const [dailyTrending, weeklyTrending] = await Promise.all([
       fetchTrendingWithTolerance('daily'),
       fetchTrendingWithTolerance('weekly'),
     ]);
 
+    const dailyQuota = Math.ceil(maxTrendingHydrate * 0.65);
+    const weeklyQuota = Math.max(0, maxTrendingHydrate - dailyQuota);
     const mergedTrending = new Map<string, TrendingScrapedItem>();
+
+    for (const item of dailyTrending.slice(0, dailyQuota)) {
+      mergedTrending.set(item.id.toLowerCase(), item);
+    }
+    let weeklyAdded = 0;
+    for (const item of weeklyTrending) {
+      if (weeklyAdded >= weeklyQuota) break;
+      const key = item.id.toLowerCase();
+      if (!mergedTrending.has(key)) {
+        mergedTrending.set(key, item);
+        weeklyAdded++;
+      }
+    }
+    // Fill any remaining hydration capacity from leftover daily then weekly items
     for (const item of [...dailyTrending, ...weeklyTrending]) {
+      if (mergedTrending.size >= maxTrendingHydrate) break;
       const key = item.id.toLowerCase();
       if (!mergedTrending.has(key)) {
         mergedTrending.set(key, item);
@@ -519,8 +609,26 @@ export async function fetchGitHubCandidates(
       );
       if (hydrated) {
         if (hydrated.archived || hydrated.fork) return;
+        if (
+          isSuspiciousSpamRepo(
+            {
+              name: hydrated.name,
+              desc: hydrated.description,
+              topics: hydrated.topics,
+              stars: hydrated.stargazers_count,
+              forks: hydrated.forks_count ?? 0,
+              createdAt: hydrated.created_at,
+            },
+            referenceDateMs,
+          )
+        ) {
+          return;
+        }
         upsert(mapApiRepo(hydrated, stacks, item.source, item.starsDelta24h));
       } else {
+        if (isSuspiciousSpamRepo({ name: item.name, desc: item.desc, stars: item.stars, forks: 0 }, referenceDateMs)) {
+          return;
+        }
         upsert({
           id: item.id,
           name: item.name,
@@ -548,20 +656,21 @@ export async function fetchGitHubCandidates(
   // Source B1: Official Search API — 7-day & 30-day high-velocity new repos
   const searchJobs: StackSearchJob[] = [
     {
-      query: `created:>${isoDateDaysAgo(7)} stars:>30`,
+      query: `created:>${isoDateDaysAgo(7, referenceDate)} stars:>30`,
       source: 'new_7d',
       perPage: maxPerSearch,
     },
     {
-      query: `created:>${isoDateDaysAgo(30)} stars:>150`,
+      query: `created:>${isoDateDaysAgo(30, referenceDate)} stars:>150`,
       source: 'rising_30d',
       perPage: maxPerSearch,
     },
   ];
 
-  // Source B2: All configured queries across the 8 built-in tech stack channels
-  const pushedSince = isoDateDaysAgo(21);
-  searchJobs.push(...buildStackSearchJobs(stacks, pushedSince, maxPerSearch));
+  // Source B2: All configured queries across built-in tech stack channels (fresh + active windows)
+  const pushedSince = isoDateDaysAgo(21, referenceDate);
+  const createdSince = isoDateDaysAgo(180, referenceDate);
+  searchJobs.push(...buildStackSearchJobs(stacks, pushedSince, maxPerSearch, createdSince));
 
   for (const job of searchJobs) {
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(
@@ -573,7 +682,29 @@ export async function fetchGitHubCandidates(
         if (repo.archived || repo.fork) continue;
         if (typeof job.minStars === 'number' && repo.stargazers_count < job.minStars) continue;
         if (!repo.description && repo.stargazers_count < 100) continue;
-        upsert(mapApiRepo(repo, stacks, job.source, 0, job.hintStack));
+        if (
+          isSuspiciousSpamRepo(
+            {
+              name: repo.name,
+              desc: repo.description,
+              topics: repo.topics,
+              stars: repo.stargazers_count,
+              forks: repo.forks_count ?? 0,
+              createdAt: repo.created_at,
+            },
+            referenceDateMs,
+          )
+        ) {
+          continue;
+        }
+        const delta = estimateStarDelta24h(
+          repo,
+          job.source,
+          0,
+          options.priorStarsById,
+          referenceDateMs,
+        );
+        upsert(mapApiRepo(repo, stacks, job.source, delta, job.hintStack));
       }
     }
     // Respect GitHub Search API rate limits (10 req/min unauthenticated, 30 req/min authenticated)
@@ -583,34 +714,48 @@ export async function fetchGitHubCandidates(
   const allSorted = Array.from(byId.values()).sort((a, b) => {
     const diff = sourcePriority(b.trendingSource) - sourcePriority(a.trendingSource);
     if (diff !== 0) return diff;
-    return b.starsDelta24h * 10 + b.stars - (a.starsDelta24h * 10 + a.stars);
+    const scoreA = Math.sqrt(Math.max(0, a.starsDelta24h)) * 20 + Math.log10(1 + a.stars) * 25;
+    const scoreB = Math.sqrt(Math.max(0, b.starsDelta24h)) * 20 + Math.log10(1 + b.stars) * 25;
+    return scoreB - scoreA;
   });
 
-  // Guarantee balanced representation across all 8 built-in stacks before global cap
-  const minPerStack = Math.max(4, Math.floor(maxTotalCandidates / (stacks.length * 2)));
+  // Guarantee balanced representation across all stacks with both minPerStack floor and maxPerStack cap
+  const minPerStack = Math.max(4, Math.floor(maxTotalCandidates / Math.max(1, stacks.length * 2)));
+  const maxPerStack = Math.max(minPerStack + 4, Math.ceil((maxTotalCandidates / Math.max(1, stacks.length)) * 1.75));
   const selectedIds = new Set<string>();
+  const stackCounts = new Map<string, number>();
   const candidates: RawRepoCandidate[] = [];
+
+  const pushCandidate = (cand: RawRepoCandidate): boolean => {
+    const key = cand.id.toLowerCase();
+    if (selectedIds.has(key)) return false;
+    selectedIds.add(key);
+    candidates.push(cand);
+    stackCounts.set(cand.category, (stackCounts.get(cand.category) ?? 0) + 1);
+    return true;
+  };
 
   for (const stack of stacks) {
     let added = 0;
     for (const cand of allSorted) {
       if (added >= minPerStack || candidates.length >= maxTotalCandidates) break;
-      const key = cand.id.toLowerCase();
-      if (cand.category === stack.id && !selectedIds.has(key)) {
-        selectedIds.add(key);
-        candidates.push(cand);
+      if (cand.category === stack.id && pushCandidate(cand)) {
         added++;
       }
     }
   }
 
+  // Second pass respects per-stack cap so one dominant stack cannot starve the feed
   for (const cand of allSorted) {
     if (candidates.length >= maxTotalCandidates) break;
-    const key = cand.id.toLowerCase();
-    if (!selectedIds.has(key)) {
-      selectedIds.add(key);
-      candidates.push(cand);
-    }
+    if ((stackCounts.get(cand.category) ?? 0) >= maxPerStack) continue;
+    pushCandidate(cand);
+  }
+
+  // Final backfill if total is still below maxTotalCandidates
+  for (const cand of allSorted) {
+    if (candidates.length >= maxTotalCandidates) break;
+    pushCandidate(cand);
   }
 
   console.log(`[fetch_github] Fetching READMEs for ${candidates.length} candidates...`);

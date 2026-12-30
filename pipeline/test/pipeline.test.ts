@@ -5,10 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildRssFeedXml,
+  buildSitemapXml,
   buildStaticSite,
   escapeXml,
   getIsoWeek,
   isValidIsoDate,
+  loadExistingRepoSnapshots,
   mergeRepoLists,
   selectDailyItems,
   validateStaticBundle,
@@ -17,6 +19,7 @@ import {
   buildFallbackEnrichment,
   chunkArray,
   enrichCandidatesBatch,
+  extractJsonObject,
   generateDailySummary,
   resolveLlmProvider,
 } from '../src/enrich_ai.js';
@@ -25,14 +28,17 @@ import {
   extractReadmeImages,
   parseDimensionAttr,
   resolveCoverMedia,
+  resolveGitHubAssetUrl,
 } from '../src/extract_media.js';
 import {
   buildStackSearchJobs,
   classifyStack,
   fetchGitHubCandidates,
+  isSuspiciousSpamRepo,
   mergeRepoCandidate,
   parseTrendingHtml,
 } from '../src/fetch_github.js';
+import { parseCliArgs } from '../src/index.js';
 import type { HistoryIndexJson, RawRepoCandidate, RepoCardItem, StackConfig } from '../src/types.js';
 
 const stacks: StackConfig[] = JSON.parse(
@@ -453,12 +459,13 @@ test('extractReadmeImages keeps percentage widths, strips code/comments, encodes
 `;
 
   // Repo owned by `lucide-icons` must NOT be falsely filtered by BLOCKED_PATH_PATTERNS
+  // Document order is preserved: hero.png appears before markdown images in the README
   const images = extractReadmeImages(readme, 'lucide-icons', 'lucide', 'main');
   assert.deepEqual(images, [
+    'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/hero.png',
     'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/ui(v2).png',
     'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/My%20Screenshot.png',
     'https://raw.githubusercontent.com/lucide-icons/lucide/main/media/ref-shot.webp',
-    'https://raw.githubusercontent.com/lucide-icons/lucide/main/docs/hero.png',
   ]);
 });
 
@@ -915,4 +922,242 @@ test('buildRssFeedXml aggregates multi-day briefings with deduplication and cove
   assert.ok(xml.includes('<guid isPermaLink="false">gitwan:2026-12-29:acme/day29</guid>'));
   assert.ok(!xml.includes('gitwan:2026-12-29:acme/day30'));
   assert.ok(xml.includes('<enclosure url="https://cdn.example.com/shot.webp" length="0" type="image/webp" />'));
+  assert.ok(xml.includes('<media:content url="https://cdn.example.com/shot.webp" medium="image" />'));
+});
+
+test('v1.2 media extraction decodes &amp;, filters CSS tiny icons & QR codes, and preserves parens in filenames', () => {
+  assert.equal(
+    resolveGitHubAssetUrl('./docs/My (v2) Screenshot.png', 'acme', 'app', 'main'),
+    'https://raw.githubusercontent.com/acme/app/main/docs/My%20(v2)%20Screenshot.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl('./docs/shot.png "Nice title"', 'acme', 'app', 'main'),
+    'https://raw.githubusercontent.com/acme/app/main/docs/shot.png',
+  );
+  assert.equal(parseDimensionAttr('<img src="a.png" style="width: 24px; height: 24px" />', 'width'), 24);
+
+  const readme = `
+<img src="https://cdn.example.com/signed.png?w=800&amp;token=abc" width="800" alt="Hero preview" />
+<img src="https://cdn.example.com/tiny-css.png" style="width:24px" alt="Icon" />
+<img src="./docs/wxpay_qrcode.png" alt="微信赞赏" />
+![Bottom Shot](./docs/bottom.png)
+`;
+  const images = extractReadmeImages(readme, 'acme', 'app', 'main');
+  assert.deepEqual(images, [
+    'https://cdn.example.com/signed.png?w=800&token=abc',
+    'https://raw.githubusercontent.com/acme/app/main/docs/bottom.png',
+  ]);
+});
+
+test('v1.2 anti-spam gate, incremental AI cache, <think> stripping, and circuit-break propagation', async () => {
+  const refMs = Date.parse('2026-12-30T00:00:00Z');
+  assert.equal(
+    isSuspiciousSpamRepo(
+      { name: 'codex-jailbreak', desc: 'no-filter generator', stars: 1200, forks: 10, createdAt: '2026-12-25T00:00:00Z' },
+      refMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isSuspiciousSpamRepo(
+      { name: 'star-farm-demo', desc: 'normal desc', stars: 1500, forks: 5, createdAt: '2026-12-26T00:00:00Z' },
+      refMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isSuspiciousSpamRepo(
+      { name: 'legit-tool', desc: 'Fast CLI built in Rust', stars: 800, forks: 45, createdAt: '2026-12-26T00:00:00Z' },
+      refMs,
+    ),
+    false,
+  );
+
+  // <think> block stripping with braces inside thoughts
+  const extracted = extractJsonObject('<think>Consider {invalid: json} first.</think>\n```json\n{"headline":"今日热点","summary":"趋势总结"}\n```') as Record<string, string>;
+  assert.equal(extracted.headline, '今日热点');
+
+  // Incremental cache skips unchanged repos & normalizes full GitHub URL IDs
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls++;
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: '<think>planning {x}</think>{"items":[{"id":"https://github.com/acme/new-one","zhTitle":"全新极客工具","painPoint":"高效构建","highlights":["快"]}]}',
+            },
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const cands: RawRepoCandidate[] = [
+      {
+        id: 'acme/cached-one',
+        name: 'cached-one',
+        owner: 'acme',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+        defaultBranch: 'main',
+        stars: 500,
+        starsDelta24h: 10,
+        forks: 20,
+        language: 'Rust',
+        license: 'MIT',
+        topics: ['rust'],
+        category: 'rust-sys',
+        desc: 'Unchanged desc',
+        htmlUrl: 'https://github.com/acme/cached-one',
+        trendingSource: 'stack',
+      },
+      {
+        id: 'acme/new-one',
+        name: 'new-one',
+        owner: 'acme',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+        defaultBranch: 'main',
+        stars: 300,
+        starsDelta24h: 50,
+        forks: 20,
+        language: 'Go',
+        license: 'MIT',
+        topics: ['golang'],
+        category: 'backend',
+        desc: 'Brand new repo',
+        htmlUrl: 'https://github.com/acme/new-one',
+        trendingSource: 'new_7d',
+      },
+    ];
+    const existingCache = new Map([
+      [
+        'acme/cached-one',
+        { zhTitle: '已缓存标题', painPoint: '复用历史洗稿', highlights: ['缓存命中'], desc: 'Unchanged desc' },
+      ],
+    ]);
+    const provider = resolveLlmProvider({
+      LLM_API_KEY: 'sk-test',
+      LLM_BASE_URL: 'https://api.example.com/v1',
+      LLM_MODEL: 'deepseek-reasoner',
+    });
+    const out = await enrichCandidatesBatch(cands, provider, 12, { batchDelayMs: 0, existingCache });
+    assert.equal(fetchCalls, 1);
+    assert.equal(out.get('acme/cached-one')?.zhTitle, '已缓存标题');
+    assert.equal(out.get('acme/new-one')?.zhTitle, '全新极客工具');
+    assert.equal(out.get('acme/new-one')?.aiEnriched, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('v1.2 partial cooldown relaxation, MRSS extensionless covers, sitemap.xml, backfill safety, and CLI --key=value', () => {
+  const args = parseCliArgs(['--date=2026-12-30', '--out-dir', './out', '--skip-social']);
+  assert.equal(args.date, '2026-12-30');
+  assert.equal(args['out-dir'], './out');
+  assert.equal(args['skip-social'], 'true');
+
+  const mkItem = (id: string, stars: number, category: string, img?: string): RepoCardItem => ({
+    id,
+    name: id.split('/')[1],
+    owner: id.split('/')[0],
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars,
+    starsDelta24h: 100,
+    language: 'Rust',
+    topics: ['rust'],
+    category,
+    zhTitle: `Title ${id}`,
+    painPoint: 'Pain point',
+    highlights: ['Fast'],
+    desc: 'Desc',
+    images: img ? [img] : [],
+    coverType: img ? 'social' : 'poster',
+    aspectHint: 1.0,
+    htmlUrl: `https://github.com/${id}`,
+    trendingSource: 'trending_daily',
+    aiEnriched: true,
+  });
+
+  // Partial cooldown: 1 eligible + 8 cooled should relax to fill floor (8) instead of returning only 1 item
+  const pool: RepoCardItem[] = [mkItem('acme/fresh', 900, 'ai')];
+  const entries: HistoryIndexJson['entries'] = {};
+  for (let i = 1; i <= 8; i++) {
+    const id = `acme/cooled-${i}`;
+    pool.push(mkItem(id, 1000 + i * 10, stacks[i % stacks.length].id));
+    entries[id] = { id, lastFeaturedAt: `2026-12-${String(15 + i).padStart(2, '0')}`, starsAtFeatured: 1000 };
+  }
+  const picked = selectDailyItems(pool, { updatedAt: '2026-12-26T00:00:00Z', entries }, '2026-12-26', {
+    targetCount: 10,
+    cooldownDays: 14,
+  });
+  assert.equal(picked.length, 8);
+  assert.equal(picked[0].id, 'acme/fresh');
+
+  // Extensionless repository-images cover gets MRSS <media:content> and pubDate is clamped <= lastBuildDate
+  const rss = buildRssFeedXml({
+    date: '2026-12-30',
+    updatedAt: '2026-12-29T22:30:00Z',
+    dailyHeadline: 'Early UTC+8 Run',
+    dailySummary: 'Summary',
+    dailyItems: [mkItem('acme/social', 500, 'ai', 'https://repository-images.githubusercontent.com/12345/card')],
+    stacks,
+  });
+  assert.ok(rss.includes('xmlns:media="http://search.yahoo.com/mrss/"'));
+  assert.ok(rss.includes('<media:content url="https://repository-images.githubusercontent.com/12345/card" medium="image" />'));
+  assert.ok(rss.includes('<pubDate>Tue, 29 Dec 2026 22:30:00 GMT</pubDate>'));
+
+  const sitemap = buildSitemapXml({
+    siteUrl: 'https://fork.github.io/gitwan',
+    updatedAt: '2026-12-30T00:00:00Z',
+    availableDailies: ['2026-12-30', '2026-12-29'],
+  });
+  assert.ok(sitemap.includes('<loc>https://fork.github.io/gitwan/</loc>'));
+  assert.ok(sitemap.includes('<loc>https://fork.github.io/gitwan/feed.xml</loc>'));
+
+  // Backfill must not overwrite newer history_index entries or channel stats, and custom stack counts validate cleanly
+  const dir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-bf-1-'));
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-bf-2-'));
+  try {
+    const customStacks = stacks.slice(0, 3);
+    buildStaticSite({
+      date: '2026-12-26',
+      outDir: dir1,
+      stacks: customStacks,
+      allItems: [mkItem('acme/shared', 5000, 'ai')],
+      dailyItems: [mkItem('acme/shared', 5000, 'ai')],
+      dailyHeadline: 'H26',
+      dailySummary: 'S26',
+      updatedHistory: { updatedAt: '2026-12-26T00:00:00Z', entries: {} },
+    });
+    const snap = loadExistingRepoSnapshots(dir1);
+    assert.equal(snap.priorStarsById.get('acme/shared'), 5000);
+    assert.equal(snap.enrichedCache.get('acme/shared')?.zhTitle, 'Title acme/shared');
+
+    const prevHistory = JSON.parse(fs.readFileSync(path.join(dir1, 'history_index.json'), 'utf8')) as HistoryIndexJson;
+    buildStaticSite({
+      date: '2026-12-20',
+      outDir: dir2,
+      existingDir: dir1,
+      stacks: customStacks,
+      allItems: [mkItem('acme/shared', 1200, 'ai')],
+      dailyItems: [mkItem('acme/shared', 1200, 'ai')],
+      dailyHeadline: 'H20',
+      dailySummary: 'S20',
+      updatedHistory: prevHistory,
+    });
+    const afterHistory = JSON.parse(fs.readFileSync(path.join(dir2, 'history_index.json'), 'utf8')) as HistoryIndexJson;
+    assert.equal(afterHistory.entries['acme/shared'].lastFeaturedAt, '2026-12-26');
+    assert.equal(afterHistory.entries['acme/shared'].starsAtFeatured, 5000);
+    const chAi = JSON.parse(fs.readFileSync(path.join(dir2, 'channels', 'ai.json'), 'utf8')) as { items: RepoCardItem[] };
+    assert.equal(chAi.items[0].stars, 5000);
+    validateStaticBundle(dir2);
+  } finally {
+    fs.rmSync(dir1, { recursive: true, force: true });
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
 });

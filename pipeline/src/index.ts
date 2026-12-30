@@ -5,6 +5,7 @@ import {
   buildStaticSite,
   isValidIsoDate,
   loadExistingHistory,
+  loadExistingRepoSnapshots,
   selectDailyItems,
   validateStaticBundle,
 } from './build_static.js';
@@ -20,11 +21,16 @@ import type { RepoCardItem, StackConfig } from './types.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function parseCliArgs(argv: string[]) {
+export function parseCliArgs(argv: string[]) {
   const args: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token.startsWith('--')) {
+      const eqIdx = token.indexOf('=');
+      if (eqIdx > 2) {
+        args[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
+        continue;
+      }
       const key = token.slice(2);
       const next = argv[i + 1];
       if (next && !next.startsWith('--')) {
@@ -71,10 +77,14 @@ async function main() {
     console.log(`[pipeline] Merging existing data from: ${existingDir}`);
   }
 
+  const { enrichedCache, priorStarsById } = loadExistingRepoSnapshots(existingDir);
+
   // 1. Hybrid candidate fetching
   const candidates = await fetchGitHubCandidates(stacks, {
     maxPerSearch,
     maxTotalCandidates: maxTotal,
+    referenceDate: date,
+    priorStarsById,
   });
 
   if (candidates.length === 0) {
@@ -99,10 +109,21 @@ async function main() {
     );
   }
 
-  // 3. Zero-cost LLM batch enrichment (auto fallback if unavailable)
+  // 3. Zero-cost LLM batch enrichment (incremental cache + auto fallback if unavailable)
   const provider = resolveLlmProvider();
   console.log(`[pipeline] LLM Provider: ${provider.name}${provider.model ? ` (${provider.model})` : ''}`);
-  const enrichedMap = await enrichCandidatesBatch(candidates, provider, 12);
+  if (provider.name === 'fallback') {
+    console.warn(
+      '[pipeline] Notice: LLM_API_KEY is not configured; using metadata fallback mode (configure LLM_API_KEY / LLM_BASE_URL / LLM_MODEL secrets for AI Chinese curation).',
+    );
+  }
+  let llmCircuitBroken = false;
+  const enrichedMap = await enrichCandidatesBatch(candidates, provider, 12, {
+    existingCache: enrichedCache,
+    onCircuitBreak: () => {
+      llmCircuitBroken = true;
+    },
+  });
 
   // Assemble RepoCardItem list
   const allItems: RepoCardItem[] = candidates.map((c) => {
@@ -149,7 +170,10 @@ async function main() {
     cooldownDays: 14,
   });
 
-  const { headline, summary } = await generateDailySummary(date, dailyItems, stacks, provider);
+  const summaryProvider = llmCircuitBroken
+    ? { name: 'fallback' as const, endpoint: '', apiKey: '', model: '' }
+    : provider;
+  const { headline, summary } = await generateDailySummary(date, dailyItems, stacks, summaryProvider);
 
   // 5. Build static JSON site + RSS feed + validate schema
   const manifest = buildStaticSite({
@@ -175,15 +199,35 @@ async function main() {
     { readme: 0, social: 0, poster: 0 },
   );
 
+  const aiEnrichedCount = allItems.filter((item) => item.aiEnriched).length;
   console.log(`[pipeline] Done! Manifest latestDaily=${manifest.latestDaily}`);
-  console.log(`[pipeline] Daily items: ${dailyItems.length}, Total items: ${allItems.length}`);
+  console.log(
+    `[pipeline] Daily items: ${dailyItems.length}, Total items: ${allItems.length}, AI enriched: ${aiEnrichedCount}/${allItems.length}`,
+  );
   console.log(
     `[pipeline] Media breakdown: readme=${mediaStats.readme}, social=${mediaStats.social}, poster=${mediaStats.poster}`,
   );
   console.log(`[pipeline] Stacks:`, manifest.stacks.map((s) => `${s.id}:${s.count}`).join(', '));
+
+  const stepSummaryPath = process.env.GITHUB_STEP_SUMMARY?.trim();
+  if (stepSummaryPath) {
+    const lines = [
+      `## GitWan Daily Pipeline (${manifest.latestDaily})`,
+      `- **LLM Provider**: \`${provider.name}\`${provider.model ? ` (\`${provider.model}\`)` : ''}${llmCircuitBroken ? ' ⚠️ circuit-broken' : ''}`,
+      `- **Candidates**: ${allItems.length} total · **AI Enriched**: ${aiEnrichedCount}/${allItems.length} · **Daily Picks**: ${dailyItems.length}`,
+      `- **Media Breakdown**: README \`${mediaStats.readme}\` · Social \`${mediaStats.social}\` · Poster \`${mediaStats.poster}\``,
+      `- **Stacks**: ${manifest.stacks.map((s) => `${s.id}: ${s.count}`).join(' | ')}`,
+      '',
+    ];
+    fs.appendFileSync(stepSummaryPath, lines.join('\n'), 'utf8');
+  }
 }
 
-main().catch((err) => {
-  console.error('[pipeline] Fatal error:', err);
-  process.exit(1);
-});
+const isEntrypoint =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error('[pipeline] Fatal error:', err);
+    process.exit(1);
+  });
+}

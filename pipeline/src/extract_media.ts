@@ -63,7 +63,7 @@ const BLOCKED_PATH_PATTERNS = [
   /\/workflows\/.*\/badge/i,
   /\/actions\/workflows\//i,
   /\.(svg|ico)(\?|#|$)/i,
-  /(^|[\/_\-.])(badge|badges|logo|logos|icon|icons|favicon|avatar|avatars|sponsor|sponsors|donate|patreon|paypal|divider|spacer|pixel|1x1)([\/_\-.]|$)/i,
+  /(^|[\/_\-.])(badge|badges|logo|logos|icon|icons|favicon|avatar|avatars|sponsor|sponsors|donate|patreon|paypal|divider|spacer|pixel|1x1|qrcode|qr[-_]?code|wxpay|wechat[-_]?pay|alipay|zanshang|reward|dashang)([\/_\-.]|$)/i,
   /buy[-_]?me[-_]?a[-_]?coffee/i,
   /star[-_]?history/i,
   /contributors?[-_]?graph/i,
@@ -74,7 +74,8 @@ const BLOCKED_PATH_PATTERNS = [
 ];
 
 const BLOCKED_ALT_PATTERNS = [
-  /\b(badge|build status|license|coverage|npm version|pypi|downloads|stars|forks|ci|workflow|sponsor|donate|logo|icon|avatar|discord|twitter|wechat)\b/i,
+  /\b(badge|build status|license|coverage|npm version|pypi|downloads|stars|forks|ci|workflow|sponsor|donate|logo|icon|avatar|discord|twitter|wechat|qrcode|qr code|alipay)\b/i,
+  /(赞赏|打赏|微信群|公众号|二维码|赞助)/,
 ];
 
 const NON_IMAGE_EXT_PATTERN =
@@ -116,11 +117,9 @@ export function resolveGitHubAssetUrl(
     url = url.slice(1, -1).trim();
   }
 
-  // Strip optional markdown title: url "title"
-  const spaceIdx = url.search(/\s+["'(]/);
-  if (spaceIdx > 0) {
-    url = url.slice(0, spaceIdx).trim();
-  }
+  // Strip optional trailing markdown title: url "title" / url 'title' / url (title)
+  // Preserve filenames that legitimately contain spaces before parentheses like ./docs/My (v2) Screenshot.png
+  url = url.replace(/\s+(?:"[^"]*"|'[^']*'|\([^)]*\))$/, '').trim();
 
   if (!url || url.startsWith('#')) {
     return null;
@@ -238,18 +237,33 @@ export function isFilteredMediaUrl(url: string, altText = '', width?: number, he
   return false;
 }
 
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
 function parseAttr(tag: string, attr: string): string {
   const match = tag.match(new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
-  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  return decodeHtmlEntities((match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim());
 }
 
 export function parseDimensionAttr(tag: string, attr: 'width' | 'height'): number | undefined {
   const raw = parseAttr(tag, attr);
-  if (!raw) return undefined;
-  // Ignore relative CSS units such as %, em, rem, vw, vh (e.g. width="100%")
-  const pxMatch = raw.match(/^(\d+)(?:\.\d+)?(?:px)?$/i);
-  if (!pxMatch) return undefined;
-  return Number.parseInt(pxMatch[1], 10);
+  if (raw) {
+    // Ignore relative CSS units such as %, em, rem, vw, vh (e.g. width="100%")
+    const pxMatch = raw.match(/^(\d+)(?:\.\d+)?(?:px)?$/i);
+    if (pxMatch) return Number.parseInt(pxMatch[1], 10);
+  }
+  const style = parseAttr(tag, 'style');
+  if (style) {
+    const cssMatch = style.match(new RegExp(`(?:^|;)\\s*${attr}\\s*:\\s*(\\d+)(?:\\.\\d+)?px\\b`, 'i'));
+    if (cssMatch) return Number.parseInt(cssMatch[1], 10);
+  }
+  return undefined;
 }
 
 function stripCodeBlocksAndHtmlComments(readme: string): string {
@@ -287,32 +301,21 @@ export function extractReadmeImages(
   const deferred: string[] = [];
   const collectLimit = Math.max(maxImages * 2, 10);
 
-  const tryPush = (rawUrl: string, alt = '', width?: number, height?: number) => {
-    if (preferred.length + deferred.length >= collectLimit) return;
-    // Skip dark-only duplicate if we're extracting default preview; keep neutral or light
-    if (/#gh-dark-mode-only\b/i.test(rawUrl)) return;
+  interface ExtractedCandidate {
+    index: number;
+    rawUrl: string;
+    alt: string;
+    width?: number;
+    height?: number;
+  }
 
-    const resolved = resolveGitHubAssetUrl(rawUrl, owner, repo, defaultBranch);
-    if (!resolved) return;
-
-    const cleanUrl = resolved.replace(/#gh-(light|dark)-mode-only$/i, '');
-    if (isFilteredMediaUrl(cleanUrl, alt, width, height)) return;
-
-    const dedupKey = cleanUrl.split('?')[0].toLowerCase();
-    if (seen.has(dedupKey)) return;
-    seen.add(dedupKey);
-    if (isLowSignalBanner(cleanUrl, alt)) {
-      deferred.push(cleanUrl);
-    } else {
-      preferred.push(cleanUrl);
-    }
-  };
+  const rawCandidates: ExtractedCandidate[] = [];
 
   // 1. Inline Markdown images: ![alt](url) (supports single-level parentheses in URLs)
   const mdImgRegex = /!\[([^\]]*)\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)/g;
   let match: RegExpExecArray | null;
   while ((match = mdImgRegex.exec(sanitized)) !== null) {
-    tryPush(match[2], match[1]);
+    rawCandidates.push({ index: match.index, rawUrl: match[2], alt: match[1] });
   }
 
   // 2. Reference-style Markdown images: ![alt][ref] with [ref]: url
@@ -327,7 +330,7 @@ export function extractReadmeImages(
       const refKey = (match[2] || match[1]).trim().toLowerCase();
       const targetUrl = refDefs.get(refKey);
       if (targetUrl) {
-        tryPush(targetUrl, match[1]);
+        rawCandidates.push({ index: match.index, rawUrl: targetUrl, alt: match[1] });
       }
     }
   }
@@ -341,7 +344,31 @@ export function extractReadmeImages(
     const alt = parseAttr(tag, 'alt');
     const width = parseDimensionAttr(tag, 'width');
     const height = parseDimensionAttr(tag, 'height');
-    tryPush(src, alt, width, height);
+    rawCandidates.push({ index: match.index, rawUrl: src, alt, width, height });
+  }
+
+  // Preserve true document order so hero HTML <img> tags at the top of a README aren't starved
+  rawCandidates.sort((a, b) => a.index - b.index);
+
+  for (const cand of rawCandidates) {
+    if (preferred.length + deferred.length >= collectLimit) break;
+    // Skip dark-only duplicate if we're extracting default preview; keep neutral or light
+    if (/#gh-dark-mode-only\b/i.test(cand.rawUrl)) continue;
+
+    const resolved = resolveGitHubAssetUrl(cand.rawUrl, owner, repo, defaultBranch);
+    if (!resolved) continue;
+
+    const cleanUrl = resolved.replace(/#gh-(light|dark)-mode-only$/i, '');
+    if (isFilteredMediaUrl(cleanUrl, cand.alt, cand.width, cand.height)) continue;
+
+    const dedupKey = cleanUrl.split('?')[0].toLowerCase();
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    if (isLowSignalBanner(cleanUrl, cand.alt)) {
+      deferred.push(cleanUrl);
+    } else {
+      preferred.push(cleanUrl);
+    }
   }
 
   return [...preferred, ...deferred].slice(0, maxImages);
@@ -397,7 +424,31 @@ export async function fetchCustomSocialPreview(htmlUrl: string, timeoutMs = 5000
       },
     });
     if (!res.ok) return null;
-    const html = await res.text();
+
+    // Stream only up to </head> or 64KB instead of buffering entire 500KB repo HTML
+    let html = '';
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let totalBytes = 0;
+      const MAX_HEAD_BYTES = 65536;
+      try {
+        while (totalBytes < MAX_HEAD_BYTES) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalBytes += value.byteLength;
+            html += decoder.decode(value, { stream: true });
+            if (/<\/head>/i.test(html)) break;
+          }
+        }
+        html += decoder.decode();
+      } finally {
+        reader.cancel().catch(() => {});
+      }
+    } else {
+      html = (await res.text()).slice(0, 65536);
+    }
     return extractCustomSocialPreview(html);
   } catch {
     return null;

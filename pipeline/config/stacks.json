@@ -8,8 +8,8 @@
       "topic:ai-agent stars:>50"
     ],
     "topics": ["ai", "llm", "agent", "ai-agent", "machine-learning", "rag", "mcp", "vlm", "diffusion", "inference", "deep-learning", "ollama", "openai", "langchain"],
-    "languages": ["Python"],
-    "keywords": ["llm", "agent", "model", "gpt", "inference", "rag", "embedding", "prompt", "transformer", "neural", "mcp", "multimodal"],
+    "languages": [],
+    "keywords": ["llm", "agent", "ai-agent", "gpt", "inference", "rag", "embedding", "prompt", "transformer", "neural", "mcp", "multimodal", "diffusion", "vlm", "fine-tuning"],
     "minStars": 50
   },
   {

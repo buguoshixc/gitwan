@@ -79,9 +79,10 @@ export function buildRssFeedXml(params: RssFeedParams): string {
   const stackNameMap = new Map(stacks.map((s) => [s.id, s.name]));
 
   const lastBuildDateObj = new Date(updatedAt);
-  const lastBuildDate = Number.isNaN(lastBuildDateObj.getTime())
-    ? new Date(`${date}T00:00:00Z`).toUTCString()
-    : lastBuildDateObj.toUTCString();
+  const lastBuildMs = Number.isNaN(lastBuildDateObj.getTime())
+    ? new Date(`${date}T00:00:00Z`).getTime()
+    : lastBuildDateObj.getTime();
+  const lastBuildDate = new Date(lastBuildMs).toUTCString();
 
   const channelDesc = `${dailyHeadline} — ${dailySummary}`;
 
@@ -104,7 +105,9 @@ export function buildRssFeedXml(params: RssFeedParams): string {
   }
 
   const itemXmls = feedEntries.map(({ entryDate, item }) => {
-    const pubDate = new Date(`${entryDate}T00:00:00Z`).toUTCString();
+    const rawPubMs = new Date(`${entryDate}T00:00:00Z`).getTime();
+    // Clamp pubDate so UTC+8 early morning runs never emit a future pubDate relative to lastBuildDate
+    const pubDate = new Date(Math.min(rawPubMs, lastBuildMs)).toUTCString();
     const categoryLabel = stackNameMap.get(item.category) ?? item.category;
     const summaryText = (item.painPoint || item.desc || item.zhTitle).trim();
     const starText =
@@ -122,11 +125,15 @@ export function buildRssFeedXml(params: RssFeedParams): string {
     ].join('\n');
 
     const coverUrl = item.coverType !== 'poster' ? item.images?.[0] : undefined;
-    const coverMime = coverUrl && /^https:\/\//i.test(coverUrl) ? inferImageMimeType(coverUrl) : null;
-    const enclosureLine =
-      coverUrl && coverMime
-        ? `      <enclosure url="${escapeXml(coverUrl)}" length="0" type="${coverMime}" />`
-        : null;
+    const isSafeCover = Boolean(coverUrl && /^https:\/\//i.test(coverUrl));
+    const coverMime = isSafeCover && coverUrl ? inferImageMimeType(coverUrl) : null;
+    const mediaLines: string[] = [];
+    if (isSafeCover && coverUrl) {
+      mediaLines.push(`      <media:content url="${escapeXml(coverUrl)}" medium="image" />`);
+      if (coverMime) {
+        mediaLines.push(`      <enclosure url="${escapeXml(coverUrl)}" length="0" type="${coverMime}" />`);
+      }
+    }
 
     return [
       '    <item>',
@@ -136,14 +143,14 @@ export function buildRssFeedXml(params: RssFeedParams): string {
       `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
       `      <category>${escapeXml(categoryLabel)}</category>`,
       `      <description>${escapeXml(fullDescription)}</description>`,
-      ...(enclosureLine ? [enclosureLine] : []),
+      ...mediaLines,
       '    </item>',
     ].join('\n');
   });
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">',
     '  <channel>',
     '    <title>GitWan（极玩开源）每日开源早报</title>',
     `    <link>${escapeXml(baseUrl)}/</link>`,
@@ -154,6 +161,46 @@ export function buildRssFeedXml(params: RssFeedParams): string {
     ...itemXmls,
     '  </channel>',
     '</rss>',
+    '',
+  ].join('\n');
+}
+
+export function buildSitemapXml(params: {
+  siteUrl?: string;
+  updatedAt: string;
+  availableDailies: string[];
+}): string {
+  const baseUrl = (params.siteUrl?.trim() || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  const lastmod = params.updatedAt.slice(0, 10);
+  const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
+    { loc: `${baseUrl}/`, lastmod, changefreq: 'daily', priority: '1.0' },
+    { loc: `${baseUrl}/feed.xml`, lastmod, changefreq: 'daily', priority: '0.8' },
+  ];
+  for (const d of params.availableDailies.slice(0, 14)) {
+    urls.push({
+      loc: `${baseUrl}/daily/${d}.json`,
+      lastmod: d,
+      changefreq: 'never',
+      priority: '0.5',
+    });
+  }
+  const body = urls
+    .map((u) =>
+      [
+        '  <url>',
+        `    <loc>${escapeXml(u.loc)}</loc>`,
+        `    <lastmod>${escapeXml(u.lastmod)}</lastmod>`,
+        `    <changefreq>${u.changefreq}</changefreq>`,
+        `    <priority>${u.priority}</priority>`,
+        '  </url>',
+      ].join('\n'),
+    )
+    .join('\n');
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    body,
+    '</urlset>',
     '',
   ].join('\n');
 }
@@ -236,16 +283,22 @@ export function selectDailyItems(
 
   eligible.sort((a, b) => b.score - a.score);
 
-  // Pick with category diversity (at most 3 items per category first pass)
+  // Pick with category diversity (at most 3 items per category & at most 1 awesome/link-list repo in first pass)
   const selected: RepoCardItem[] = [];
   const catCount = new Map<string, number>();
+  let awesomeCount = 0;
+  const isAwesomeList = (item: RepoCardItem) =>
+    /^awesome[-_]/i.test(item.name) ||
+    (!item.language && /\b(curated list|awesome list|resources list)\b/i.test(item.desc));
 
   for (const entry of eligible) {
     if (selected.length >= targetCount) break;
     const count = catCount.get(entry.item.category) ?? 0;
     if (count >= 3) continue;
+    if (isAwesomeList(entry.item) && awesomeCount >= 1) continue;
     selected.push(entry.item);
     catCount.set(entry.item.category, count + 1);
+    if (isAwesomeList(entry.item)) awesomeCount++;
   }
 
   // Second pass if fewer than targetCount (e.g. narrow candidate set)
@@ -259,12 +312,21 @@ export function selectDailyItems(
     }
   }
 
-  // Third pass fallback: if all candidates were cooled down, relax cooldown (oldest first) to prevent an empty daily
-  if (selected.length === 0 && cooledFallback.length > 0) {
+  // Third pass fallback: prevent an empty daily (selected === 0) or an under-filled daily on a full-sized pool
+  const minHealthyFloor =
+    selected.length === 0
+      ? Math.min(targetCount, pool.length)
+      : pool.length >= 8
+        ? Math.min(targetCount, 8)
+        : 0;
+  if (selected.length < minHealthyFloor && cooledFallback.length > 0) {
+    const chosenIds = new Set(selected.map((i) => i.id.toLowerCase()));
     cooledFallback.sort((a, b) => (b.age !== a.age ? b.age - a.age : b.score - a.score));
     for (const entry of cooledFallback) {
-      if (selected.length >= targetCount) break;
+      if (selected.length >= minHealthyFloor) break;
+      if (chosenIds.has(entry.item.id.toLowerCase())) continue;
       selected.push(entry.item);
+      chosenIds.add(entry.item.id.toLowerCase());
     }
   }
 
@@ -285,13 +347,40 @@ function writeJson(filePath: string, data: unknown): void {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
 }
 
+function computeFeedRankScore(item: RepoCardItem): number {
+  const velocityScore = Math.min(240, Math.sqrt(Math.max(0, item.starsDelta24h)) * 18);
+  const starScore = Math.log10(1 + Math.max(0, item.stars)) * 65;
+  const mediaBonus = item.coverType === 'readme' ? 45 : item.coverType === 'social' ? 28 : 0;
+  const sourceBonus =
+    item.trendingSource === 'trending_daily'
+      ? 55
+      : item.trendingSource === 'new_7d'
+        ? 48
+        : item.trendingSource === 'rising_30d'
+          ? 36
+          : item.trendingSource === 'trending_weekly'
+            ? 30
+            : 0;
+  let freshnessBonus = 0;
+  if (item.createdAt) {
+    const createdMs = Date.parse(item.createdAt);
+    if (Number.isFinite(createdMs)) {
+      const ageDays = Math.max(0, (Date.now() - createdMs) / 86400000);
+      if (ageDays <= 30) freshnessBonus = 32;
+      else if (ageDays <= 120) freshnessBonus = 18;
+    }
+  }
+  return velocityScore + starScore + mediaBonus + sourceBonus + freshnessBonus;
+}
+
 export function mergeRepoLists(
   incoming: RepoCardItem[],
   existing: RepoCardItem[],
   maxItems: number,
-  options: { decayExistingDelta?: boolean } = {},
+  options: { decayExistingDelta?: boolean; preferExistingOnConflict?: boolean } = {},
 ): RepoCardItem[] {
   const decayExistingDelta = options.decayExistingDelta ?? true;
+  const preferExistingOnConflict = options.preferExistingOnConflict ?? false;
   const byId = new Map<string, RepoCardItem>();
 
   // Existing first (decay historical 24h delta so old trending spikes don't stay pinned forever)
@@ -309,6 +398,9 @@ export function mergeRepoLists(
   for (const item of incoming) {
     const key = item.id.toLowerCase();
     const prev = byId.get(key);
+    if (prev && preferExistingOnConflict) {
+      continue;
+    }
     let merged: RepoCardItem = item;
 
     if (prev?.aiEnriched && !merged.aiEnriched) {
@@ -339,11 +431,7 @@ export function mergeRepoLists(
   }
 
   return Array.from(byId.values())
-    .sort((a, b) => {
-      const scoreA = a.starsDelta24h * 15 + Math.log10(1 + a.stars) * 100 + (a.coverType !== 'poster' ? 40 : 0);
-      const scoreB = b.starsDelta24h * 15 + Math.log10(1 + b.stars) * 100 + (b.coverType !== 'poster' ? 40 : 0);
-      return scoreB - scoreA;
-    })
+    .sort((a, b) => computeFeedRankScore(b) - computeFeedRankScore(a))
     .slice(0, maxItems);
 }
 
@@ -370,6 +458,50 @@ export function loadExistingHistory(existingDir?: string): HistoryIndexJson {
   return { updatedAt: new Date().toISOString(), entries: {} };
 }
 
+export function loadExistingRepoSnapshots(existingDir?: string): {
+  enrichedCache: Map<string, { zhTitle: string; painPoint: string; highlights: string[]; desc: string }>;
+  priorStarsById: Map<string, number>;
+} {
+  const enrichedCache = new Map<
+    string,
+    { zhTitle: string; painPoint: string; highlights: string[]; desc: string }
+  >();
+  const priorStarsById = new Map<string, number>();
+  if (!existingDir) return { enrichedCache, priorStarsById };
+
+  const ingest = (items?: RepoCardItem[]) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (!item?.id) continue;
+      const key = item.id.toLowerCase();
+      if (typeof item.stars === 'number') {
+        priorStarsById.set(key, Math.max(priorStarsById.get(key) ?? 0, item.stars));
+      }
+      if (item.aiEnriched && item.zhTitle?.trim()) {
+        enrichedCache.set(key, {
+          zhTitle: item.zhTitle,
+          painPoint: item.painPoint || '',
+          highlights: Array.isArray(item.highlights) ? item.highlights : [],
+          desc: item.desc || '',
+        });
+      }
+    }
+  };
+
+  const weeksDir = path.join(existingDir, 'feed', 'weeks');
+  if (fs.existsSync(weeksDir)) {
+    const weekFiles = fs
+      .readdirSync(weeksDir)
+      .filter((f) => /^\d{4}-W\d{2}\.json$/.test(f))
+      .sort(); // oldest first so newest wins
+    for (const f of weekFiles) {
+      ingest(readJsonSafe<FeedWeekJson>(path.join(weeksDir, f))?.items);
+    }
+  }
+  ingest(readJsonSafe<{ items?: RepoCardItem[] }>(path.join(existingDir, 'feed', 'latest.json'))?.items);
+  return { enrichedCache, priorStarsById };
+}
+
 export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   const {
     date,
@@ -394,6 +526,15 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   fs.mkdirSync(path.join(outDir, 'channels'), { recursive: true });
   fs.mkdirSync(path.join(outDir, 'feed', 'weeks'), { recursive: true });
 
+  const existingManifest = existingDir
+    ? readJsonSafe<ManifestJson>(path.join(existingDir, 'manifest.json'))
+    : null;
+  const existingLatestDaily = existingManifest?.latestDaily;
+  const isBackfill = Boolean(
+    existingLatestDaily && isValidIsoDate(existingLatestDaily) && daysBetween(date, existingLatestDaily) > 0,
+  );
+  const isSameDayRerun = Boolean(existingLatestDaily && existingLatestDaily === date);
+
   // 1. Copy previous daily/*.json (retain up to 90 days)
   const availableDailySet = new Set<string>([date]);
   if (existingDir && fs.existsSync(path.join(existingDir, 'daily'))) {
@@ -401,7 +542,8 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
       const match = file.match(/^(\d{4}-\d{2}-\d{2})\.json$/);
       if (!match) continue;
       const d = match[1];
-      if (d !== date && daysBetween(d, date) <= 90) {
+      const anchorDate = isBackfill && existingLatestDaily ? existingLatestDaily : date;
+      if (d !== date && daysBetween(d, anchorDate) <= 90) {
         fs.copyFileSync(path.join(existingDir, 'daily', file), path.join(outDir, 'daily', file));
         availableDailySet.add(d);
       }
@@ -417,15 +559,24 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   };
   writeJson(path.join(outDir, 'daily', `${date}.json`), dailyDoc);
 
-  // 2. Write history_index.json (30-day rolling index); replace any stale entries from same date
-  const nextHistory = pruneHistoryIndex(updatedHistory, date, 30);
-  for (const [key, entry] of Object.entries(nextHistory.entries)) {
-    if (entry.lastFeaturedAt === date) {
-      delete nextHistory.entries[key];
+  // 2. Write history_index.json (30-day rolling index); protect newer entries during historical backfill
+  const historyAnchorDate = isBackfill && existingLatestDaily ? existingLatestDaily : date;
+  const nextHistory = pruneHistoryIndex(updatedHistory, historyAnchorDate, 30);
+  if (!isBackfill) {
+    for (const [key, entry] of Object.entries(nextHistory.entries)) {
+      if (entry.lastFeaturedAt === date) {
+        delete nextHistory.entries[key];
+      }
     }
   }
   for (const item of dailyItems) {
-    nextHistory.entries[item.id.toLowerCase()] = {
+    const key = item.id.toLowerCase();
+    const existingEntry = nextHistory.entries[key];
+    // During historical backfill, never overwrite a newer featured record with older stats
+    if (isBackfill && existingEntry && daysBetween(date, existingEntry.lastFeaturedAt) > 0) {
+      continue;
+    }
+    nextHistory.entries[key] = {
       id: item.id,
       lastFeaturedAt: date,
       starsAtFeatured: item.stars,
@@ -433,14 +584,17 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   }
   writeJson(path.join(outDir, 'history_index.json'), nextHistory);
 
-  // 3. Build channels/{stack}.json for all 8 built-in stacks
+  // 3. Build channels/{stack}.json for all configured stacks
   const manifestStacks: ManifestJson['stacks'] = [];
   for (const stack of stacks) {
     const prevChannel = existingDir
       ? readJsonSafe<ChannelJson>(path.join(existingDir, 'channels', `${stack.id}.json`))
       : null;
     const incomingForStack = allItems.filter((i) => i.category === stack.id);
-    const merged = mergeRepoLists(incomingForStack, prevChannel?.items ?? [], 60);
+    const merged = mergeRepoLists(incomingForStack, prevChannel?.items ?? [], 60, {
+      decayExistingDelta: !isSameDayRerun && !isBackfill,
+      preferExistingOnConflict: isBackfill,
+    });
 
     const channelDoc: ChannelJson = {
       id: stack.id,
@@ -468,7 +622,10 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   }
 
   const prevCurrentWeek = weekFiles.get(currentWeek);
-  const mergedWeekItems = mergeRepoLists(allItems, prevCurrentWeek?.items ?? [], 220);
+  const mergedWeekItems = mergeRepoLists(allItems, prevCurrentWeek?.items ?? [], 220, {
+    decayExistingDelta: !isSameDayRerun && !isBackfill,
+    preferExistingOnConflict: isBackfill,
+  });
   weekFiles.set(currentWeek, {
     week: currentWeek,
     updatedAt: nowIso,
@@ -540,6 +697,14 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   });
   fs.writeFileSync(path.join(outDir, 'feed.xml'), rssXml, 'utf8');
 
+  // 6b. Write sitemap.xml for search engine discovery
+  const sitemapXml = buildSitemapXml({
+    siteUrl,
+    updatedAt: nowIso,
+    availableDailies,
+  });
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), sitemapXml, 'utf8');
+
   // 7. GitHub Pages helper files
   fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
   fs.writeFileSync(
@@ -607,8 +772,8 @@ export function validateStaticBundle(outDir: string): void {
   if (!Array.isArray(manifest.feedWeeks) || manifest.feedWeeks.length === 0) {
     throw new Error('feedWeeks must be non-empty');
   }
-  if (!Array.isArray(manifest.stacks) || manifest.stacks.length !== 8) {
-    throw new Error(`Expected 8 stacks in manifest, got ${manifest.stacks?.length}`);
+  if (!Array.isArray(manifest.stacks) || manifest.stacks.length === 0) {
+    throw new Error(`Expected at least 1 stack in manifest, got ${manifest.stacks?.length}`);
   }
 
   const daily = readJsonSafe<DailyJson>(path.join(outDir, 'daily', `${manifest.latestDaily}.json`));
@@ -645,6 +810,16 @@ export function validateStaticBundle(outDir: string): void {
     throw new Error('Invalid history_index.json');
   }
 
+  const latestFeed = readJsonSafe<{ count?: number; items?: RepoCardItem[] }>(
+    path.join(outDir, 'feed', 'latest.json'),
+  );
+  if (!latestFeed || !Array.isArray(latestFeed.items)) {
+    throw new Error('Invalid or missing feed/latest.json');
+  }
+  for (const item of latestFeed.items) {
+    validateRepoCardItem(item, 'feed/latest.json');
+  }
+
   const feedXmlPath = path.join(outDir, 'feed.xml');
   if (!fs.existsSync(feedXmlPath)) {
     throw new Error('Missing feed.xml');
@@ -652,5 +827,14 @@ export function validateStaticBundle(outDir: string): void {
   const feedXml = fs.readFileSync(feedXmlPath, 'utf8').trim();
   if (!feedXml.startsWith('<?xml') || !feedXml.includes('<rss') || !feedXml.includes('<channel>')) {
     throw new Error('Invalid feed.xml: missing RSS 2.0 XML prolog, <rss>, or <channel>');
+  }
+
+  const sitemapPath = path.join(outDir, 'sitemap.xml');
+  if (!fs.existsSync(sitemapPath)) {
+    throw new Error('Missing sitemap.xml');
+  }
+  const sitemapXml = fs.readFileSync(sitemapPath, 'utf8').trim();
+  if (!sitemapXml.startsWith('<?xml') || !sitemapXml.includes('<urlset')) {
+    throw new Error('Invalid sitemap.xml: missing XML prolog or <urlset>');
   }
 }

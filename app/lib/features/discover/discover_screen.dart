@@ -9,6 +9,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/repo_item.dart';
 import '../../domain/recommender/interest_engine.dart';
+import '../shared/widgets/repo_compare_sheet.dart';
 import '../shared/widgets/repo_masonry_card.dart';
 
 class DiscoverScreen extends ConsumerStatefulWidget {
@@ -24,6 +25,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
 
   String _selectedChannel = 'recommend'; // recommend | trending | stackId | custom:<id>
   String _sortMode = 'default'; // default | delta | stars
+  String _languageFilter = 'all';
   bool _visualOnly = false;
   bool _aiExploreMode = false;
   bool _isLoading = true;
@@ -136,6 +138,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               candidates: items,
               profile: profile,
               followedOwners: followed,
+              hiddenRepoIds: ref.read(hiddenRepoIdsProvider),
               seenRepoIds: isShuffle ? _seenInSession : const {},
               round: _round,
             );
@@ -162,6 +165,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
             candidates: items,
             profile: profile,
             followedOwners: followed,
+            hiddenRepoIds: ref.read(hiddenRepoIdsProvider),
             seenRepoIds: isShuffle ? _seenInSession : const {},
             round: _round,
           );
@@ -405,8 +409,45 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     }
   }
 
-  List<RepoItem> _applyViewSortAndFilter(List<RepoItem> list) {
-    var out = _visualOnly ? list.where((r) => r.hasCoverImage).toList() : List<RepoItem>.from(list);
+  List<MapEntry<String, int>> _computeAvailableLanguages(Set<String> hiddenIds) {
+    final counts = <String, int>{};
+    final source = (_activeSearchQuery == null &&
+            (_selectedChannel == 'recommend' || _selectedChannel == 'trending') &&
+            _curatedPool.isNotEmpty)
+        ? _curatedPool
+        : [..._topBatch, ..._previousBatch];
+    for (final r in source) {
+      if (hiddenIds.contains(r.id)) continue;
+      final lang = (r.language ?? '').trim();
+      if (lang.isEmpty) continue;
+      counts[lang] = (counts[lang] ?? 0) + 1;
+    }
+    final sorted = counts.entries.toList()
+      ..sort((a, b) {
+        final c = b.value.compareTo(a.value);
+        return c != 0 ? c : a.key.compareTo(b.key);
+      });
+    return sorted.take(6).toList();
+  }
+
+  List<RepoItem> _applyViewSortAndFilter(List<RepoItem> list, {bool isTopBatch = false}) {
+    final hiddenIds = ref.read(hiddenRepoIdsProvider);
+    final useFullCuratedPool = isTopBatch &&
+        _activeSearchQuery == null &&
+        (_selectedChannel == 'recommend' || _selectedChannel == 'trending') &&
+        _curatedPool.isNotEmpty &&
+        (_sortMode != 'default' || _visualOnly || _languageFilter != 'all');
+
+    var out = (useFullCuratedPool ? _curatedPool : list)
+        .where((r) => !hiddenIds.contains(r.id))
+        .toList();
+    if (_languageFilter != 'all') {
+      final target = _languageFilter.toLowerCase();
+      out = out.where((r) => (r.language ?? '').trim().toLowerCase() == target).toList();
+    }
+    if (_visualOnly) {
+      out = out.where((r) => r.hasCoverImage).toList();
+    }
     if (_sortMode == 'delta') {
       out.sort((a, b) {
         final d = b.starsDelta24h.compareTo(a.starsDelta24h);
@@ -415,7 +456,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     } else if (_sortMode == 'stars') {
       out.sort((a, b) => b.stars.compareTo(a.stars));
     }
-    return out;
+    return useFullCuratedPool ? out.take(36).toList() : out;
   }
 
   void _openRepo(RepoItem repo) {
@@ -632,7 +673,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
                     child: FilterChip(
                       label: const Text('仅看实拍', style: TextStyle(fontSize: 11)),
                       selected: _visualOnly,
@@ -650,6 +691,24 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       },
                     ),
                   ),
+                  for (final entry in _computeAvailableLanguages(ref.watch(hiddenRepoIdsProvider)))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                      child: ChoiceChip(
+                        label: Text(
+                          '${entry.key} (${entry.value})',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        selected: _languageFilter.toLowerCase() == entry.key.toLowerCase(),
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onSelected: (selected) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _languageFilter = selected ? entry.key : 'all');
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -707,17 +766,41 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           ],
         ),
       ),
-      floatingActionButton: _topBatch.isNotEmpty && !_isLoading
-          ? FloatingActionButton.small(
-              heroTag: 'discover-shuffle-fab',
-              tooltip: '换一批',
-              backgroundColor: palette.card,
-              foregroundColor: palette.accent,
-              elevation: 2,
-              onPressed: _shuffleBatch,
-              child: const Icon(Icons.refresh_rounded),
-            )
-          : null,
+      floatingActionButton: Builder(
+        builder: (ctx) {
+          final compareCount = ref.watch(compareReposProvider.select((list) => list.length));
+          final showShuffle = _topBatch.isNotEmpty && !_isLoading;
+          if (!showShuffle && compareCount == 0) return const SizedBox.shrink();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (compareCount > 0) ...[
+                FloatingActionButton.extended(
+                  heroTag: 'discover-compare-fab',
+                  backgroundColor: palette.accent,
+                  foregroundColor: palette.onAccent,
+                  elevation: 3,
+                  onPressed: () => showRepoCompareSheet(context),
+                  icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                  label: Text('对比台 ($compareCount)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+                if (showShuffle) const SizedBox(height: 10),
+              ],
+              if (showShuffle)
+                FloatingActionButton.small(
+                  heroTag: 'discover-shuffle-fab',
+                  tooltip: '换一批',
+                  backgroundColor: palette.card,
+                  foregroundColor: palette.accent,
+                  elevation: 2,
+                  onPressed: _shuffleBatch,
+                  child: const Icon(Icons.refresh_rounded),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -772,7 +855,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       );
     }
 
-    final visibleTop = _applyViewSortAndFilter(_topBatch);
+    final visibleTop = _applyViewSortAndFilter(_topBatch, isTopBatch: true);
     final visiblePrev = _applyViewSortAndFilter(_previousBatch);
 
     if (visibleTop.isEmpty && visiblePrev.isEmpty) {
@@ -793,6 +876,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               onPressed: () => setState(() {
                 _visualOnly = false;
                 _sortMode = 'default';
+                _languageFilter = 'all';
               }),
               child: const Text('重置筛选条件'),
             ),
@@ -801,6 +885,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       );
     }
 
+    final columnCount = MediaQuery.of(context).size.width >= 600 ? 3 : 2;
     return CustomScrollView(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -809,7 +894,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             sliver: SliverMasonryGrid.count(
-              crossAxisCount: 2,
+              crossAxisCount: columnCount,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               childCount: visibleTop.length,

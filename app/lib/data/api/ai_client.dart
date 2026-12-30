@@ -215,15 +215,20 @@ class AiClient {
       if (jsonMode && (status == 400 || status == 422)) {
         // Fallback retry without `response_format` for providers/models lacking JSON mode support
         final fallbackBody = Map<String, dynamic>.from(body)..remove('response_format');
-        res = await _dio.post<dynamic>(
-          prep.endpoint,
-          data: fallbackBody,
-          cancelToken: cancelToken,
-          options: Options(
-            headers: prep.headers,
-            receiveTimeout: const Duration(seconds: 60),
-          ),
-        );
+        try {
+          res = await _dio.post<dynamic>(
+            prep.endpoint,
+            data: fallbackBody,
+            cancelToken: cancelToken,
+            options: Options(
+              headers: prep.headers,
+              receiveTimeout: const Duration(seconds: 60),
+            ),
+          );
+        } on DioException catch (retryErr) {
+          final msg = await _decodeStreamErrorBody(retryErr);
+          throw Exception('AI 接口调用失败 (${retryErr.response?.statusCode})：$msg');
+        }
       } else {
         final msg = await _decodeStreamErrorBody(e);
         throw Exception('AI 接口调用失败 ($status)：$msg');

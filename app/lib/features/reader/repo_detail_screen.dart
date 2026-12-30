@@ -14,6 +14,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/models/repo_item.dart';
 import '../shared/widgets/geek_poster_card.dart';
+import '../shared/widgets/repo_compare_sheet.dart';
 
 /// Stage-1 lightweight graphic detail screen:
 /// Multi-image carousel + fullscreen pinch zoom + Star/Follow/ReadLater/Collections/Notes
@@ -179,6 +180,7 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                           trailing: Text('★ ${formatCompactNumber(r.stars)}'),
                           onTap: () {
                             Navigator.pop(ctx);
+                            if (r.id.toLowerCase() == widget.repo.id.toLowerCase()) return;
                             context.push('/repo', extra: r);
                           },
                         );
@@ -236,6 +238,11 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
     final starred = ref.watch(starredIdsProvider.select((s) => s.contains(repo.id)));
     final isReadLater = ref.watch(readLaterIdsProvider.select((s) => s.contains(repo.id)));
     final followed = ref.watch(followedLoginsProvider.select((s) => s.contains(repo.owner.toLowerCase())));
+    final inCompare = ref.watch(
+      compareReposProvider.select((list) => list.any((r) => r.id.toLowerCase() == repo.id.toLowerCase())),
+    );
+    final compareCount = ref.watch(compareReposProvider.select((list) => list.length));
+    final isHidden = ref.watch(hiddenRepoIdsProvider.select((s) => s.contains(repo.id)));
     final imageProxy = ref.watch(settingsProvider.select((s) => s.imageProxyTemplate));
     final galleryUrls = repo.images.map((u) => rewriteImageUrl(u, imageProxy)).toList();
 
@@ -243,6 +250,76 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
       appBar: AppBar(
         title: Text(repo.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: inCompare ? '移出项目对比台' : '加入项目对比台',
+            icon: Badge(
+              isLabelVisible: compareCount > 0,
+              label: Text('$compareCount'),
+              child: Icon(
+                Icons.compare_arrows_rounded,
+                size: 20,
+                color: inCompare ? palette.accent : null,
+              ),
+            ),
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              final added = ref.read(compareReposProvider.notifier).toggle(repo);
+              if (added == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: const Text('对比台最多同时对比 4 个仓库'),
+                    action: SnackBarAction(
+                      label: '打开对比台',
+                      onPressed: () => showRepoCompareSheet(context),
+                    ),
+                  ),
+                );
+              } else {
+                final nextCount = ref.read(compareReposProvider).length;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      added
+                          ? '已加入项目对比台 ($nextCount/4)'
+                          : '已从项目对比台移除 ${repo.name}',
+                    ),
+                    action: nextCount >= 2
+                        ? SnackBarAction(
+                            label: '开始对比',
+                            onPressed: () => showRepoCompareSheet(context),
+                          )
+                        : null,
+                  ),
+                );
+              }
+            },
+          ),
+          IconButton(
+            tooltip: isHidden ? '已隐藏（点击恢复展示）' : '不感兴趣（在发现页隐藏）',
+            icon: Icon(
+              isHidden ? Icons.visibility_rounded : Icons.visibility_off_outlined,
+              size: 20,
+              color: isHidden ? palette.accent : null,
+            ),
+            onPressed: () async {
+              HapticFeedback.lightImpact();
+              if (isHidden) {
+                await ref.read(hiddenRepoIdsProvider.notifier).unhide(repo.id);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('已恢复展示 ${repo.id}')),
+                  );
+                }
+              } else {
+                await ref.read(hiddenRepoIdsProvider.notifier).hide(repo);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('已隐藏 ${repo.id}，可在「我的 → 已隐藏仓库」随时恢复')),
+                  );
+                }
+              }
+            },
+          ),
           IconButton(
             tooltip: '在 GitHub 打开',
             icon: const Icon(Icons.open_in_new_rounded, size: 20),

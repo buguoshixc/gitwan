@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -33,6 +34,7 @@ class ReadmeReaderScreen extends ConsumerStatefulWidget {
 
 class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   final _scrollController = ScrollController();
+  final _searchCtrl = TextEditingController();
   final DateTime _enteredAt = DateTime.now();
 
   bool _isLoading = true;
@@ -40,6 +42,9 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   bool _useChineseVersion = false;
   bool _badgesExpanded = false;
   bool _webViewMode = false;
+  bool _showSearchBar = false;
+  String _searchQuery = '';
+  double _scrollProgress = 0.0;
   String? _error;
 
   String _originalMarkdown = '';
@@ -100,24 +105,40 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScrollProgress);
     Future.microtask(_loadReadme);
+  }
+
+  void _onScrollProgress() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final next = max > 0 ? (_scrollController.offset / max).clamp(0.0, 1.0) : 0.0;
+    if ((next - _scrollProgress).abs() >= 0.015 && mounted) {
+      setState(() => _scrollProgress = next);
+    }
   }
 
   @override
   void dispose() {
     final seconds = DateTime.now().difference(_enteredAt).inSeconds;
     if (seconds >= 10) {
-      // Implicit deep-read signal (>= 10s) for local explainable recommender
-      if (ref.read(settingsProvider).trackingEnabled) {
-        ref.read(appDatabaseProvider).logActivity(
-              repoId: widget.repo.id,
-              eventType: 'read_seconds',
-              topic: widget.repo.primaryTopic,
-              value: seconds.toDouble(),
-            );
+      try {
+        // Implicit deep-read signal (>= 10s) for local explainable recommender
+        if (ref.read(settingsProvider).trackingEnabled) {
+          ref.read(appDatabaseProvider).logActivity(
+                repoId: widget.repo.id,
+                eventType: 'read_seconds',
+                topic: widget.repo.primaryTopic,
+                value: seconds.toDouble(),
+              );
+        }
+      } catch (_) {
+        // Ignore if provider container is already disposed
       }
     }
+    _scrollController.removeListener(_onScrollProgress);
     _scrollController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -440,6 +461,21 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                   onPressed: () => setState(() => _useChineseVersion = !_useChineseVersion),
                 ),
               ),
+            if (!_webViewMode && processed != null)
+              IconButton(
+                tooltip: '在 README 中搜索',
+                icon: Icon(
+                  _showSearchBar ? Icons.search_off_rounded : Icons.search_rounded,
+                  color: _showSearchBar ? readerPalette.accent : readerPalette.inkPrimary,
+                ),
+                onPressed: () => setState(() {
+                  _showSearchBar = !_showSearchBar;
+                  if (!_showSearchBar) {
+                    _searchQuery = '';
+                    _searchCtrl.clear();
+                  }
+                }),
+              ),
             IconButton(
               tooltip: _isOfflineCached ? '已离线缓存' : '缓存离线阅读',
               icon: Icon(
@@ -457,7 +493,20 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
         ),
         body: _webViewMode && _webViewController != null
             ? WebViewWidget(controller: _webViewController!)
-            : _buildNativeReader(processed, readerPalette, settings),
+            : Column(
+                children: [
+                  if (processed != null)
+                    LinearProgressIndicator(
+                      value: _scrollProgress,
+                      minHeight: 2.5,
+                      backgroundColor: readerPalette.cardBorder,
+                      valueColor: AlwaysStoppedAnimation<Color>(readerPalette.accent),
+                    ),
+                  if (_showSearchBar && processed != null)
+                    _buildSearchBar(processed, readerPalette),
+                  Expanded(child: _buildNativeReader(processed, readerPalette, settings)),
+                ],
+              ),
         bottomNavigationBar: processed == null || _webViewMode
             ? null
             : SafeArea(
@@ -547,10 +596,13 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
       lineHeight: lineHeight,
     );
 
-    return ListView(
+    // Use SingleChildScrollView + Column so all section GlobalKeys stay mounted for reliable TOC/#anchor scrolling
+    return SingleChildScrollView(
       controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         // Official Chinese badge / Complex HTML notice
         if (_chinesePath != null && _useChineseVersion)
           Padding(
@@ -721,7 +773,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                     }
                   },
                 ),
-                if (translation != null) ...[
+                if (translation != null && !_useChineseVersion) ...[
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
@@ -752,6 +804,22 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                           builders: {
                             'pre': _CodeBlockBuilder(palette: palette),
                           },
+                          imageBuilder: (uri, title, alt) => _buildMarkdownImage(
+                            uri: uri,
+                            alt: alt,
+                            palette: palette,
+                          ),
+                          onTapLink: (_, href, _) async {
+                            if (href == null || href.isEmpty) return;
+                            if (href.startsWith('#')) {
+                              _scrollToAnchor(href, processed.toc);
+                              return;
+                            }
+                            final uri = Uri.tryParse(href);
+                            if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
                         ),
                       ],
                     ),
@@ -762,6 +830,86 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
           );
         }),
       ],
+      ),
+    );
+  }
+
+  Widget _buildSearchBar(ProcessedReadme processed, GitWanPalette palette) {
+    final q = _searchQuery.trim().toLowerCase();
+    final matches = q.isEmpty
+        ? const <ReadmeSection>[]
+        : processed.sections
+            .where((s) => s.heading.toLowerCase().contains(q) || s.markdown.toLowerCase().contains(q))
+            .take(12)
+            .toList();
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: palette.card,
+        border: Border(bottom: BorderSide(color: palette.cardBorder)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  autofocus: true,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: '在 README 章节中搜索关键词…',
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    suffixText: q.isNotEmpty ? '${matches.length} 节' : null,
+                  ),
+                ),
+              ),
+              if (q.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                ),
+            ],
+          ),
+          if (matches.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 30,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: matches.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, idx) {
+                  final sec = matches[idx];
+                  return ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      sec.heading.isEmpty ? '顶部简介' : sec.heading,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () {
+                      final key = _sectionKeys[sec.index];
+                      if (key?.currentContext != null) {
+                        Scrollable.ensureVisible(
+                          key!.currentContext!,
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                        );
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
   Widget _buildMarkdownImage({
@@ -1125,10 +1273,12 @@ class _AiCompanionSheet extends ConsumerStatefulWidget {
 class _AiCompanionSheetState extends ConsumerState<_AiCompanionSheet> {
   final _inputCtrl = TextEditingController();
   final _messages = <Map<String, String>>[];
+  CancelToken? _cancelToken;
   bool _streaming = false;
 
   @override
   void dispose() {
+    _cancelToken?.cancel('sheet_disposed');
     _inputCtrl.dispose();
     super.dispose();
   }
@@ -1137,6 +1287,9 @@ class _AiCompanionSheetState extends ConsumerState<_AiCompanionSheet> {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty || _streaming) return;
     _inputCtrl.clear();
+
+    final token = CancelToken();
+    _cancelToken = token;
 
     setState(() {
       _messages.add({'role': 'user', 'content': trimmed});
@@ -1157,20 +1310,29 @@ ${widget.contextSlice}''';
       final stream = ref.read(aiClientProvider).streamChat(
             systemPrompt: systemPrompt,
             messages: history,
+            cancelToken: token,
           );
       await for (final delta in stream) {
-        if (!mounted) return;
+        if (!mounted || token.isCancelled) return;
         setState(() {
           _messages.last['content'] = (_messages.last['content'] ?? '') + delta;
         });
       }
     } catch (e) {
       if (mounted) {
+        final isCancelled = token.isCancelled || (e is DioException && e.type == DioExceptionType.cancel);
         setState(() {
-          _messages.last['content'] = '调用失败：$e';
+          if (isCancelled) {
+            if ((_messages.last['content'] ?? '').isEmpty) {
+              _messages.last['content'] = '（已停止生成）';
+            }
+          } else {
+            _messages.last['content'] = '调用失败：$e';
+          }
         });
       }
     } finally {
+      if (_cancelToken == token) _cancelToken = null;
       if (mounted) setState(() => _streaming = false);
     }
   }
@@ -1247,7 +1409,7 @@ ${widget.contextSlice}''';
                                     style: TextStyle(
                                       fontSize: 13,
                                       height: 1.5,
-                                      color: isUser ? Colors.white : palette.inkPrimary,
+                                      color: isUser ? palette.onAccent : palette.inkPrimary,
                                     ),
                                   )
                                 : MarkdownBody(
@@ -1262,6 +1424,13 @@ ${widget.contextSlice}''';
                                     ),
                                     builders: {
                                       'pre': _CodeBlockBuilder(palette: palette),
+                                    },
+                                    onTapLink: (_, href, _) async {
+                                      if (href == null || href.isEmpty) return;
+                                      final uri = Uri.tryParse(href);
+                                      if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+                                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                      }
                                     },
                                   ),
                           ),
@@ -1285,14 +1454,17 @@ ${widget.contextSlice}''';
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
-                  onPressed: _streaming ? null : () => _ask(_inputCtrl.text),
-                  icon: _streaming
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.send_rounded, size: 18),
+                  style: _streaming
+                      ? IconButton.styleFrom(backgroundColor: palette.danger)
+                      : null,
+                  tooltip: _streaming ? '停止生成' : '发送提问',
+                  onPressed: _streaming
+                      ? () => _cancelToken?.cancel('user_stopped')
+                      : () => _ask(_inputCtrl.text),
+                  icon: Icon(
+                    _streaming ? Icons.stop_rounded : Icons.send_rounded,
+                    size: 18,
+                  ),
                 ),
               ],
             ),

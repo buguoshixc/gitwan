@@ -349,8 +349,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       ref.read(readLaterIdsProvider.notifier).refresh();
       ref.read(followedLoginsProvider.notifier).refresh();
+      ref.read(hiddenRepoIdsProvider.notifier).refresh();
+      ref.read(multiSourceFeedClientProvider).resetHealthCache();
       ref.invalidate(customChannelsProvider);
       ref.invalidate(interestProfileProvider);
+      final updatedSettings = ref.read(settingsProvider);
+      _feedUrlCtrl.text = updatedSettings.customFeedUrl;
+      _imgProxyCtrl.text = updatedSettings.imageProxyTemplate;
+      _aiBaseUrlCtrl.text = updatedSettings.aiBaseUrl;
+      _aiModelCtrl.text = updatedSettings.aiModel;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

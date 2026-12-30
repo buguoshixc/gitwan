@@ -702,6 +702,15 @@ class GitHubApi {
       entries.add('''
   r$i: repository(owner: ${jsonEncode(owner)}, name: ${jsonEncode(name)}) {
     nameWithOwner
+    latestRelease {
+      tagName
+      name
+      description
+      publishedAt
+      url
+      isPrerelease
+      isDraft
+    }
     releases(first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
         tagName
@@ -731,6 +740,27 @@ class GitHubApi {
       if (repoObj is! Map<String, dynamic>) continue;
       final repoId = repoObj['nameWithOwner']?.toString();
       if (repoId == null || repoId.isEmpty) continue;
+      final latest = !includePrerelease
+          ? repoObj['latestRelease'] as Map<String, dynamic>?
+          : null;
+      if (latest != null &&
+          latest['isDraft'] != true &&
+          latest['isPrerelease'] != true &&
+          (latest['tagName']?.toString().isNotEmpty ?? false)) {
+        results.add(
+          ReleaseRadarItem(
+            repoId: repoId,
+            tagName: (latest['tagName'] ?? '').toString(),
+            releaseName: (latest['name'] ?? latest['tagName'] ?? '').toString(),
+            body: (latest['description'] ?? '').toString(),
+            publishedAt: (latest['publishedAt'] ?? '').toString(),
+            htmlUrl: (latest['url'] ?? 'https://github.com/$repoId/releases').toString(),
+            isPrerelease: false,
+            isDraft: false,
+          ),
+        );
+        continue;
+      }
       final nodes =
           (repoObj['releases'] as Map<String, dynamic>?)?['nodes'] as List<dynamic>? ?? const [];
       for (final rawNode in nodes) {
@@ -811,7 +841,10 @@ class GitHubApi {
 
     // Guest / degraded fallback: fetch top 8 pinned/recent valid repos via anonymous REST
     final fallbackResults = <ReleaseRadarItem>[];
-    for (final repoId in repoIds.where(isValidRepoId).take(8)) {
+    final guestTargets = repoIds.where(isValidRepoId).take(8).toList();
+    var okResponses = 0;
+    Object? firstError;
+    for (final repoId in guestTargets) {
       try {
         final opts = _publicOptions();
         Map<String, dynamic>? chosen;
@@ -824,6 +857,7 @@ class GitHubApi {
             ),
             notifyUnauthorized: false,
           );
+          okResponses++;
           for (final raw in (res.data ?? const []).whereType<Map<String, dynamic>>()) {
             if (raw['draft'] == true) continue;
             chosen = raw;
@@ -837,6 +871,7 @@ class GitHubApi {
             ),
             notifyUnauthorized: false,
           );
+          okResponses++;
           final d = res.data;
           if (d != null && d['draft'] != true && d['prerelease'] != true) {
             chosen = d;
@@ -857,7 +892,21 @@ class GitHubApi {
             ),
           );
         }
-      } catch (_) {}
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 404) {
+          // 404 means the repo genuinely has no published releases yet
+          okResponses++;
+        } else {
+          firstError ??= e;
+        }
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    // If every single guest request failed with rate-limit/network errors, throw instead of
+    // returning [] (which would wipe cached SQLite releases).
+    if (guestTargets.isNotEmpty && okResponses == 0 && firstError != null) {
+      throw firstError;
     }
     fallbackResults.sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
     return fallbackResults;

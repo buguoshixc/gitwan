@@ -194,9 +194,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } on DioException catch (e) {
       if (!mounted) return;
       if (e.response?.statusCode == 401) {
-        // Revoked/expired token: clear immediately so subsequent API/GraphQL/README calls
-        // don't keep failing with 401 while the UI shows guest mode.
+        // Revoked/expired token: clear credentials and GitHub-synced data cleanly
         await _clearStoredCredentials();
+        await _ref.read(appDatabaseProvider).clearAuthSyncedData();
+        await _ref.read(starredIdsProvider.notifier).refresh();
+        await _ref.read(followedLoginsProvider.notifier).refresh();
         _ref.read(rateLimitProvider.notifier).state = null;
         if (!mounted) return;
         state = const AuthState(error: 'GitHub 登录态已失效，已自动切回游客模式，请重新授权');
@@ -226,6 +228,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final existing = await store.read(SecureKeys.githubToken);
     if (existing == null || existing.trim().isEmpty) return;
     await _clearStoredCredentials();
+    await _ref.read(appDatabaseProvider).clearAuthSyncedData();
+    await _ref.read(starredIdsProvider.notifier).refresh();
+    await _ref.read(followedLoginsProvider.notifier).refresh();
     _ref.read(rateLimitProvider.notifier).state = null;
     if (!mounted) return;
     state = const AuthState(error: 'GitHub 授权令牌已失效，已自动清除旧凭证，请重新授权');
@@ -336,7 +341,18 @@ class StarredIdsNotifier extends StateNotifier<Set<String>> {
       await db.upsertRepos([repo]);
       await db.setStarred(repo.id, next);
 
-      // Record local behavior event if tracking enabled
+      if (auth.isLoggedIn) {
+        try {
+          await _ref.read(githubApiProvider).setStarred(repo.id, next);
+        } catch (_) {
+          // Revert optimistic update on GitHub API failure before recording activity
+          await db.setStarred(repo.id, isCurrentlyStarred);
+          await refresh();
+          rethrow;
+        }
+      }
+
+      // Record local behavior event only after star mutation succeeds
       if (_ref.read(settingsProvider).trackingEnabled) {
         await db.logActivity(
           repoId: repo.id,
@@ -344,17 +360,6 @@ class StarredIdsNotifier extends StateNotifier<Set<String>> {
           topic: repo.primaryTopic,
         );
         _ref.invalidate(interestProfileProvider);
-      }
-
-      if (auth.isLoggedIn) {
-        try {
-          await _ref.read(githubApiProvider).setStarred(repo.id, next);
-        } catch (_) {
-          // Revert optimistic update on GitHub API failure
-          await db.setStarred(repo.id, isCurrentlyStarred);
-          await refresh();
-          rethrow;
-        }
       }
       return next;
     } finally {
@@ -372,6 +377,7 @@ class FollowedLoginsNotifier extends StateNotifier<Set<String>> {
     unawaited(refresh());
   }
   final Ref _ref;
+  final Set<String> _inFlight = {};
 
   Future<void> refresh() async {
     try {
@@ -383,43 +389,50 @@ class FollowedLoginsNotifier extends StateNotifier<Set<String>> {
 
   Future<bool> toggleFollow(String login, {String avatarUrl = ''}) async {
     final key = login.trim().toLowerCase();
-    final isCurrentlyFollowed = state.contains(key);
-    final next = !isCurrentlyFollowed;
-    final syncGithub =
-        _ref.read(settingsProvider).followSyncToGithub && _ref.read(authProvider).isLoggedIn;
-
-    final updated = Set<String>.from(state);
-    if (next) {
-      updated.add(key);
-    } else {
-      updated.remove(key);
+    if (key.isEmpty || !_inFlight.add(key)) {
+      return state.contains(key);
     }
-    state = updated;
+    try {
+      final isCurrentlyFollowed = state.contains(key);
+      final next = !isCurrentlyFollowed;
+      final syncGithub =
+          _ref.read(settingsProvider).followSyncToGithub && _ref.read(authProvider).isLoggedIn;
 
-    final db = _ref.read(appDatabaseProvider);
-    await db.setFollowedOwner(
-      key,
-      next,
-      avatarUrl: avatarUrl,
-      synced: syncGithub,
-    );
-
-    if (syncGithub) {
-      try {
-        await _ref.read(githubApiProvider).setFollowingOwner(login, next);
-      } catch (_) {
-        // Revert SQLite state before refreshing UI state on GitHub API failure
-        await db.setFollowedOwner(
-          key,
-          isCurrentlyFollowed,
-          avatarUrl: avatarUrl,
-          synced: syncGithub,
-        );
-        await refresh();
-        rethrow;
+      final updated = Set<String>.from(state);
+      if (next) {
+        updated.add(key);
+      } else {
+        updated.remove(key);
       }
+      if (mounted) state = updated;
+
+      final db = _ref.read(appDatabaseProvider);
+      await db.setFollowedOwner(
+        key,
+        next,
+        avatarUrl: avatarUrl,
+        synced: syncGithub,
+      );
+
+      if (syncGithub) {
+        try {
+          await _ref.read(githubApiProvider).setFollowingOwner(login, next);
+        } catch (_) {
+          // Revert SQLite state before refreshing UI state on GitHub API failure
+          await db.setFollowedOwner(
+            key,
+            isCurrentlyFollowed,
+            avatarUrl: avatarUrl,
+            synced: syncGithub,
+          );
+          await refresh();
+          rethrow;
+        }
+      }
+      return next;
+    } finally {
+      _inFlight.remove(key);
     }
-    return next;
   }
 }
 
@@ -432,6 +445,7 @@ class ReadLaterIdsNotifier extends StateNotifier<Set<String>> {
     unawaited(refresh());
   }
   final Ref _ref;
+  final Set<String> _inFlight = {};
 
   Future<void> refresh() async {
     try {
@@ -442,33 +456,113 @@ class ReadLaterIdsNotifier extends StateNotifier<Set<String>> {
   }
 
   Future<bool> toggle(RepoItem repo) async {
-    final next = !state.contains(repo.id);
-    final updated = _caseInsensitiveRepoSet(state);
-    if (next) {
-      updated.add(repo.id);
-    } else {
-      updated.remove(repo.id);
+    final key = repo.id.toLowerCase();
+    if (!_inFlight.add(key)) {
+      return state.contains(repo.id);
     }
-    state = updated;
+    try {
+      final next = !state.contains(repo.id);
+      final updated = _caseInsensitiveRepoSet(state);
+      if (next) {
+        updated.add(repo.id);
+      } else {
+        updated.remove(repo.id);
+      }
+      if (mounted) state = updated;
 
-    final db = _ref.read(appDatabaseProvider);
-    await db.upsertRepos([repo]);
-    await db.setReadLater(repo.id, next);
+      final db = _ref.read(appDatabaseProvider);
+      await db.upsertRepos([repo]);
+      await db.setReadLater(repo.id, next);
 
-    if (next && _ref.read(settingsProvider).trackingEnabled) {
-      await db.logActivity(
-        repoId: repo.id,
-        eventType: 'bookmark',
-        topic: repo.primaryTopic,
-      );
-      _ref.invalidate(interestProfileProvider);
+      if (next && _ref.read(settingsProvider).trackingEnabled) {
+        await db.logActivity(
+          repoId: repo.id,
+          eventType: 'bookmark',
+          topic: repo.primaryTopic,
+        );
+        _ref.invalidate(interestProfileProvider);
+      }
+      return next;
+    } finally {
+      _inFlight.remove(key);
     }
-    return next;
   }
 }
 
 final readLaterIdsProvider = StateNotifierProvider<ReadLaterIdsNotifier, Set<String>>(
   (ref) => ReadLaterIdsNotifier(ref),
+);
+
+// --- Hidden Repos ("不感兴趣") & Mobile Repo Compare Matrix ---
+class HiddenRepoIdsNotifier extends StateNotifier<Set<String>> {
+  HiddenRepoIdsNotifier(this._ref) : super(_caseInsensitiveRepoSet()) {
+    unawaited(refresh());
+  }
+  final Ref _ref;
+
+  Future<void> refresh() async {
+    try {
+      final ids = await _ref.read(appDatabaseProvider).getHiddenRepoIds();
+      if (!mounted) return;
+      state = _caseInsensitiveRepoSet(ids);
+    } catch (_) {}
+  }
+
+  Future<void> hide(RepoItem repo) async {
+    final db = _ref.read(appDatabaseProvider);
+    await db.upsertRepos([repo]);
+    await db.logActivity(repoId: repo.id, eventType: 'hide', topic: repo.primaryTopic);
+    if (!mounted) return;
+    state = _caseInsensitiveRepoSet([...state, repo.id]);
+  }
+
+  Future<void> unhide(String repoId) async {
+    await _ref.read(appDatabaseProvider).unhideRepo(repoId);
+    if (!mounted) return;
+    final next = _caseInsensitiveRepoSet(state)..remove(repoId);
+    state = next;
+  }
+
+  Future<void> clearAll() async {
+    await _ref.read(appDatabaseProvider).clearHiddenRepos();
+    if (!mounted) return;
+    state = _caseInsensitiveRepoSet();
+  }
+}
+
+final hiddenRepoIdsProvider = StateNotifierProvider<HiddenRepoIdsNotifier, Set<String>>(
+  (ref) => HiddenRepoIdsNotifier(ref),
+);
+
+class CompareReposNotifier extends StateNotifier<List<RepoItem>> {
+  CompareReposNotifier() : super(const []);
+  static const int maxRepos = 4;
+
+  bool contains(String repoId) =>
+      state.any((r) => r.id.toLowerCase() == repoId.toLowerCase());
+
+  /// Returns `true` if added, `false` if removed, or `null` if tray is already full (max 4).
+  bool? toggle(RepoItem repo) {
+    final lower = repo.id.toLowerCase();
+    if (state.any((r) => r.id.toLowerCase() == lower)) {
+      state = state.where((r) => r.id.toLowerCase() != lower).toList();
+      return false;
+    }
+    if (state.length >= maxRepos) return null;
+    state = [...state, repo];
+    return true;
+  }
+
+  void remove(String repoId) {
+    final lower = repoId.toLowerCase();
+    state = state.where((r) => r.id.toLowerCase() != lower).toList();
+  }
+
+  void clear() => state = const [];
+}
+
+final compareReposProvider = StateNotifierProvider<CompareReposNotifier, List<RepoItem>>(
+  (ref) => CompareReposNotifier(),
 );
 
 // --- Custom Channels & Explainable Interest Profile ---

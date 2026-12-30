@@ -95,67 +95,95 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required String title,
     required Future<List<RepoItem>> Function() loader,
     String emptyHint = '暂无内容',
+    Future<void> Function(RepoItem repo)? onRemoveItem,
+    Future<void> Function()? onClearAll,
+    String clearAllLabel = '清空全部',
   }) async {
-    final future = loader();
+    var future = loader();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        maxChildSize: 0.92,
-        builder: (_, scrollCtrl) => FutureBuilder<List<RepoItem>>(
-          future: future,
-          builder: (ctx, snap) {
-            final palette = ctx.palette;
-            final repos = snap.data ?? const [];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-                  child: Text(
-                    '$title (${repos.length})',
-                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) => FutureBuilder<List<RepoItem>>(
+            future: future,
+            builder: (ctx, snap) {
+              final palette = ctx.palette;
+              final repos = snap.data ?? const [];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$title (${repos.length})',
+                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        if (onClearAll != null && repos.isNotEmpty)
+                          TextButton(
+                            onPressed: () async {
+                              await onClearAll();
+                              setSheetState(() => future = loader());
+                            },
+                            child: Text(clearAllLabel, style: TextStyle(color: palette.danger, fontSize: 12)),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: snap.connectionState == ConnectionState.waiting
-                      ? const Center(child: CircularProgressIndicator())
-                      : snap.hasError
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Text(
-                                  '加载失败：${snap.error}',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                  Expanded(
+                    child: snap.connectionState == ConnectionState.waiting
+                        ? const Center(child: CircularProgressIndicator())
+                        : snap.hasError
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    '加载失败：${snap.error}',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: palette.danger, fontSize: 12.5),
+                                  ),
                                 ),
-                              ),
-                            )
-                          : repos.isEmpty
-                              ? Center(child: Text(emptyHint))
-                              : ListView.builder(
-                                  controller: scrollCtrl,
-                                  itemCount: repos.length,
-                                  itemBuilder: (_, idx) {
-                                    final r = repos[idx];
-                                    return ListTile(
-                                      title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                      subtitle: Text('${r.id} · ★ ${formatCompactNumber(r.stars)}'),
-                                      trailing: const Icon(Icons.chevron_right_rounded),
-                                      onTap: () {
-                                        Navigator.pop(ctx);
-                                        context.push('/repo', extra: r);
-                                      },
-                                    );
-                                  },
-                                ),
-                ),
-              ],
-            );
-          },
+                              )
+                            : repos.isEmpty
+                                ? Center(child: Text(emptyHint))
+                                : ListView.builder(
+                                    controller: scrollCtrl,
+                                    itemCount: repos.length,
+                                    itemBuilder: (_, idx) {
+                                      final r = repos[idx];
+                                      return ListTile(
+                                        title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        subtitle: Text('${r.id} · ★ ${formatCompactNumber(r.stars)}'),
+                                        trailing: onRemoveItem != null
+                                            ? IconButton(
+                                                tooltip: '移除',
+                                                icon: Icon(Icons.delete_outline_rounded, size: 18, color: palette.danger),
+                                                onPressed: () async {
+                                                  await onRemoveItem(r);
+                                                  setSheetState(() => future = loader());
+                                                },
+                                              )
+                                            : const Icon(Icons.chevron_right_rounded),
+                                        onTap: () {
+                                          Navigator.pop(ctx);
+                                          context.push('/repo', extra: r);
+                                        },
+                                      );
+                                    },
+                                  ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -163,51 +191,137 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _openCollectionsSheet() async {
     final db = ref.read(appDatabaseProvider);
-    final collections = await db.listCollections();
+    var collections = await db.listCollections();
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(18, 4, 18, 10),
-              child: Text('本地收藏夹（独立于 GitHub Stars）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-            ),
-            if (collections.isEmpty)
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('暂未创建本地收藏夹，在任意项目详情页点击「收藏夹」即可新建'),
-              )
-            else
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: collections.length,
-                  itemBuilder: (_, i) {
-                    final col = collections[i];
-                    return ListTile(
-                      leading: const Icon(Icons.folder_rounded),
-                      title: Text(col.name),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        _openRepoListSheet(
-                          title: '收藏夹 · ${col.name}',
-                          loader: () async {
-                            final ids = await db.getCollectionRepoIds(col.id);
-                            return db.getCachedReposByIds(ids);
-                          },
-                        );
-                      },
-                    );
-                  },
+                padding: EdgeInsets.fromLTRB(18, 4, 18, 10),
+                child: Text('本地收藏夹（独立于 GitHub Stars）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              ),
+              if (collections.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('暂未创建本地收藏夹，在任意项目详情页点击「收藏夹」即可新建'),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: collections.length,
+                    itemBuilder: (_, i) {
+                      final col = collections[i];
+                      return ListTile(
+                        leading: const Icon(Icons.folder_rounded),
+                        title: Text(col.name),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: '删除收藏夹',
+                              icon: Icon(Icons.delete_outline_rounded, size: 18, color: ctx.palette.danger),
+                              onPressed: () async {
+                                await db.deleteCollection(col.id);
+                                collections = await db.listCollections();
+                                setSheetState(() {});
+                              },
+                            ),
+                            const Icon(Icons.chevron_right_rounded),
+                          ],
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _openRepoListSheet(
+                            title: '收藏夹 · ${col.name}',
+                            onRemoveItem: (r) => db.removeRepoFromCollection(r.id, col.id),
+                            loader: () async {
+                              final ids = await db.getCollectionRepoIds(col.id);
+                              return db.getCachedReposByIds(ids);
+                            },
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openHiddenReposSheet() async {
+    final db = ref.read(appDatabaseProvider);
+    var hiddenIds = (await db.getHiddenRepoIds()).toList()..sort();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '已隐藏仓库 (${hiddenIds.length})',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    if (hiddenIds.isNotEmpty)
+                      TextButton(
+                        onPressed: () async {
+                          await ref.read(hiddenRepoIdsProvider.notifier).clearAll();
+                          hiddenIds = [];
+                          setSheetState(() {});
+                        },
+                        child: Text('全部恢复', style: TextStyle(color: ctx.palette.accent, fontSize: 12)),
+                      ),
+                  ],
                 ),
               ),
-          ],
+              if (hiddenIds.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('暂无已隐藏的仓库，可在项目详情页点击右上角眼睛图标隐藏不感兴趣的项目。'),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: hiddenIds.length,
+                    itemBuilder: (_, i) {
+                      final rid = hiddenIds[i];
+                      return ListTile(
+                        leading: const Icon(Icons.visibility_off_outlined, size: 18),
+                        title: Text(rid, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+                        trailing: TextButton(
+                          onPressed: () async {
+                            await ref.read(hiddenRepoIdsProvider.notifier).unhide(rid);
+                            hiddenIds = (await db.getHiddenRepoIds()).toList()..sort();
+                            setSheetState(() {});
+                          },
+                          child: const Text('恢复展示'),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -524,6 +638,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     onTap: () => _openRepoListSheet(
                       title: '最近浏览历史',
                       emptyHint: '暂无浏览记录',
+                      clearAllLabel: '清空历史',
+                      onClearAll: () => ref.read(appDatabaseProvider).clearBrowsingHistory(),
                       loader: () async {
                         final db = ref.read(appDatabaseProvider);
                         final ids = await db.getRecentViewedRepoIds();
@@ -534,6 +650,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+
+          // Hidden Repos Manager ("不感兴趣" 恢复管理)
+          Builder(
+            builder: (ctx) {
+              final hiddenCount = ref.watch(hiddenRepoIdsProvider.select((s) => s.length));
+              return Card(
+                child: ListTile(
+                  leading: Icon(Icons.visibility_off_outlined, color: palette.inkSecondary),
+                  title: const Text('已隐藏仓库管理', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                    hiddenCount > 0 ? '已隐藏 $hiddenCount 个不感兴趣的项目，点击可随时恢复' : '暂无已隐藏项目',
+                    style: TextStyle(fontSize: 11.5, color: palette.inkMuted),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _openHiddenReposSheet,
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
 

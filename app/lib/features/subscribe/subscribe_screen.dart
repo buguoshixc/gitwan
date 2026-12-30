@@ -33,9 +33,11 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
 
   // Track 2: Release Radar
   bool _loadingRadar = false;
+  int _radarSeq = 0;
   bool _cachedRadarLoaded = false;
   bool _includePrerelease = false;
   bool _showMuted = false;
+  bool _onlyUnread = false;
   List<ReleaseRadarItem> _releases = [];
   String? _radarError;
   final Set<String> _summarizingRepoIds = {};
@@ -62,15 +64,19 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
       final seen = <String>{};
       final merged = <RepoItem>[];
 
-      for (final stackId in subscribed) {
-        try {
-          final items = await feedApi.fetchChannel(stackId, forceRefresh: forceRefresh);
-          for (final r in items.take(10)) {
-            if (seen.add(r.id.toLowerCase())) {
-              merged.add(r);
-            }
+      final results = await Future.wait(
+        subscribed.map(
+          (stackId) => feedApi
+              .fetchChannel(stackId, forceRefresh: forceRefresh)
+              .catchError((_) => const <RepoItem>[]),
+        ),
+      );
+      for (final items in results) {
+        for (final r in items.take(10)) {
+          if (seen.add(r.id.toLowerCase())) {
+            merged.add(r);
           }
-        } catch (_) {}
+        }
       }
 
       // Also include custom channels when online and built-in feed is empty
@@ -130,6 +136,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   /// Refreshes the hybrid smart pool (Pinned Core Repos + Latest 60 Starred Active Repos)
   /// using batched GitHub GraphQL alias queries (45 repos per single request).
   Future<void> _refreshReleaseRadar() async {
+    final seq = ++_radarSeq;
     setState(() {
       _loadingRadar = true;
       _radarError = null;
@@ -169,6 +176,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
         includePrerelease: _includePrerelease,
         batchSize: 45,
       );
+      if (!mounted || seq != _radarSeq) return;
 
       final fetchedLower = <String>{};
       for (final rel in fetched) {
@@ -192,9 +200,8 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
         );
       }
 
-      // When prereleases are excluded, clear stale cached release info for queried repos
-      // that returned no eligible stable release so old prereleases do not linger.
-      if (!_includePrerelease) {
+      // Only clear stale prereleases when authenticated GraphQL explicitly confirmed no stable release
+      if (!_includePrerelease && isLoggedIn) {
         for (final id in queriedIds) {
           final lower = id.toLowerCase();
           final prev = existingById[lower];
@@ -219,10 +226,10 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
       }
 
       await _loadCachedRadar();
-      if (!mounted) return;
+      if (!mounted || seq != _radarSeq) return;
       setState(() => _loadingRadar = false);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _radarSeq) return;
       setState(() {
         _radarError = '刷新 Release 雷达失败：${GitHubApi.formatError(e)}';
         _loadingRadar = false;
@@ -678,8 +685,9 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   }
 
   Widget _buildReleaseRadarTab(GitWanPalette palette) {
-    final visible = _releases.where((r) => _showMuted || !r.isMuted).toList();
-    final unreadCount = visible.where((r) => r.isUnread).length;
+    final nonMuted = _releases.where((r) => _showMuted || !r.isMuted).toList();
+    final unreadCount = nonMuted.where((r) => r.isUnread).length;
+    final visible = _onlyUnread ? nonMuted.where((r) => r.isUnread).toList() : nonMuted;
 
     return RefreshIndicator(
       onRefresh: _refreshReleaseRadar,
@@ -690,24 +698,52 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'GraphQL 批量雷达 · 未读 $unreadCount',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.inkPrimary,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'GraphQL 批量雷达 · 未读 $unreadCount',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.inkPrimary,
+                          ),
+                        ),
+                      ),
+                      if (unreadCount > 0)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          ),
+                          onPressed: () async {
+                            await ref.read(appDatabaseProvider).markAllReleasesRead();
+                            await _loadCachedRadar();
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('已将全部 Release 动态标为已读')),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.done_all_rounded, size: 15),
+                          label: const Text('全部已读', style: TextStyle(fontSize: 11.5)),
+                        ),
+                    ],
                   ),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
                     children: [
+                      FilterChip(
+                        label: const Text('仅看未读', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        selected: _onlyUnread,
+                        onSelected: (v) => setState(() => _onlyUnread = v),
+                      ),
                       FilterChip(
                         label: const Text('含预发布', style: TextStyle(fontSize: 11)),
                         visualDensity: VisualDensity.compact,
@@ -1066,6 +1102,8 @@ class _CustomChannelEditorSheetState extends ConsumerState<_CustomChannelEditorS
         lang: _langCtrl.text.trim(),
         minStars: minStars,
         days: days,
+        popularityWeight: widget.editing?.popularityWeight ?? 0.5,
+        boostWords: widget.editing?.boostWords ?? const [],
       );
       await ref.read(appDatabaseProvider).saveCustomChannel(rule);
       if (mounted) Navigator.pop(context, true);
@@ -1228,8 +1266,6 @@ class _PinRepoDialogState extends State<_PinRepoDialog> {
   final _ctrl = TextEditingController();
   String? _error;
 
-  static final _repoIdRegex = RegExp(r'^[\w.-]+/[\w.-]+$');
-
   @override
   void dispose() {
     _ctrl.dispose();
@@ -1243,7 +1279,7 @@ class _PinRepoDialogState extends State<_PinRepoDialog> {
     if (raw.endsWith('.git')) {
       raw = raw.substring(0, raw.length - 4);
     }
-    if (!_repoIdRegex.hasMatch(raw)) {
+    if (!GitHubApi.isValidRepoId(raw)) {
       setState(() => _error = '请输入合法的 owner/repo 格式（如 flutter/flutter）');
       return;
     }

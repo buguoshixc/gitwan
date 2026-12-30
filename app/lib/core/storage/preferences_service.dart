@@ -222,7 +222,11 @@ class PreferencesService {
     if (changed(s.aiUsedTokensToday, previous?.aiUsedTokensToday)) {
       await _prefs.setInt('ai_used_tokens_today', s.aiUsedTokensToday);
     }
-    if (changed(s.aiTokenUsageDate, previous?.aiTokenUsageDate)) {
+    // Always persist ai_token_usage_date when usage changes or persisted date lags today,
+    // preventing cold-start daily budget reset to 0.
+    if (changed(s.aiTokenUsageDate, previous?.aiTokenUsageDate) ||
+        changed(s.aiUsedTokensToday, previous?.aiUsedTokensToday) ||
+        _prefs.getString('ai_token_usage_date') != s.aiTokenUsageDate) {
       await _prefs.setString('ai_token_usage_date', s.aiTokenUsageDate);
     }
   }

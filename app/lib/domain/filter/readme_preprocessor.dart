@@ -826,13 +826,21 @@ class ReadmePreprocessor {
       });
     }
 
-    // Strip any leftover opening/closing/self-closing layout or unparsed HTML tags
+    // Strip any leftover block-level layout tags as line breaks, while removing inline
+    // HTML tags cleanly without splitting sentences, links, or Markdown table cells.
     out = out.replaceAll(
       RegExp(
-        r'</?(?:div|p|center|span|font|section|header|footer|article|figure|figcaption|main|nav|align|colgroup|col|thead|tbody|tfoot|tr|td|th|table|picture|source|a|b|strong|i|em|sup|sub|small|big|mark|u|ins|abbr|cite|dfn|samp|var|q|dl|dt|dd)\b[^>]*>',
+        r'</?(?:div|p|center|section|header|footer|article|figure|figcaption|main|nav|align|colgroup|col|thead|tbody|tfoot|tr|td|th|table|picture|source|dl|dt|dd)\b[^>]*>',
         caseSensitive: false,
       ),
       '\n',
+    );
+    out = out.replaceAll(
+      RegExp(
+        r'</?(?:span|font|a|b|strong|i|em|sup|sub|small|big|mark|u|ins|abbr|cite|dfn|samp|var|q)\b[^>]*>',
+        caseSensitive: false,
+      ),
+      '',
     );
 
     // Guard against stray 4+ space indented Markdown lines (headings, links, images, bold, horizontal rules)

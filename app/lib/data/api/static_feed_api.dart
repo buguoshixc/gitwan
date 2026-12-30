@@ -94,11 +94,13 @@ class StaticFeedApi {
   Future<DailyBriefing> fetchDaily(String date, {bool forceRefresh = false}) async {
     final cacheKey = 'daily:$date';
     DailyBriefing? cachedBriefing;
+    final today = DateTime.now().toIso8601String().substring(0, 10);
     if (!forceRefresh) {
       final entry = await _db.getFeedSnapshotEntry(cacheKey);
       if (entry != null) {
         cachedBriefing = await _tryDecodeSnapshot(cacheKey, entry.payloadJson, DailyBriefing.fromJson);
-        if (cachedBriefing != null) {
+        final isFresh = date != today || _isSnapshotFresh(entry);
+        if (cachedBriefing != null && isFresh) {
           return cachedBriefing;
         }
       }
@@ -194,7 +196,7 @@ class StaticFeedApi {
     }
   }
 
-  /// Loads up to [maxWeeks] rolling curated weekly shards (60-day rolling pool).
+  /// Loads up to [maxWeeks] rolling curated weekly shards (60-day rolling pool) in bounded parallel batches.
   Future<List<RepoItem>> fetchRollingCuratedPool({
     FeedManifest? manifest,
     int maxWeeks = 8,
@@ -205,20 +207,26 @@ class StaticFeedApi {
     final pool = <RepoItem>[];
     final targetWeeks = m.feedWeeks.take(maxWeeks).toList();
 
-    for (var i = 0; i < targetWeeks.length; i++) {
-      try {
-        final items = await fetchFeedWeek(
-          targetWeeks[i],
-          forceRefresh: forceRefresh && i == 0,
-          isLatestWeek: i == 0,
+    const batchSize = 3;
+    for (var start = 0; start < targetWeeks.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, targetWeeks.length);
+      final futures = <Future<List<RepoItem>>>[];
+      for (var i = start; i < end; i++) {
+        futures.add(
+          fetchFeedWeek(
+            targetWeeks[i],
+            forceRefresh: forceRefresh && i == 0,
+            isLatestWeek: i == 0,
+          ).catchError((_) => const <RepoItem>[]),
         );
+      }
+      final batches = await Future.wait(futures);
+      for (final items in batches) {
         for (final item in items) {
           if (seen.add(item.id.toLowerCase())) {
             pool.add(item);
           }
         }
-      } catch (_) {
-        // Ignore single shard failure if others succeed
       }
     }
     return pool;

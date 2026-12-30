@@ -258,7 +258,10 @@ class AppDatabase extends _$AppDatabase {
 
     for (var i = 0; i < lowerIds.length; i += chunkSize) {
       final chunk = lowerIds.sublist(i, (i + chunkSize).clamp(0, lowerIds.length));
-      final rows = await (select(reposCache)..where((t) => t.repoId.lower().isIn(chunk))).get();
+      final rows = await (select(reposCache)
+            ..where((t) => t.repoId.lower().isIn(chunk))
+            ..orderBy([(t) => OrderingTerm.asc(t.fetchedAt)]))
+          .get();
       for (final row in rows) {
         try {
           final parsed = RepoItem.fromJson(jsonDecode(row.payloadJson) as Map<String, dynamic>);
@@ -494,14 +497,20 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> addRepoToCollection(String repoId, int collectionId) async {
-    await into(collectionItems).insertOnConflictUpdate(
-      CollectionItemsCompanion.insert(
-        repoId: repoId,
-        collectionId: Value(collectionId),
-        isReadLater: const Value(false),
-        addedAt: Value(DateTime.now()),
-      ),
-    );
+    final lower = repoId.trim().toLowerCase();
+    await transaction(() async {
+      await (delete(collectionItems)
+            ..where((t) => t.repoId.lower().equals(lower) & t.collectionId.equals(collectionId)))
+          .go();
+      await into(collectionItems).insertOnConflictUpdate(
+        CollectionItemsCompanion.insert(
+          repoId: repoId,
+          collectionId: Value(collectionId),
+          isReadLater: const Value(false),
+          addedAt: Value(DateTime.now()),
+        ),
+      );
+    });
   }
 
   Future<void> removeRepoFromCollection(String repoId, int collectionId) async {
@@ -620,7 +629,8 @@ class AppDatabase extends _$AppDatabase {
         .get();
   }
 
-  /// Atomically upserts a watched release while deduplicating differently-cased `repoId` rows.
+  /// Atomically upserts a watched release while deduplicating differently-cased `repoId` rows
+  /// and preserving existing columns for any `Value.absent()` fields on the incoming companion.
   Future<void> upsertWatchedRelease(WatchedReleasesCompanion entry) async {
     if (!entry.repoId.present) {
       await into(watchedReleases).insertOnConflictUpdate(entry);
@@ -632,13 +642,47 @@ class AppDatabase extends _$AppDatabase {
       final existingRows = await (select(watchedReleases)
             ..where((t) => t.repoId.lower().equals(lower)))
           .get();
+      WatchedRelease? prior;
+      for (final row in existingRows) {
+        prior ??= row;
+        if (row.repoId == incomingId) {
+          prior = row;
+        }
+      }
       for (final row in existingRows) {
         if (row.repoId != incomingId) {
           await (delete(watchedReleases)..where((t) => t.repoId.equals(row.repoId))).go();
         }
       }
-      await into(watchedReleases).insertOnConflictUpdate(entry);
+      final merged = prior == null
+          ? entry
+          : WatchedReleasesCompanion(
+              repoId: Value(incomingId),
+              isPinned: entry.isPinned.present ? entry.isPinned : Value(prior.isPinned),
+              isMuted: entry.isMuted.present ? entry.isMuted : Value(prior.isMuted),
+              latestTag: entry.latestTag.present ? entry.latestTag : Value(prior.latestTag),
+              latestName: entry.latestName.present ? entry.latestName : Value(prior.latestName),
+              latestBody: entry.latestBody.present ? entry.latestBody : Value(prior.latestBody),
+              latestPublishedAt: entry.latestPublishedAt.present
+                  ? entry.latestPublishedAt
+                  : Value(prior.latestPublishedAt),
+              latestHtmlUrl:
+                  entry.latestHtmlUrl.present ? entry.latestHtmlUrl : Value(prior.latestHtmlUrl),
+              lastReadTag:
+                  entry.lastReadTag.present ? entry.lastReadTag : Value(prior.lastReadTag),
+              aiSummaryJson:
+                  entry.aiSummaryJson.present ? entry.aiSummaryJson : Value(prior.aiSummaryJson),
+              checkedAt: entry.checkedAt.present ? entry.checkedAt : Value(prior.checkedAt),
+            );
+      await into(watchedReleases).insertOnConflictUpdate(merged);
     });
+  }
+
+  Future<void> markAllReleasesRead() async {
+    await customStatement(
+      'UPDATE watched_releases SET last_read_tag = latest_tag '
+      'WHERE latest_tag IS NOT NULL AND latest_tag != \'\' AND is_muted = 0',
+    );
   }
 
   Future<void> markReleaseRead(String repoId, String tagName) async {
@@ -738,10 +782,11 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Set<String>> getReadRepoIds({int limit = 500}) async {
     final rows = await customSelect(
-      'SELECT DISTINCT LOWER(repo_id) AS rid '
+      'SELECT LOWER(repo_id) AS rid, MAX(created_at) AS last_read '
       'FROM activity_events '
       'WHERE event_type IN (?, ?) '
-      'ORDER BY created_at DESC '
+      'GROUP BY LOWER(repo_id) '
+      'ORDER BY last_read DESC '
       'LIMIT ?',
       variables: [
         Variable.withString('open'),
@@ -764,12 +809,33 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((r) => r.read<String>('rid')).toSet();
   }
 
-  /// Periodically trims old activity events and expired non-manifest feed snapshots.
+  Future<void> unhideRepo(String repoId) async {
+    final lower = repoId.trim().toLowerCase();
+    await (delete(activityEvents)
+          ..where((t) => t.repoId.lower().equals(lower) & t.eventType.equals('hide')))
+        .go();
+  }
+
+  Future<void> clearHiddenRepos() async {
+    await (delete(activityEvents)..where((t) => t.eventType.equals('hide'))).go();
+  }
+
+  Future<void> clearBrowsingHistory() async {
+    await (delete(activityEvents)..where((t) => t.eventType.equals('open'))).go();
+  }
+
+  /// Periodically trims old activity events (preserving permanent 'hide' records) and expired snapshots.
   Future<void> pruneOldData({int keepEventDays = 90, int keepSnapshotDays = 90}) async {
     final eventCutoff = DateTime.now().subtract(Duration(days: keepEventDays));
     final snapshotCutoff = DateTime.now().subtract(Duration(days: keepSnapshotDays));
     await transaction(() async {
-      await (delete(activityEvents)..where((t) => t.createdAt.isSmallerThanValue(eventCutoff))).go();
+      await (delete(activityEvents)
+            ..where(
+              (t) =>
+                  t.eventType.equals('hide').not() &
+                  t.createdAt.isSmallerThanValue(eventCutoff),
+            ))
+          .go();
       await (delete(feedSnapshots)
             ..where(
               (t) =>

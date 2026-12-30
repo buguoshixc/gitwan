@@ -318,6 +318,20 @@ class GitWanBackupService {
                   _isSafeHttpUrl(rawSettings['customDataBaseUrl'] as String))
           ? (rawSettings['customDataBaseUrl'] as String).trim()
           : cur.customFeedUrl;
+      final rawImgProxy = rawSettings['imageProxyTemplate'];
+      final imgProxy = rawImgProxy is String &&
+              (rawImgProxy.trim().isEmpty ||
+                  _isSafeHttpUrl(
+                    rawImgProxy.contains('{url}')
+                        ? rawImgProxy.trim().replaceAll('{url}', 'https%3A%2F%2Fexample.com%2Fa.png')
+                        : '${rawImgProxy.trim().replaceAll(RegExp(r'/+$'), '')}/https://example.com/a.png',
+                  ))
+          ? rawImgProxy.trim()
+          : cur.imageProxyTemplate;
+      final aiPresetId = rawSettings['aiPresetId'] is String &&
+              (rawSettings['aiPresetId'] as String).trim().isNotEmpty
+          ? (rawSettings['aiPresetId'] as String).trim()
+          : cur.aiPresetId;
       final aiBase = rawSettings['aiBaseUrl'] is String &&
               _isSafeHttpUrl(rawSettings['aiBaseUrl'] as String, allowLocalHttp: true)
           ? (rawSettings['aiBaseUrl'] as String).trim()
@@ -336,7 +350,9 @@ class GitWanBackupService {
         appTheme: parsedTheme ?? cur.appTheme,
         readerFontSize: fontSize,
         customFeedUrl: customFeed,
+        imageProxyTemplate: imgProxy,
         trackingEnabled: !disableTracking,
+        aiPresetId: aiPresetId,
         aiBaseUrl: aiBase,
         aiModel: aiModel,
         aiDailyTokenBudget: aiBudget,

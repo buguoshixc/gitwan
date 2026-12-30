@@ -50,11 +50,31 @@ export interface RssFeedParams {
   dailyHeadline: string;
   dailySummary: string;
   dailyItems: RepoCardItem[];
+  recentDailies?: DailyJson[];
   stacks?: StackConfig[];
+  maxItems?: number;
+}
+
+function inferImageMimeType(url: string): string | null {
+  const clean = url.split('?')[0].split('#')[0].toLowerCase();
+  if (clean.endsWith('.png')) return 'image/png';
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.gif')) return 'image/gif';
+  return null;
 }
 
 export function buildRssFeedXml(params: RssFeedParams): string {
-  const { date, updatedAt, dailyHeadline, dailySummary, dailyItems, stacks = [] } = params;
+  const {
+    date,
+    updatedAt,
+    dailyHeadline,
+    dailySummary,
+    dailyItems,
+    recentDailies,
+    stacks = [],
+    maxItems = 30,
+  } = params;
   const baseUrl = (params.siteUrl?.trim() || DEFAULT_SITE_URL).replace(/\/+$/, '');
   const stackNameMap = new Map(stacks.map((s) => [s.id, s.name]));
 
@@ -62,11 +82,29 @@ export function buildRssFeedXml(params: RssFeedParams): string {
   const lastBuildDate = Number.isNaN(lastBuildDateObj.getTime())
     ? new Date(`${date}T00:00:00Z`).toUTCString()
     : lastBuildDateObj.toUTCString();
-  const pubDate = new Date(`${date}T00:00:00Z`).toUTCString();
 
   const channelDesc = `${dailyHeadline} — ${dailySummary}`;
 
-  const itemXmls = dailyItems.map((item) => {
+  const feedEntries: Array<{ entryDate: string; item: RepoCardItem }> = [];
+  const seenIds = new Set<string>();
+  const sourceDailies: Array<{ date: string; items: RepoCardItem[] }> =
+    recentDailies && recentDailies.length > 0
+      ? recentDailies
+      : [{ date, items: dailyItems }];
+
+  for (const daily of sourceDailies) {
+    for (const item of daily.items ?? []) {
+      if (feedEntries.length >= maxItems) break;
+      const dedupeKey = item.id.toLowerCase();
+      if (seenIds.has(dedupeKey)) continue;
+      seenIds.add(dedupeKey);
+      feedEntries.push({ entryDate: daily.date || date, item });
+    }
+    if (feedEntries.length >= maxItems) break;
+  }
+
+  const itemXmls = feedEntries.map(({ entryDate, item }) => {
+    const pubDate = new Date(`${entryDate}T00:00:00Z`).toUTCString();
     const categoryLabel = stackNameMap.get(item.category) ?? item.category;
     const summaryText = (item.painPoint || item.desc || item.zhTitle).trim();
     const starText =
@@ -83,14 +121,22 @@ export function buildRssFeedXml(params: RssFeedParams): string {
       `GitWan Web 阅读: ${webReaderUrl}`,
     ].join('\n');
 
+    const coverUrl = item.coverType !== 'poster' ? item.images?.[0] : undefined;
+    const coverMime = coverUrl && /^https:\/\//i.test(coverUrl) ? inferImageMimeType(coverUrl) : null;
+    const enclosureLine =
+      coverUrl && coverMime
+        ? `      <enclosure url="${escapeXml(coverUrl)}" length="0" type="${coverMime}" />`
+        : null;
+
     return [
       '    <item>',
       `      <title>${escapeXml(item.zhTitle)}</title>`,
       `      <link>${escapeXml(item.htmlUrl)}</link>`,
-      `      <guid isPermaLink="false">${escapeXml(`gitwan:${date}:${item.id}`)}</guid>`,
+      `      <guid isPermaLink="false">${escapeXml(`gitwan:${entryDate}:${item.id}`)}</guid>`,
       `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
       `      <category>${escapeXml(categoryLabel)}</category>`,
       `      <description>${escapeXml(fullDescription)}</description>`,
+      ...(enclosureLine ? [enclosureLine] : []),
       '    </item>',
     ].join('\n');
   });
@@ -470,11 +516,18 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
   };
   writeJson(path.join(outDir, 'manifest.json'), manifest);
 
-  // 6. Write static RSS 2.0 feed (feed.xml) reflecting the newest available daily briefing
-  const rssDailyDoc =
-    latestDaily === date
-      ? dailyDoc
-      : readJsonSafe<DailyJson>(path.join(outDir, 'daily', `${latestDaily}.json`)) ?? dailyDoc;
+  // 6. Write static RSS 2.0 feed (feed.xml) aggregating up to the latest 3 daily briefings
+  const recentDailies: DailyJson[] = [];
+  for (const d of availableDailies.slice(0, 3)) {
+    const doc =
+      d === date
+        ? dailyDoc
+        : readJsonSafe<DailyJson>(path.join(outDir, 'daily', `${d}.json`));
+    if (doc && Array.isArray(doc.items) && doc.items.length > 0) {
+      recentDailies.push(doc);
+    }
+  }
+  const rssDailyDoc = recentDailies[0] ?? dailyDoc;
   const rssXml = buildRssFeedXml({
     date: rssDailyDoc.date,
     updatedAt: nowIso,
@@ -482,6 +535,7 @@ export function buildStaticSite(params: BuildStaticParams): ManifestJson {
     dailyHeadline: rssDailyDoc.headline,
     dailySummary: rssDailyDoc.summary,
     dailyItems: rssDailyDoc.items,
+    recentDailies,
     stacks,
   });
   fs.writeFileSync(path.join(outDir, 'feed.xml'), rssXml, 'utf8');

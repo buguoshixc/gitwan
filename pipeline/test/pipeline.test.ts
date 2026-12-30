@@ -840,3 +840,79 @@ test('selectDailyItems handles same-day rerun & all-cooled fallback; buildStatic
     fs.rmSync(outDir, { recursive: true, force: true });
   }
 });
+
+test('extractReadmeImages blocks modern badge/widget hosts and prioritizes demo screenshots over generic banners', () => {
+  const readme = `
+![Skills Badge](https://skills.sh/b/mattpocock/skills)
+![ProductHunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=123)
+![DeepWiki](https://deepwiki.com/badge.svg)
+![Glama](https://glama.ai/mcp/servers/demo/badge)
+![Deploy](https://vercel.com/button)
+![Top Banner](./assets/banner.png)
+![Header](./docs/header.png)
+![Live Demo](./docs/dashboard-screenshot.png)
+![Terminal GIF](https://cdn.example.com/walkthrough.gif)
+`;
+
+  const images = extractReadmeImages(readme, 'acme', 'demo', 'main');
+  assert.deepEqual(images, [
+    'https://raw.githubusercontent.com/acme/demo/main/docs/dashboard-screenshot.png',
+    'https://cdn.example.com/walkthrough.gif',
+    'https://raw.githubusercontent.com/acme/demo/main/assets/banner.png',
+    'https://raw.githubusercontent.com/acme/demo/main/docs/header.png',
+  ]);
+});
+
+test('buildRssFeedXml aggregates multi-day briefings with deduplication and cover enclosures', () => {
+  const mkItem = (id: string, img?: string): RepoCardItem => ({
+    id,
+    name: id.split('/')[1],
+    owner: id.split('/')[0],
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars: 1000,
+    starsDelta24h: 120,
+    language: 'Rust',
+    topics: ['rust'],
+    category: 'rust-sys',
+    zhTitle: `项目 ${id}`,
+    painPoint: '解决性能瓶颈',
+    highlights: ['高性能'],
+    desc: 'Fast tool',
+    images: img ? [img] : [],
+    coverType: img ? 'readme' : 'poster',
+    aspectHint: 1.0,
+    htmlUrl: `https://github.com/${id}`,
+  });
+
+  const xml = buildRssFeedXml({
+    date: '2026-12-30',
+    updatedAt: '2026-12-30T03:00:00Z',
+    dailyHeadline: 'Day 30 Headline',
+    dailySummary: 'Day 30 Summary',
+    dailyItems: [mkItem('acme/day30', 'https://cdn.example.com/shot.webp')],
+    recentDailies: [
+      {
+        date: '2026-12-30',
+        headline: 'Day 30 Headline',
+        summary: 'Day 30 Summary',
+        items: [mkItem('acme/day30', 'https://cdn.example.com/shot.webp')],
+      },
+      {
+        date: '2026-12-29',
+        headline: 'Day 29 Headline',
+        summary: 'Day 29 Summary',
+        items: [
+          mkItem('acme/day30', 'https://cdn.example.com/old.png'), // duplicate id skipped
+          mkItem('acme/day29'),
+        ],
+      },
+    ],
+    stacks,
+  });
+
+  assert.ok(xml.includes('<guid isPermaLink="false">gitwan:2026-12-30:acme/day30</guid>'));
+  assert.ok(xml.includes('<guid isPermaLink="false">gitwan:2026-12-29:acme/day29</guid>'));
+  assert.ok(!xml.includes('gitwan:2026-12-29:acme/day30'));
+  assert.ok(xml.includes('<enclosure url="https://cdn.example.com/shot.webp" length="0" type="image/webp" />'));
+});

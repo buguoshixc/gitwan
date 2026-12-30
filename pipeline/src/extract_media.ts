@@ -36,6 +36,27 @@ const BLOCKED_DOMAINS = [
   'pypi.org',
   'crates.io',
   'pub.dev',
+  'skills.sh',
+  'api.producthunt.com',
+  'badge.mcpx.dev',
+  'smithery.ai',
+  'glama.ai',
+  'mseep.net',
+  'deepwiki.com',
+  'dcbadge.limes.pink',
+  'dcbadge.vercel.app',
+  'github-readme-streak-stats.herokuapp.com',
+  'github-profile-trophy.vercel.app',
+  'wakatime.com',
+  'codetime.dev',
+  'goreportcard.com',
+  'pkg.go.dev',
+  'jitpack.io',
+  'vercel.com',
+  'deploy.workers.cloudflare.com',
+  'railway.app',
+  'gitpod.io',
+  'colab.research.google.com',
 ];
 
 const BLOCKED_PATH_PATTERNS = [
@@ -46,6 +67,10 @@ const BLOCKED_PATH_PATTERNS = [
   /buy[-_]?me[-_]?a[-_]?coffee/i,
   /star[-_]?history/i,
   /contributors?[-_]?graph/i,
+  /deepwiki[-_]?badge/i,
+  /\/widgets\/embed-image/i,
+  /\/deploy[-_]?to[-_]/i,
+  /\/(button|shield|shields)\.(png|webp|gif)(\?|#|$)/i,
 ];
 
 const BLOCKED_ALT_PATTERNS = [
@@ -234,6 +259,19 @@ function stripCodeBlocksAndHtmlComments(readme: string): string {
     .replace(/<!--[\s\S]*?-->/g, '');
 }
 
+const LOW_SIGNAL_BANNER_PATTERN =
+  /(^|[\/_\-.\s])(banner|header|wordmark|title[-_]?card|hero[-_]?banner|social[-_]?banner|masthead)([\/_\-.\s]|$)/i;
+const HIGH_SIGNAL_DEMO_PATTERN =
+  /(^|[\/_\-.\s])(screenshot|screenshots|demo|preview|ui|dashboard|terminal|screen|app|interface|showcase|walkthrough)([\/_\-.\s]|$)|\.(gif)(\?|#|$)/i;
+
+function isLowSignalBanner(url: string, alt: string): boolean {
+  const parsed = safeParseUrl(url);
+  const assetPath = parsed ? getInspectableAssetPath(parsed) : url;
+  const combined = `${assetPath} ${alt}`;
+  if (HIGH_SIGNAL_DEMO_PATTERN.test(combined)) return false;
+  return LOW_SIGNAL_BANNER_PATTERN.test(combined);
+}
+
 export function extractReadmeImages(
   readme: string,
   owner: string,
@@ -245,10 +283,12 @@ export function extractReadmeImages(
 
   const sanitized = stripCodeBlocksAndHtmlComments(readme);
   const seen = new Set<string>();
-  const results: string[] = [];
+  const preferred: string[] = [];
+  const deferred: string[] = [];
+  const collectLimit = Math.max(maxImages * 2, 10);
 
   const tryPush = (rawUrl: string, alt = '', width?: number, height?: number) => {
-    if (results.length >= maxImages) return;
+    if (preferred.length + deferred.length >= collectLimit) return;
     // Skip dark-only duplicate if we're extracting default preview; keep neutral or light
     if (/#gh-dark-mode-only\b/i.test(rawUrl)) return;
 
@@ -261,7 +301,11 @@ export function extractReadmeImages(
     const dedupKey = cleanUrl.split('?')[0].toLowerCase();
     if (seen.has(dedupKey)) return;
     seen.add(dedupKey);
-    results.push(cleanUrl);
+    if (isLowSignalBanner(cleanUrl, alt)) {
+      deferred.push(cleanUrl);
+    } else {
+      preferred.push(cleanUrl);
+    }
   };
 
   // 1. Inline Markdown images: ![alt](url) (supports single-level parentheses in URLs)
@@ -300,7 +344,7 @@ export function extractReadmeImages(
     tryPush(src, alt, width, height);
   }
 
-  return results;
+  return [...preferred, ...deferred].slice(0, maxImages);
 }
 
 export function extractCustomSocialPreview(html: string): string | null {

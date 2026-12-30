@@ -20,16 +20,44 @@ import { isSafeHttpUrl } from './lib/safeHtml';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLogo } from './components/AppLogo';
 import { CommandPalette, ShortcutsHelpModal } from './components/CommandPalette';
+import { CompareTray } from './components/CompareTray';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RepoDetailModal } from './components/RepoDetailModal';
 import { DiscoverPage } from './pages/DiscoverPage';
-import { DailyPage } from './pages/DailyPage';
-import { SubscribePage } from './pages/SubscribePage';
-import { ProfilePage } from './pages/ProfilePage';
 
+const DailyPage = lazy(() =>
+  import('./pages/DailyPage').then((m) => ({ default: m.DailyPage })),
+);
+const SubscribePage = lazy(() =>
+  import('./pages/SubscribePage').then((m) => ({ default: m.SubscribePage })),
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+const RepoCompareModal = lazy(() =>
+  import('./components/RepoCompareModal').then((m) => ({ default: m.RepoCompareModal })),
+);
 const ReadmeReaderModal = lazy(() =>
   import('./components/ReadmeReaderModal').then((m) => ({ default: m.ReadmeReaderModal })),
 );
+
+function TabFallback() {
+  return (
+    <div className="flex min-h-[45vh] items-center justify-center">
+      <div
+        className="inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold"
+        style={{
+          backgroundColor: 'var(--gw-card)',
+          borderColor: 'var(--gw-border)',
+          color: 'var(--gw-ink-muted)',
+        }}
+      >
+        <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--gw-accent)' }} />
+        正在加载页面…
+      </div>
+    </div>
+  );
+}
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> = [
   { id: 'discover', label: '发现', icon: Compass },
@@ -60,6 +88,8 @@ function AppShell() {
     startGitHubOAuth,
     activeDetailRepo,
     activeReaderRepo,
+    compareRepos,
+    compareModalOpen,
     showToast,
     toasts,
   } = useApp();
@@ -114,7 +144,7 @@ function AppShell() {
 
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableElement(e.target)) return;
-      if (paletteOpen || shortcutsOpen || activeDetailRepo || activeReaderRepo) return;
+      if (paletteOpen || shortcutsOpen || activeDetailRepo || activeReaderRepo || compareModalOpen) return;
 
       if (e.key === '/') {
         e.preventDefault();
@@ -148,7 +178,7 @@ function AppShell() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen, shortcutsOpen, activeDetailRepo, activeReaderRepo, setActiveTab, cycleTheme]);
+  }, [paletteOpen, shortcutsOpen, activeDetailRepo, activeReaderRepo, compareModalOpen, setActiveTab, cycleTheme]);
 
   const rawAvatarUrl = githubUser?.avatarUrl
     ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
@@ -399,17 +429,23 @@ function AppShell() {
         )}
         {visitedTabs.daily && (
           <div className={activeTab === 'daily' ? undefined : 'hidden'} aria-hidden={activeTab !== 'daily'}>
-            <DailyPage />
+            <Suspense fallback={<TabFallback />}>
+              <DailyPage />
+            </Suspense>
           </div>
         )}
         {visitedTabs.subscribe && (
           <div className={activeTab === 'subscribe' ? undefined : 'hidden'} aria-hidden={activeTab !== 'subscribe'}>
-            <SubscribePage />
+            <Suspense fallback={<TabFallback />}>
+              <SubscribePage />
+            </Suspense>
           </div>
         )}
         {visitedTabs.profile && (
           <div className={activeTab === 'profile' ? undefined : 'hidden'} aria-hidden={activeTab !== 'profile'}>
-            <ProfilePage />
+            <Suspense fallback={<TabFallback />}>
+              <ProfilePage />
+            </Suspense>
           </div>
         )}
       </main>
@@ -447,8 +483,30 @@ function AppShell() {
         })}
       </nav>
 
-      {/* Modals & Palettes */}
+      {/* Floating Compare Tray & Modals */}
+      <CompareTray />
       <RepoDetailModal />
+      {compareModalOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[58] flex items-center justify-center bg-black/55 backdrop-blur-sm">
+              <div
+                className="inline-flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs font-bold shadow-xl"
+                style={{
+                  backgroundColor: 'var(--gw-card)',
+                  borderColor: 'var(--gw-border)',
+                  color: 'var(--gw-ink-primary)',
+                }}
+              >
+                <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--gw-accent)' }} />
+                正在打开项目对比台…
+              </div>
+            </div>
+          }
+        >
+          <RepoCompareModal />
+        </Suspense>
+      )}
       {activeReaderRepo && (
         <Suspense
           fallback={
@@ -481,7 +539,11 @@ function AppShell() {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="pointer-events-none fixed right-4 bottom-20 left-4 z-[70] flex flex-col items-end gap-2 md:right-auto md:bottom-5 md:left-5 md:items-start"
+          className={`pointer-events-none fixed right-4 left-4 z-[70] flex flex-col items-end gap-2 md:right-auto md:left-5 md:items-start ${
+            compareRepos.length > 0 && !compareModalOpen && !activeReaderRepo
+              ? 'bottom-36 md:bottom-20'
+              : 'bottom-20 md:bottom-5'
+          }`}
         >
           {toasts.map((t) => (
             <div

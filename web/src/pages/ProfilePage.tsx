@@ -12,9 +12,11 @@ import {
   Database,
   Download,
   ExternalLink,
+  EyeOff,
   FileDown,
   Folder,
   Github,
+  History,
   KeyRound,
   Loader2,
   LogOut,
@@ -58,6 +60,8 @@ import { useApp } from '../context/AppContext';
 type ConfirmAction =
   | { type: 'logout' }
   | { type: 'clearInterest' }
+  | { type: 'clearHistory' }
+  | { type: 'clearHidden' }
   | { type: 'deleteCollection'; id: string };
 
 function isValidImageProxyTemplate(template: string): boolean {
@@ -93,6 +97,11 @@ export function ProfilePage() {
     starredIds,
     followedLogins,
     readLaterIds,
+    readRepoHistory,
+    clearReadHistory,
+    hiddenRepoList,
+    unhideRepo,
+    clearHiddenRepos,
     collections,
     createCollection,
     deleteCollection,
@@ -110,7 +119,8 @@ export function ProfilePage() {
     showToast,
   } = useApp();
 
-  const [libTab, setLibTab] = useState<'starred' | 'readLater' | 'collections' | 'notes' | 'offline'>('starred');
+  const [libTab, setLibTab] = useState<'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history'>('starred');
+  const [historyFilter, setHistoryFilter] = useState('');
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [patInput, setPatInput] = useState('');
@@ -223,6 +233,18 @@ export function ProfilePage() {
         .map((entry) => ({ repo: resolveRepo(entry.repoId), entry })),
     [offlineReadmes, resolveRepo],
   );
+  const historyRepos = useMemo(() => {
+    const q = historyFilter.trim().toLowerCase();
+    const list = readRepoHistory.map(resolveRepo);
+    if (!q) return list;
+    return list.filter(
+      (r) =>
+        r.id.toLowerCase().includes(q) ||
+        r.zhTitle.toLowerCase().includes(q) ||
+        r.desc.toLowerCase().includes(q) ||
+        (r.language ?? '').toLowerCase().includes(q),
+    );
+  }, [readRepoHistory, historyFilter, resolveRepo]);
 
   const handleOAuthLogin = async () => {
     if (oauthAuthenticating || startingOAuth) return;
@@ -471,6 +493,7 @@ export function ProfilePage() {
       subscribedStacks: settings.subscribedStacks,
       radarPinned: pinnedRadarRepos,
       radarMuted: mutedRadarRepos,
+      hiddenRepoIds: hiddenRepoList,
       blockedTopics: interestEvidences.filter((e) => e.blocked).map((e) => e.key),
       followedLogins: Array.from(followedLogins),
       settings,
@@ -912,6 +935,7 @@ export function ProfilePage() {
             { id: 'collections', label: `本地收藏夹 (${collections.length})`, icon: Folder },
             { id: 'notes', label: `私密笔记 (${noteEntries.length})`, icon: StickyNote },
             { id: 'offline', label: `离线 README (${offlineEntries.length})`, icon: BookOpen },
+            { id: 'history', label: `浏览历史 (${readRepoHistory.length})`, icon: History },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = libTab === tab.id;
@@ -1135,6 +1159,70 @@ export function ProfilePage() {
               )}
             </div>
           )}
+
+          {libTab === 'history' && (
+            <div className="space-y-3">
+              {readRepoHistory.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={historyFilter}
+                    onChange={(e) => setHistoryFilter(e.target.value)}
+                    placeholder="按仓库名、简介或语言筛选浏览记录…"
+                    className="min-w-0 flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none"
+                    style={{
+                      borderColor: 'var(--gw-border)',
+                      backgroundColor: 'var(--gw-canvas)',
+                      color: 'var(--gw-ink-primary)',
+                    }}
+                  />
+                  {confirmAction?.type === 'clearHistory' ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearReadHistory();
+                          setHistoryFilter('');
+                          setConfirmAction(null);
+                        }}
+                        className="rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white"
+                        style={{ backgroundColor: 'var(--gw-danger)' }}
+                      >
+                        确认清空
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction(null)}
+                        className="rounded-lg border px-2 py-1.5 text-[11px] font-semibold"
+                        style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction({ type: 'clearHistory' })}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-danger)' }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      清空历史
+                    </button>
+                  )}
+                </div>
+              )}
+              <RepoCompactList
+                items={historyRepos}
+                emptyText={
+                  readRepoHistory.length > 0
+                    ? `未找到匹配「${historyFilter}」的浏览记录。`
+                    : '还没有浏览记录，打开任意开源项目详情或 README 后会自动记录在这里。'
+                }
+                onOpen={openRepoDetail}
+                onRead={openReadmeReader}
+              />
+            </div>
+          )}
         </div>
       </section>
 
@@ -1223,6 +1311,68 @@ export function ProfilePage() {
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Hidden Repositories Recovery */}
+        {hiddenRepoList.length > 0 && (
+          <div className="mt-4 border-t pt-3.5" style={{ borderColor: 'var(--gw-border)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--gw-ink-secondary)' }}>
+                <EyeOff className="h-3.5 w-3.5" />
+                已隐藏的仓库 ({hiddenRepoList.length}) · 点击恢复展示
+              </div>
+              {confirmAction?.type === 'clearHidden' ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearHiddenRepos();
+                      setConfirmAction(null);
+                    }}
+                    className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: 'var(--gw-danger)' }}
+                  >
+                    确认全部恢复
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction(null)}
+                    className="rounded-lg border px-2 py-0.5 text-[11px] font-semibold"
+                    style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction({ type: 'clearHidden' })}
+                  className="text-[11px] font-semibold hover:underline"
+                  style={{ color: 'var(--gw-accent)' }}
+                >
+                  全部恢复
+                </button>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {hiddenRepoList.map((rid) => (
+                <button
+                  key={rid}
+                  type="button"
+                  onClick={() => unhideRepo(rid)}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold transition-opacity hover:opacity-80"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-secondary)',
+                  }}
+                  title={`点击取消隐藏 ${rid}`}
+                >
+                  {rid} ×
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </section>

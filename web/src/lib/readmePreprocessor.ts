@@ -23,7 +23,7 @@ export interface ProcessedReadme {
 }
 
 const BADGE_HOST_PATTERN =
-  /(shields\.io|badgen\.net|codecov\.io|travis-ci|circleci|sonarcloud|codacy|snyk\.io|coveralls\.io|badge\.fury\.io|komarev\.com|visitor-badge|hits\.seeyoufarm|github\.com\/[^/]+\/[^/]+\/actions\/workflows\/.+\/badge|github\.com\/[^/]+\/[^/]+\/workflows\/.+\/badge)/i;
+  /(shields\.io|badgen\.net|codecov\.io|travis-ci|circleci|sonarcloud|codacy|snyk\.io|coveralls\.io|badge\.fury\.io|komarev\.com|visitor-badge|hits\.seeyoufarm|skills\.sh\/b\/|deepwiki\.com\/badge|api\.producthunt\.com\/widgets\/embed-image|badge\.mcpx\.dev|smithery\.ai\/badge|glama\.ai\/mcp\/servers\/.+\/badge|dcbadge\.(limes\.pink|vercel\.app)|wakatime\.com\/badge|goreportcard\.com\/badge|codetime\.dev\/shield|vercel\.com\/button|github\.com\/[^/]+\/[^/]+\/actions\/workflows\/.+\/badge|github\.com\/[^/]+\/[^/]+\/workflows\/.+\/badge)/i;
 
 const DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|file|blob):/i;
 

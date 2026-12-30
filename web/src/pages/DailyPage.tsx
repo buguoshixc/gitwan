@@ -8,6 +8,7 @@ import {
   ChevronRight,
   DownloadCloud,
   Flame,
+  GitCompareArrows,
   Link2,
   RefreshCw,
   Rss,
@@ -55,6 +56,8 @@ export function DailyPage() {
     toggleStar,
     isReadLater,
     toggleReadLater,
+    isInCompare,
+    toggleCompareRepo,
     isRepoRead,
     cacheRepos,
     saveOfflineReadme,
@@ -461,6 +464,7 @@ export function DailyPage() {
           {briefingItems.map((repo: RepoItem, idx: number) => {
             const isStarred = starredIds.has(repo.id);
             const inReadLater = isReadLater(repo.id);
+            const inCompare = isInCompare(repo.id);
             const alreadyRead = isRepoRead(repo.id);
             const hasCover =
               !failedImages[repo.id] &&
@@ -609,6 +613,20 @@ export function DailyPage() {
                       >
                         <Bookmark className={`h-3.5 w-3.5 ${inReadLater ? 'fill-current' : ''}`} />
                         稍后读
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleCompareRepo(repo)}
+                        aria-pressed={inCompare}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
+                        style={{
+                          borderColor: inCompare ? 'var(--gw-accent)' : 'var(--gw-border)',
+                          backgroundColor: inCompare ? 'var(--gw-accent-soft)' : 'transparent',
+                          color: inCompare ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                        }}
+                      >
+                        <GitCompareArrows className="h-3.5 w-3.5" />
+                        {inCompare ? '已选对比' : '对比'}
                       </button>
                     </div>
 

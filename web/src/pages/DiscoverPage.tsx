@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Code2,
   Image as ImageIcon,
   Languages,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
   Shuffle,
   SlidersHorizontal,
@@ -12,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { RepoItem } from '../types/gitwan';
-import { BUILT_IN_STACKS } from '../lib/constants';
+import { BUILT_IN_STACKS, languageColor } from '../lib/constants';
 import { aiBatchTranslateRepos, aiCurateExploreResults, aiExtractExploreQueries } from '../lib/aiClient';
 import { buildCustomChannelQuery, searchRepositories } from '../lib/githubApi';
 import { rerankCandidates } from '../lib/interestEngine';
@@ -106,6 +108,7 @@ export function DiscoverPage() {
     customChannels,
     interestEvidences,
     followedLogins,
+    hiddenRepoIds,
     cacheRepos,
     openRepoDetail,
     getAiRuntimeConfig,
@@ -119,6 +122,7 @@ export function DiscoverPage() {
   const [selectedChannel, setSelectedChannel] = useState<string>('recommend');
   const [sortMode, setSortMode] = useState<'default' | 'delta' | 'stars'>('default');
   const [visualOnly, setVisualOnly] = useState(false);
+  const [languageFilter, setLanguageFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState('');
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(null);
   const [aiExploreMode, setAiExploreMode] = useState(false);
@@ -189,6 +193,7 @@ export function DiscoverPage() {
     lastLiveLoadScrollYRef.current = null;
     setHasMore(false);
     setAutoScrollPaused(false);
+    setLanguageFilter('all');
   }, []);
 
   const loadChannel = useCallback(
@@ -882,11 +887,29 @@ export function DiscoverPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const availableLanguages = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of [...topBatch, ...previousBatch, ...realtimeBatch]) {
+      if (hiddenRepoIds.has(r.id)) continue;
+      const lang = r.language?.trim();
+      if (!lang) continue;
+      counts.set(lang, (counts.get(lang) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8);
+  }, [topBatch, previousBatch, realtimeBatch, hiddenRepoIds]);
+
   const applyViewSortAndFilter = useCallback(
     (list: RepoItem[]): RepoItem[] => {
-      let out = visualOnly
-        ? list.filter((r) => r.coverType !== 'poster' && r.images && r.images.length > 0)
-        : list;
+      let out = list.filter((r) => !hiddenRepoIds.has(r.id));
+      if (languageFilter !== 'all') {
+        const target = languageFilter.toLowerCase();
+        out = out.filter((r) => (r.language ?? '').trim().toLowerCase() === target);
+      }
+      if (visualOnly) {
+        out = out.filter((r) => r.coverType !== 'poster' && r.images && r.images.length > 0);
+      }
       if (sortMode === 'delta') {
         out = [...out].sort((a, b) => b.starsDelta24h - a.starsDelta24h || b.stars - a.stars);
       } else if (sortMode === 'stars') {
@@ -894,7 +917,7 @@ export function DiscoverPage() {
       }
       return out;
     },
-    [sortMode, visualOnly],
+    [hiddenRepoIds, languageFilter, sortMode, visualOnly],
   );
 
   const visibleTopBatch = useMemo(() => applyViewSortAndFilter(topBatch), [topBatch, applyViewSortAndFilter]);
@@ -906,6 +929,8 @@ export function DiscoverPage() {
     () => applyViewSortAndFilter(realtimeBatch),
     [realtimeBatch, applyViewSortAndFilter],
   );
+  const visibleTotalCount =
+    visibleTopBatch.length + visiblePreviousBatch.length + visibleRealtimeBatch.length;
 
   const handleTopicClick = useCallback(
     (tag: string) => {
@@ -1110,6 +1135,59 @@ export function DiscoverPage() {
         </button>
       </div>
 
+      {/* Dynamic Language Quick-Filter Strip */}
+      {availableLanguages.length > 1 && (
+        <div
+          aria-label="按编程语言筛选"
+          className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+        >
+          <span
+            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold"
+            style={{ color: 'var(--gw-ink-muted)' }}
+          >
+            <Code2 className="h-3 w-3" />
+            语言：
+          </span>
+          <button
+            type="button"
+            aria-pressed={languageFilter === 'all'}
+            onClick={() => setLanguageFilter('all')}
+            className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
+            style={{
+              borderColor: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-border)',
+              backgroundColor: languageFilter === 'all' ? 'var(--gw-accent-soft)' : 'transparent',
+              color: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+            }}
+          >
+            全部
+          </button>
+          {availableLanguages.map(([lang, count]) => {
+            const active = languageFilter.toLowerCase() === lang.toLowerCase();
+            return (
+              <button
+                key={lang}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setLanguageFilter(active ? 'all' : lang)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
+                style={{
+                  borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                  backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                  color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                }}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: languageColor(lang) }}
+                />
+                {lang}
+                <span className="opacity-65">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Status / Manual AI Batch Translate Banner */}
       {(statusNotice || hasUntranslatedRealtime) && (
         <div
@@ -1195,6 +1273,31 @@ export function DiscoverPage() {
           <p className="text-sm font-medium" style={{ color: 'var(--gw-ink-muted)' }}>
             暂无匹配的开源项目，换个频道或关键词试试吧
           </p>
+        </div>
+      )}
+
+      {/* Filtered Empty State */}
+      {!loading && !error && totalLoadedCount > 0 && visibleTotalCount === 0 && (
+        <div
+          className="mt-6 rounded-2xl border p-8 text-center"
+          style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+        >
+          <p className="text-sm font-medium" style={{ color: 'var(--gw-ink-secondary)' }}>
+            当前筛选条件下暂无匹配项目（已加载 {totalLoadedCount} 个项目被筛选或隐藏）
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setVisualOnly(false);
+              setLanguageFilter('all');
+              setSortMode('default');
+            }}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
+            style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            重置筛选条件
+          </button>
         </div>
       )}
 

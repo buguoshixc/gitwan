@@ -1,6 +1,6 @@
 /* GitWan Web Edition — Offline-First PWA Service Worker */
-const SHELL_CACHE = 'gitwan-shell-v1';
-const DATA_CACHE = 'gitwan-data-v1';
+const SHELL_CACHE = 'gitwan-shell-v2';
+const DATA_CACHE = 'gitwan-data-v2';
 const ACTIVE_CACHES = [SHELL_CACHE, DATA_CACHE];
 
 const STATIC_SHELL_URLS = ['./', './index.html', './favicon.svg', './manifest.webmanifest'];

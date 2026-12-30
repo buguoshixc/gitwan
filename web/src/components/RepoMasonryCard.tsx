@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Star } from 'lucide-react';
+import { GitCompareArrows, Star } from 'lucide-react';
 import type { RepoItem } from '../types/gitwan';
 import { formatCompactNumber, languageColor, rewriteImageUrl } from '../lib/constants';
 import { isSafeHttpUrl } from '../lib/safeHtml';
@@ -16,10 +16,11 @@ export const RepoMasonryCard = memo(function RepoMasonryCard({
   onOpen: (repo: RepoItem) => void;
   onTopicClick?: (topic: string) => void;
 }) {
-  const { starredIds, toggleStar, settings } = useApp();
+  const { starredIds, toggleStar, isInCompare, toggleCompareRepo, settings } = useApp();
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
 
   const isStarred = starredIds.has(repo.id);
+  const inCompare = isInCompare(repo.id);
   const isRealtimeRaw = Boolean(repo.isRealtimeSearch && !repo.aiEnriched);
   const rawCoverCandidate =
     repo.coverType !== 'poster' && repo.images && repo.images.length > 0
@@ -174,6 +175,20 @@ export const RepoMasonryCard = memo(function RepoMasonryCard({
           >
             {repo.owner}
           </span>
+          <button
+            type="button"
+            aria-label={inCompare ? `移出对比台：${repo.name}` : `加入对比台：${repo.name}`}
+            aria-pressed={inCompare}
+            title={inCompare ? '已加入对比台（点击移出）' : '加入项目对比台'}
+            onClick={() => toggleCompareRepo(repo)}
+            className="pointer-events-auto relative z-10 rounded-full p-1 transition-all active:scale-90"
+            style={{
+              backgroundColor: inCompare ? 'var(--gw-accent-soft)' : 'transparent',
+              color: inCompare ? 'var(--gw-accent)' : 'var(--gw-ink-muted)',
+            }}
+          >
+            <GitCompareArrows className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             aria-label={isStarred ? '取消标星' : '标星'}

@@ -8,7 +8,9 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  EyeOff,
   FolderPlus,
+  GitCompareArrows,
   GitFork,
   Link2,
   Scale,
@@ -49,6 +51,11 @@ export function RepoDetailModal() {
     toggleFollow,
     isReadLater,
     toggleReadLater,
+    isInCompare,
+    toggleCompareRepo,
+    isRepoHidden,
+    hideRepo,
+    unhideRepo,
     collections,
     isRepoInCollection,
     createCollection,
@@ -176,6 +183,8 @@ export function RepoDetailModal() {
   const isStarred = starredIds.has(repo.id);
   const isFollowed = followedLogins.has(repo.owner.toLowerCase());
   const inReadLater = isReadLater(repo.id);
+  const inCompare = isInCompare(repo.id);
+  const isHidden = isRepoHidden(repo.id);
   const existingNote = getRepoNote(repo.id)?.content ?? '';
   const safeImgIndex = validImages.length > 0 ? Math.min(imgIndex, validImages.length - 1) : 0;
   const currentImage = validImages[safeImgIndex] ?? null;
@@ -315,6 +324,34 @@ export function RepoDetailModal() {
               </div>
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => toggleCompareRepo(repo)}
+                aria-pressed={inCompare}
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
+                style={{
+                  borderColor: inCompare ? 'var(--gw-accent)' : 'var(--gw-border)',
+                  backgroundColor: inCompare ? 'var(--gw-accent-soft)' : 'transparent',
+                  color: inCompare ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                }}
+                title={inCompare ? '移出项目对比台' : '加入项目对比台'}
+              >
+                <GitCompareArrows className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{inCompare ? '已选对比' : '对比'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => (isHidden ? unhideRepo(repo.id) : hideRepo(repo))}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
+                style={{
+                  borderColor: isHidden ? 'var(--gw-danger)' : 'var(--gw-border)',
+                  color: isHidden ? 'var(--gw-danger)' : 'var(--gw-ink-muted)',
+                }}
+                title={isHidden ? '取消隐藏此仓库' : '不感兴趣（在发现流隐藏此仓库）'}
+                aria-label={isHidden ? '取消隐藏此仓库' : '隐藏此仓库'}
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCopyShareLink()}

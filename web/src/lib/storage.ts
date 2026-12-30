@@ -116,6 +116,9 @@ function getProtectedRepoKeys(): Set<string> {
   for (const id of Object.keys(readRecord<{ content: string; updatedAt: number }>('notes', {}))) {
     protectedKeys.add(id.toLowerCase());
   }
+  for (const id of readArray<string>('compare_repo_ids', [])) {
+    if (typeof id === 'string') protectedKeys.add(id.toLowerCase());
+  }
   return protectedKeys;
 }
 
@@ -295,6 +298,48 @@ export const storage = {
     const next = [...cur, clean].slice(-500);
     writeJson('read_repo_ids', next);
     return next;
+  },
+  clearReadRepoIds(): void {
+    writeJson('read_repo_ids', []);
+  },
+
+  getHiddenRepoIds(): string[] {
+    return Array.from(
+      new Set(
+        readArray<string>('hidden_repo_ids', [])
+          .filter((i): i is string => typeof i === 'string' && i.trim().length > 0)
+          .map((i) => i.trim().toLowerCase()),
+      ),
+    );
+  },
+  saveHiddenRepoIds(ids: string[]): void {
+    writeJson(
+      'hidden_repo_ids',
+      Array.from(new Set(ids.map((i) => i.trim().toLowerCase()).filter(Boolean))),
+    );
+  },
+
+  getCompareRepoIds(): string[] {
+    return dedupeCaseInsensitive(readArray<string>('compare_repo_ids', [])).slice(0, 4);
+  },
+  saveCompareRepoIds(ids: string[]): void {
+    writeJson('compare_repo_ids', dedupeCaseInsensitive(ids).slice(0, 4));
+  },
+
+  getReadReleaseKeys(): string[] {
+    return Array.from(
+      new Set(
+        readArray<string>('read_release_keys', [])
+          .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+          .map((k) => k.trim().toLowerCase()),
+      ),
+    ).slice(-300);
+  },
+  saveReadReleaseKeys(keys: string[]): void {
+    writeJson(
+      'read_release_keys',
+      Array.from(new Set(keys.map((k) => k.trim().toLowerCase()).filter(Boolean))).slice(-300),
+    );
   },
 
   getCollections(): LocalCollection[] {

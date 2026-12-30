@@ -14,6 +14,7 @@ import type {
 } from '../types/gitwan';
 import type { AiRuntimeConfig } from '../lib/aiClient';
 import type { GitWanBackupV1 } from '../lib/backup';
+import { MAX_COMPARE_REPOS } from '../lib/compare';
 import { AI_PROVIDER_PRESETS, getLocalDateKey } from '../lib/constants';
 import {
   GitHubApiError,
@@ -91,7 +92,27 @@ interface AppContextValue {
   isReadLater: (repoId: string) => boolean;
   toggleReadLater: (repo: RepoItem) => void;
   readRepoIds: Set<string>;
+  readRepoHistory: string[];
   isRepoRead: (repoId: string) => boolean;
+  clearReadHistory: () => void;
+  hiddenRepoIds: Set<string>;
+  hiddenRepoList: string[];
+  isRepoHidden: (repoId: string) => boolean;
+  hideRepo: (repo: RepoItem) => void;
+  unhideRepo: (repoId: string) => void;
+  clearHiddenRepos: () => void;
+  compareRepoIds: string[];
+  compareRepos: RepoItem[];
+  isInCompare: (repoId: string) => boolean;
+  toggleCompareRepo: (repo: RepoItem) => void;
+  clearCompareRepos: () => void;
+  compareModalOpen: boolean;
+  openCompareModal: () => void;
+  closeCompareModal: () => void;
+  readReleaseKeys: Set<string>;
+  isReleaseRead: (repoId: string, tagName: string) => boolean;
+  markReleaseRead: (repoId: string, tagName: string) => void;
+  markAllReleasesRead: (items: ReleaseRadarItem[]) => void;
   collections: LocalCollection[];
   isRepoInCollection: (collectionId: string, repoId: string) => boolean;
   createCollection: (name: string) => LocalCollection;
@@ -171,6 +192,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [followedList, setFollowedList] = useState<string[]>(() => storage.getFollowedLogins());
   const [readLaterIds, setReadLaterIds] = useState<string[]>(() => storage.getReadLaterIds());
   const [readRepoList, setReadRepoList] = useState<string[]>(() => storage.getReadRepoIds());
+  const [hiddenRepoList, setHiddenRepoList] = useState<string[]>(() => storage.getHiddenRepoIds());
+  const [compareRepoIds, setCompareRepoIds] = useState<string[]>(() => storage.getCompareRepoIds());
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [readReleaseList, setReadReleaseList] = useState<string[]>(() => storage.getReadReleaseKeys());
   const [collections, setCollections] = useState<LocalCollection[]>(() => storage.getCollections());
   const [notes, setNotes] = useState<Record<string, { content: string; updatedAt: number }>>(() =>
     storage.getNotes(),
@@ -279,7 +304,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Lock background page scrolling while detail modal or fullscreen README reader is open.
   // Using position: fixed + saved scrollY prevents wheel/touch scroll bleed across Chromium & iOS.
   // Depend on boolean `hasModal` so transitioning between Detail -> Reader doesn't flicker or jump.
-  const hasModal = Boolean(activeDetailRepo || activeReaderRepo);
+  const hasModal = Boolean(activeDetailRepo || activeReaderRepo || compareModalOpen);
   useEffect(() => {
     if (!hasModal) return;
     const scrollY = window.scrollY;
@@ -689,9 +714,160 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const followedLogins = useMemo<Set<string>>(() => new CaseInsensitiveSet(followedList), [followedList]);
   const readLaterSet = useMemo<Set<string>>(() => new CaseInsensitiveSet(readLaterIds), [readLaterIds]);
   const readRepoIds = useMemo<Set<string>>(() => new CaseInsensitiveSet(readRepoList), [readRepoList]);
+  const readRepoHistory = useMemo<string[]>(() => [...readRepoList].reverse(), [readRepoList]);
+  const hiddenRepoIds = useMemo<Set<string>>(() => new CaseInsensitiveSet(hiddenRepoList), [hiddenRepoList]);
+  const compareRepoSet = useMemo<Set<string>>(() => new CaseInsensitiveSet(compareRepoIds), [compareRepoIds]);
+  const readReleaseKeys = useMemo<Set<string>>(() => new Set(readReleaseList), [readReleaseList]);
+
+  const compareRepos = useMemo<RepoItem[]>(() => {
+    return compareRepoIds.map((id) => {
+      const cached = repoCache[id.toLowerCase()];
+      if (cached) return cached;
+      const [owner = 'github', name = id] = id.split('/');
+      return {
+        id,
+        owner,
+        name,
+        avatarUrl: '',
+        defaultBranch: 'main',
+        stars: 0,
+        starsDelta24h: 0,
+        language: null,
+        topics: [],
+        category: 'local',
+        zhTitle: id,
+        painPoint: '',
+        highlights: [],
+        desc: '',
+        images: [],
+        coverType: 'poster',
+        aspectHint: 1.05,
+        htmlUrl: `https://github.com/${id}`,
+      };
+    });
+  }, [compareRepoIds, repoCache]);
 
   const isReadLater = useCallback((repoId: string) => readLaterSet.has(repoId), [readLaterSet]);
   const isRepoRead = useCallback((repoId: string) => readRepoIds.has(repoId), [readRepoIds]);
+  const isRepoHidden = useCallback((repoId: string) => hiddenRepoIds.has(repoId), [hiddenRepoIds]);
+  const isInCompare = useCallback((repoId: string) => compareRepoSet.has(repoId), [compareRepoSet]);
+  const isReleaseRead = useCallback(
+    (repoId: string, tagName: string) => readReleaseKeys.has(`${repoId.toLowerCase()}@${tagName.toLowerCase()}`),
+    [readReleaseKeys],
+  );
+
+  const clearReadHistory = useCallback(() => {
+    storage.clearReadRepoIds();
+    setReadRepoList([]);
+    showToast('已清空本地浏览历史', 'info');
+  }, [showToast]);
+
+  const hideRepo = useCallback(
+    (repo: RepoItem) => {
+      cacheRepos([repo]);
+      const lower = repo.id.toLowerCase();
+      setHiddenRepoList((prev) => {
+        if (prev.includes(lower)) return prev;
+        const next = [lower, ...prev];
+        storage.saveHiddenRepoIds(next);
+        return next;
+      });
+      setActiveDetailRepo((cur) => (cur?.id.toLowerCase() === lower ? null : cur));
+      showToast(`已隐藏 ${repo.id}，可在「我的 → 隐私与隐藏」随时恢复`, 'info');
+    },
+    [cacheRepos, showToast],
+  );
+
+  const unhideRepo = useCallback(
+    (repoId: string) => {
+      const lower = repoId.toLowerCase();
+      setHiddenRepoList((prev) => {
+        const next = prev.filter((id) => id !== lower);
+        storage.saveHiddenRepoIds(next);
+        return next;
+      });
+      showToast(`已恢复展示 ${repoId}`, 'success');
+    },
+    [showToast],
+  );
+
+  const clearHiddenRepos = useCallback(() => {
+    storage.saveHiddenRepoIds([]);
+    setHiddenRepoList([]);
+    showToast('已清空全部隐藏仓库记录', 'info');
+  }, [showToast]);
+
+  const toggleCompareRepo = useCallback(
+    (repo: RepoItem) => {
+      cacheRepos([repo]);
+      const lower = repo.id.toLowerCase();
+      setCompareRepoIds((prev) => {
+        const exists = prev.some((id) => id.toLowerCase() === lower);
+        if (exists) {
+          const next = prev.filter((id) => id.toLowerCase() !== lower);
+          storage.saveCompareRepoIds(next);
+          return next;
+        }
+        if (prev.length >= MAX_COMPARE_REPOS) {
+          showToast(`对比台最多同时对比 ${MAX_COMPARE_REPOS} 个仓库，请先移除一个`, 'info');
+          return prev;
+        }
+        const next = [...prev, repo.id];
+        storage.saveCompareRepoIds(next);
+        showToast(
+          next.length >= 2
+            ? `已加入对比台 (${next.length}/${MAX_COMPARE_REPOS})，点击底部「开始对比」查看矩阵`
+            : `已加入对比台 (${next.length}/${MAX_COMPARE_REPOS})，再选 1 个即可对比`,
+          'success',
+        );
+        return next;
+      });
+    },
+    [cacheRepos, showToast],
+  );
+
+  const clearCompareRepos = useCallback(() => {
+    storage.saveCompareRepoIds([]);
+    setCompareRepoIds([]);
+    setCompareModalOpen(false);
+  }, []);
+
+  const openCompareModal = useCallback(() => {
+    setActiveDetailRepo(null);
+    setActiveReaderRepo(null);
+    setCompareModalOpen(true);
+  }, []);
+
+  const closeCompareModal = useCallback(() => {
+    setCompareModalOpen(false);
+  }, []);
+
+  const markReleaseRead = useCallback((repoId: string, tagName: string) => {
+    const key = `${repoId.toLowerCase()}@${tagName.toLowerCase()}`;
+    setReadReleaseList((prev) => {
+      if (prev.includes(key)) return prev;
+      const next = [...prev, key].slice(-300);
+      storage.saveReadReleaseKeys(next);
+      return next;
+    });
+  }, []);
+
+  const markAllReleasesRead = useCallback(
+    (items: ReleaseRadarItem[]) => {
+      if (items.length === 0) return;
+      setReadReleaseList((prev) => {
+        const merged = new Set(prev);
+        for (const r of items) {
+          merged.add(`${r.repoId.toLowerCase()}@${r.tagName.toLowerCase()}`);
+        }
+        const next = Array.from(merged).slice(-300);
+        storage.saveReadReleaseKeys(next);
+        return next;
+      });
+      showToast('已将当前 Release 动态全部标记为已读', 'success');
+    },
+    [showToast],
+  );
 
   const isRepoInCollection = useCallback(
     (collectionId: string, repoId: string) => {
@@ -984,6 +1160,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       storage.saveFollowedLogins(backup.followedLogins);
       setFollowedList(storage.getFollowedLogins());
 
+      if (backup.hiddenRepoIds && backup.hiddenRepoIds.length > 0) {
+        storage.saveHiddenRepoIds(backup.hiddenRepoIds);
+        setHiddenRepoList(storage.getHiddenRepoIds());
+      }
+
       if (backup.blockedTopics.length > 0) {
         setInterestEvidences((prev) => {
           const byKey = new Map(prev.map((e) => [e.key, { ...e }]));
@@ -1202,7 +1383,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isReadLater,
     toggleReadLater,
     readRepoIds,
+    readRepoHistory,
     isRepoRead,
+    clearReadHistory,
+    hiddenRepoIds,
+    hiddenRepoList,
+    isRepoHidden,
+    hideRepo,
+    unhideRepo,
+    clearHiddenRepos,
+    compareRepoIds,
+    compareRepos,
+    isInCompare,
+    toggleCompareRepo,
+    clearCompareRepos,
+    compareModalOpen,
+    openCompareModal,
+    closeCompareModal,
+    readReleaseKeys,
+    isReleaseRead,
+    markReleaseRead,
+    markAllReleasesRead,
     collections,
     isRepoInCollection,
     createCollection,

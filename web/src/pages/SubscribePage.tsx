@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import {
   BellOff,
+  BookOpen,
   Check,
+  CheckCheck,
   ExternalLink,
   Loader2,
   Pin,
@@ -93,6 +95,10 @@ export function SubscribePage() {
     toggleMuteRadarRepo,
     cachedReleases,
     setCachedReleases,
+    isReleaseRead,
+    markReleaseRead,
+    markAllReleasesRead,
+    repoCache,
     cacheRepos,
     openRepoDetail,
     jumpToTopicSearch,
@@ -118,6 +124,7 @@ export function SubscribePage() {
   const [loadingRadar, setLoadingRadar] = useState(false);
   const [includePrerelease, setIncludePrerelease] = useState(false);
   const [showMuted, setShowMuted] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [summarizingMap, setSummarizingMap] = useState<Record<string, boolean>>({});
 
@@ -367,10 +374,57 @@ export function SubscribePage() {
     }
   };
 
+  const unmutedReleases = useMemo(() => {
+    const mutedSet = new Set(mutedRadarRepos.map((m) => m.toLowerCase()));
+    return cachedReleases.filter((r) => !mutedSet.has(r.repoId.toLowerCase()));
+  }, [cachedReleases, mutedRadarRepos]);
+
+  const unreadCount = useMemo(
+    () => unmutedReleases.filter((r) => !isReleaseRead(r.repoId, r.tagName)).length,
+    [unmutedReleases, isReleaseRead],
+  );
+
   const visibleReleases = useMemo(() => {
     const mutedSet = new Set(mutedRadarRepos.map((m) => m.toLowerCase()));
-    return cachedReleases.filter((r) => showMuted || !mutedSet.has(r.repoId.toLowerCase()));
-  }, [cachedReleases, mutedRadarRepos, showMuted]);
+    return cachedReleases.filter((r) => {
+      if (!showMuted && mutedSet.has(r.repoId.toLowerCase())) return false;
+      if (unreadOnly && isReleaseRead(r.repoId, r.tagName)) return false;
+      return true;
+    });
+  }, [cachedReleases, mutedRadarRepos, showMuted, unreadOnly, isReleaseRead]);
+
+  const openReleaseRepoDetail = useCallback(
+    (rel: ReleaseRadarItem) => {
+      markReleaseRead(rel.repoId, rel.tagName);
+      const cached = repoCache[rel.repoId.toLowerCase()];
+      if (cached) {
+        openRepoDetail(cached);
+        return;
+      }
+      const [owner = 'github', name = rel.repoId] = rel.repoId.split('/');
+      openRepoDetail({
+        id: rel.repoId,
+        owner,
+        name,
+        avatarUrl: '',
+        defaultBranch: 'main',
+        stars: 0,
+        starsDelta24h: 0,
+        language: null,
+        topics: [],
+        category: 'radar',
+        zhTitle: rel.repoId,
+        painPoint: rel.releaseName,
+        highlights: [],
+        desc: rel.releaseName,
+        images: [],
+        coverType: 'poster',
+        aspectHint: 1.05,
+        htmlUrl: `https://github.com/${rel.repoId}`,
+      });
+    },
+    [markReleaseRead, repoCache, openRepoDetail],
+  );
 
   return (
     <div className="mx-auto max-w-[1440px] px-3 pt-4 pb-24 sm:px-5 sm:pb-12">
@@ -402,6 +456,17 @@ export function SubscribePage() {
           >
             <Radar className="h-3.5 w-3.5" />
             Release 雷达
+            {unreadCount > 0 && (
+              <span
+                className="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none"
+                style={{
+                  backgroundColor: segment === 'radar' ? 'rgba(255,255,255,0.22)' : 'var(--gw-accent-soft)',
+                  color: segment === 'radar' ? '#fff' : 'var(--gw-accent)',
+                }}
+              >
+                {unreadCount}
+              </span>
+            )}
           </button>
         </div>
 
@@ -717,6 +782,14 @@ export function SubscribePage() {
               <label className="inline-flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
+                  checked={unreadOnly}
+                  onChange={(e) => setUnreadOnly(e.target.checked)}
+                />
+                仅看未读 ({unreadCount})
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
                   checked={includePrerelease}
                   onChange={(e) => setIncludePrerelease(e.target.checked)}
                 />
@@ -730,6 +803,17 @@ export function SubscribePage() {
                 />
                 显示已静默 ({mutedRadarRepos.length})
               </label>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => markAllReleasesRead(unmutedReleases)}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-opacity hover:opacity-85"
+                  style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-accent)' }}
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  全部已读
+                </button>
+              )}
             </div>
           </div>
 
@@ -801,7 +885,9 @@ export function SubscribePage() {
               }}
             >
               {cachedReleases.length > 0
-                ? '当前列表中的仓库已全部静默，勾选「显示已静默」可查看并恢复。'
+                ? unreadOnly
+                  ? '太棒了，当前没有未读的 Release 更新！取消勾选「仅看未读」可查看历史版本。'
+                  : '当前列表中的仓库已全部静默，勾选「显示已静默」可查看并恢复。'
                 : '暂未发现新版本发布，可置顶监控仓库或点击右上角「立即扫描新版本」。'}
             </div>
           ) : (
@@ -811,6 +897,7 @@ export function SubscribePage() {
                 const summarizing = Boolean(summarizingMap[key]);
                 const isMuted = mutedRadarRepos.includes(rel.repoId.toLowerCase());
                 const isPinned = pinnedRadarRepos.some((p) => p.toLowerCase() === rel.repoId.toLowerCase());
+                const isUnread = !isReleaseRead(rel.repoId, rel.tagName);
                 const safeReleaseUrl = isSafeHttpUrl(rel.htmlUrl)
                   ? rel.htmlUrl
                   : `https://github.com/${rel.repoId}/releases`;
@@ -819,12 +906,28 @@ export function SubscribePage() {
                   <article
                     key={key}
                     className="rounded-2xl border p-4 sm:p-5"
-                    style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+                    style={{
+                      backgroundColor: 'var(--gw-card)',
+                      borderColor: isUnread ? 'var(--gw-accent)' : 'var(--gw-border)',
+                    }}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-extrabold">{rel.repoId}</span>
+                          {isUnread && (
+                            <span
+                              className="inline-block h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: 'var(--gw-accent)' }}
+                              title="未读新版本"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openReleaseRepoDetail(rel)}
+                            className="font-mono text-sm font-extrabold hover:underline"
+                          >
+                            {rel.repoId}
+                          </button>
                           <span
                             className="rounded-lg px-2 py-0.5 font-mono text-xs font-bold"
                             style={{ backgroundColor: 'var(--gw-accent-soft)', color: 'var(--gw-accent)' }}
@@ -845,7 +948,29 @@ export function SubscribePage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isUnread && (
+                          <button
+                            type="button"
+                            onClick={() => markReleaseRead(rel.repoId, rel.tagName)}
+                            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold"
+                            style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-success)' }}
+                            title="标记此版本为已读"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            已读
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openReleaseRepoDetail(rel)}
+                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold"
+                          style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                          title="在 GitWan 打开项目详情与 README"
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          详情
+                        </button>
                         <button
                           type="button"
                           onClick={() => togglePinRadarRepo(rel.repoId)}
@@ -876,6 +1001,7 @@ export function SubscribePage() {
                           href={safeReleaseUrl}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={() => markReleaseRead(rel.repoId, rel.tagName)}
                           className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
                           style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
                         >

@@ -10,10 +10,12 @@ const LOCAL_DEV_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:4173',
+  'http://127.0.0.1:4173',
 ];
 const MAX_EXCHANGE_BODY_BYTES = 8192;
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
 
 function isLocalDevEnabled(env) {
   return String(env?.ALLOW_LOCAL_DEV ?? '').toLowerCase() === 'true';
@@ -24,7 +26,7 @@ function getAllowedOrigins(env) {
   const origins = new Set(
     raw
       .split(',')
-      .map((s) => s.trim().replace(/\/+$/, ''))
+      .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
       .filter(Boolean),
   );
   if (origins.size === 0) {
@@ -34,6 +36,14 @@ function getAllowedOrigins(env) {
     for (const item of LOCAL_DEV_ORIGINS) origins.add(item);
   }
   return origins;
+}
+
+function getAllowedRedirectPathPrefixes(env) {
+  const raw = typeof env?.ALLOWED_REDIRECT_PATH_PREFIX === 'string' ? env.ALLOWED_REDIRECT_PATH_PREFIX : '';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('/'));
 }
 
 function isAllowedRedirectProtocol(parsedRedirect, allowLocalDev) {
@@ -68,9 +78,62 @@ function isTimeoutError(err) {
 }
 
 function matchAllowedOrigin(request, allowedOrigins) {
-  const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
-  if (!origin) return null;
-  return allowedOrigins.has(origin) ? origin : null;
+  const rawOrigin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
+  if (!rawOrigin) return null;
+  const normalized = rawOrigin.toLowerCase();
+  return allowedOrigins.has(normalized) ? normalized : null;
+}
+
+async function readTextWithByteLimit(request, maxBytes) {
+  if (request.body && typeof request.body.getReader === 'function') {
+    const reader = request.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { tooLarge: true, text: '' };
+        }
+        chunks.push(value);
+      }
+    } catch (err) {
+      await reader.cancel().catch(() => {});
+      throw err;
+    }
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { tooLarge: false, text: TEXT_DECODER.decode(merged) };
+  }
+
+  const rawBody = await request.text();
+  if (TEXT_ENCODER.encode(rawBody).byteLength > maxBytes) {
+    return { tooLarge: true, text: '' };
+  }
+  return { tooLarge: false, text: rawBody };
+}
+
+function logWorkerEvent(level, event, details = {}) {
+  const entry = JSON.stringify({
+    level,
+    service: 'gitwan-oauth-worker',
+    event,
+    ts: new Date().toISOString(),
+    ...details,
+  });
+  if (level === 'error') {
+    console.error(entry);
+  } else if (level === 'warn') {
+    console.warn(entry);
+  }
 }
 
 function buildCorsHeaders(matchedOrigin) {
@@ -80,20 +143,21 @@ function buildCorsHeaders(matchedOrigin) {
   };
   if (matchedOrigin) {
     headers['Access-Control-Allow-Origin'] = matchedOrigin;
-    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    headers['Access-Control-Allow-Methods'] = 'GET, HEAD, POST, OPTIONS';
     headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept';
     headers['Access-Control-Max-Age'] = '86400';
   }
   return headers;
 }
 
-function jsonResponse(body, status, matchedOrigin) {
+function jsonResponse(body, status, matchedOrigin, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       ...buildCorsHeaders(matchedOrigin),
+      ...extraHeaders,
     },
   });
 }
@@ -111,7 +175,17 @@ export default {
       return new Response(null, { status: 204, headers: buildCorsHeaders(matchedOrigin) });
     }
 
-    if (request.method === 'GET' && url.pathname === '/health') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/health') {
+      if (request.method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            ...buildCorsHeaders(matchedOrigin),
+          },
+        });
+      }
       return jsonResponse(
         {
           ok: true,
@@ -158,6 +232,18 @@ export default {
         );
       }
 
+      const contentType = (request.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        return jsonResponse(
+          {
+            error: 'unsupported_media_type',
+            error_description: 'Content-Type must be application/json.',
+          },
+          415,
+          matchedOrigin,
+        );
+      }
+
       const contentLengthHeader = request.headers.get('content-length');
       if (contentLengthHeader !== null) {
         const declaredLength = Number(contentLengthHeader);
@@ -175,7 +261,18 @@ export default {
 
       let rawBody;
       try {
-        rawBody = await request.text();
+        const bodyResult = await readTextWithByteLimit(request, MAX_EXCHANGE_BODY_BYTES);
+        if (bodyResult.tooLarge) {
+          return jsonResponse(
+            {
+              error: 'payload_too_large',
+              error_description: `Request body exceeds maximum size of ${MAX_EXCHANGE_BODY_BYTES} bytes.`,
+            },
+            413,
+            matchedOrigin,
+          );
+        }
+        rawBody = bodyResult.text;
       } catch {
         return jsonResponse(
           {
@@ -183,17 +280,6 @@ export default {
             error_description: 'Request body must be valid JSON.',
           },
           400,
-          matchedOrigin,
-        );
-      }
-
-      if (TEXT_ENCODER.encode(rawBody).byteLength > MAX_EXCHANGE_BODY_BYTES) {
-        return jsonResponse(
-          {
-            error: 'payload_too_large',
-            error_description: `Request body exceeds maximum size of ${MAX_EXCHANGE_BODY_BYTES} bytes.`,
-          },
-          413,
           matchedOrigin,
         );
       }
@@ -212,14 +298,37 @@ export default {
         );
       }
 
-      const code = typeof payload?.code === 'string' ? payload.code.trim() : '';
-      const redirectUri = typeof payload?.redirect_uri === 'string' ? payload.redirect_uri.trim() : '';
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return jsonResponse(
+          {
+            error: 'invalid_json',
+            error_description: 'Request body must be a JSON object.',
+          },
+          400,
+          matchedOrigin,
+        );
+      }
+
+      const code = typeof payload.code === 'string' ? payload.code.trim() : '';
+      const redirectUri = typeof payload.redirect_uri === 'string' ? payload.redirect_uri.trim() : '';
+      const codeVerifier = typeof payload.code_verifier === 'string' ? payload.code_verifier.trim() : '';
 
       if (!code || code.length > 256) {
         return jsonResponse(
           {
             error: 'invalid_code',
             error_description: 'Missing or invalid OAuth code.',
+          },
+          400,
+          matchedOrigin,
+        );
+      }
+
+      if (codeVerifier && (codeVerifier.length < 43 || codeVerifier.length > 128)) {
+        return jsonResponse(
+          {
+            error: 'invalid_code_verifier',
+            error_description: 'PKCE code_verifier length must be between 43 and 128 characters.',
           },
           400,
           matchedOrigin,
@@ -240,18 +349,26 @@ export default {
         );
       }
 
-      if (!isAllowedRedirectProtocol(parsedRedirect, isLocalDevEnabled(env))) {
+      if (
+        !isAllowedRedirectProtocol(parsedRedirect, isLocalDevEnabled(env)) ||
+        parsedRedirect.username ||
+        parsedRedirect.password ||
+        parsedRedirect.search ||
+        parsedRedirect.hash
+      ) {
         return jsonResponse(
           {
             error: 'invalid_redirect_uri',
-            error_description: 'redirect_uri must use https:// (or http://localhost / http://127.0.0.1 when ALLOW_LOCAL_DEV is enabled).',
+            error_description:
+              'redirect_uri must be a clean https:// URL without credentials, query, or hash (or http://localhost when ALLOW_LOCAL_DEV is enabled).',
           },
           400,
           matchedOrigin,
         );
       }
 
-      if (parsedRedirect.origin !== matchedOrigin || !allowedOrigins.has(parsedRedirect.origin)) {
+      const normalizedRedirectOrigin = parsedRedirect.origin.toLowerCase();
+      if (normalizedRedirectOrigin !== matchedOrigin || !allowedOrigins.has(normalizedRedirectOrigin)) {
         return jsonResponse(
           {
             error: 'redirect_uri_not_allowed',
@@ -262,7 +379,36 @@ export default {
         );
       }
 
+      const allowedPrefixes = getAllowedRedirectPathPrefixes(env);
+      const isLocalOrigin =
+        parsedRedirect.hostname === 'localhost' || parsedRedirect.hostname === '127.0.0.1';
+      if (
+        allowedPrefixes.length > 0 &&
+        !isLocalOrigin &&
+        !allowedPrefixes.some((prefix) => parsedRedirect.pathname.startsWith(prefix))
+      ) {
+        return jsonResponse(
+          {
+            error: 'redirect_uri_not_allowed',
+            error_description: 'redirect_uri path is outside ALLOWED_REDIRECT_PATH_PREFIX.',
+          },
+          400,
+          matchedOrigin,
+        );
+      }
+
+      const exchangeBody = {
+        client_id: env.GITHUB_CLIENT_ID,
+        client_secret: env.GITHUB_CLIENT_SECRET,
+        code,
+        redirect_uri: redirectUri,
+      };
+      if (codeVerifier) {
+        exchangeBody.code_verifier = codeVerifier;
+      }
+
       let ghRes;
+      let ghData;
       const { signal, cancel } = createFetchTimeoutSignal(GITHUB_FETCH_TIMEOUT_MS);
       try {
         ghRes = await fetch('https://github.com/login/oauth/access_token', {
@@ -272,16 +418,29 @@ export default {
             'Content-Type': 'application/json',
             'User-Agent': 'GitWan-OAuth-Worker',
           },
-          body: JSON.stringify({
-            client_id: env.GITHUB_CLIENT_ID,
-            client_secret: env.GITHUB_CLIENT_SECRET,
-            code,
-            redirect_uri: redirectUri,
-          }),
+          body: JSON.stringify(exchangeBody),
           signal,
         });
+
+        try {
+          ghData = await ghRes.json();
+        } catch (parseErr) {
+          if (isTimeoutError(parseErr) || signal?.aborted) {
+            throw parseErr;
+          }
+          logWorkerEvent('warn', 'invalid_github_response', { status: ghRes.status });
+          return jsonResponse(
+            {
+              error: 'invalid_github_response',
+              error_description: `GitHub returned non-JSON response (HTTP ${ghRes.status}).`,
+            },
+            502,
+            matchedOrigin,
+          );
+        }
       } catch (err) {
         if (isTimeoutError(err) || signal?.aborted) {
+          logWorkerEvent('warn', 'github_timeout', { origin: matchedOrigin });
           return jsonResponse(
             {
               error: 'github_timeout',
@@ -291,6 +450,7 @@ export default {
             matchedOrigin,
           );
         }
+        logWorkerEvent('error', 'github_unreachable', { origin: matchedOrigin });
         return jsonResponse(
           {
             error: 'github_unreachable',
@@ -303,21 +463,17 @@ export default {
         cancel();
       }
 
-      let ghData;
-      try {
-        ghData = await ghRes.json();
-      } catch {
-        return jsonResponse(
-          {
-            error: 'invalid_github_response',
-            error_description: `GitHub returned non-JSON response (HTTP ${ghRes.status}).`,
-          },
-          502,
-          matchedOrigin,
-        );
-      }
-
       if (!ghRes.ok || ghData?.error || !ghData?.access_token) {
+        const extraHeaders = {};
+        const retryAfter = ghRes.headers?.get('retry-after');
+        if (retryAfter) {
+          extraHeaders['Retry-After'] = retryAfter;
+        }
+        const responseStatus = ghRes.status === 429 ? 429 : ghRes.ok ? 400 : 502;
+        logWorkerEvent('warn', 'oauth_exchange_failed', {
+          upstreamStatus: ghRes.status,
+          error: typeof ghData?.error === 'string' ? ghData.error : 'oauth_exchange_failed',
+        });
         return jsonResponse(
           {
             error: typeof ghData?.error === 'string' ? ghData.error : 'oauth_exchange_failed',
@@ -326,8 +482,9 @@ export default {
                 ? ghData.error_description
                 : `GitHub OAuth token exchange failed (HTTP ${ghRes.status}).`,
           },
-          ghRes.ok ? 400 : 502,
+          responseStatus,
           matchedOrigin,
+          extraHeaders,
         );
       }
 

@@ -76,7 +76,7 @@ jobs:
             exit 1
           fi
           # Preserve existing static data endpoints & custom domain config used by Flutter App & Web App
-          for item in manifest.json history_index.json feed.xml daily channels feed CNAME robots.txt; do
+          for item in manifest.json history_index.json feed.xml sitemap.xml daily channels feed CNAME robots.txt .well-known; do
             if [ -e "existing-data/$item" ]; then
               cp -r "existing-data/$item" "dist-site/$item"
             fi
@@ -99,6 +99,7 @@ jobs:
           git add -A
           git commit -m "chore(web): deploy GitWan Web Edition to GitHub Pages ($(date -u +%Y-%m-%d))"
           AUTH_HEADER=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH_HEADER"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
             push --force "https://github.com/${GITHUB_REPOSITORY}.git" data
 

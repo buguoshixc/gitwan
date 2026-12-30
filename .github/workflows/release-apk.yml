@@ -15,6 +15,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
@@ -56,12 +60,24 @@ jobs:
             VERSION="${INPUT_TAG:-v1.0.0}"
           fi
           CLEAN_VERSION="${VERSION#v}"
-          if [[ "$CLEAN_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+          IS_PRERELEASE="false"
+          if [[ "$CLEAN_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.?([0-9]+))? ]]; then
             BUILD_NAME="$CLEAN_VERSION"
             MAJOR="${BASH_REMATCH[1]}"
             MINOR="${BASH_REMATCH[2]}"
             PATCH="${BASH_REMATCH[3]}"
-            BUILD_NUMBER=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
+            PRE_TYPE="${BASH_REMATCH[5]}"
+            PRE_NUM="${BASH_REMATCH[6]:-0}"
+            PRE_OFFSET=99
+            if [ -n "$PRE_TYPE" ]; then
+              IS_PRERELEASE="true"
+              case "$PRE_TYPE" in
+                alpha) PRE_OFFSET=$((1 + (10#$PRE_NUM % 28))) ;;
+                beta)  PRE_OFFSET=$((30 + (10#$PRE_NUM % 28))) ;;
+                rc)    PRE_OFFSET=$((60 + (10#$PRE_NUM % 38))) ;;
+              esac
+            fi
+            BUILD_NUMBER=$(((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH) * 100 + PRE_OFFSET))
             if [ "$BUILD_NUMBER" -lt 1 ]; then
               BUILD_NUMBER=1
             fi
@@ -72,6 +88,7 @@ jobs:
           echo "tag=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"
           echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies & verify quality gate
         working-directory: app
@@ -107,11 +124,16 @@ jobs:
           def esc(val: str) -> str:
               v = val.replace('\r', '').replace('\n', '')
               v = v.replace('\\', '\\\\')
-              if v.startswith(' '):
-                  v = '\\ ' + v[1:]
-              elif v.startswith('\t'):
-                  v = '\\t' + v[1:]
-              return v
+              v = v.replace('=', '\\=').replace(':', '\\:')
+              out = []
+              leading = True
+              for ch in v:
+                  if leading and ch in (' ', '\t'):
+                      out.append('\\ ' if ch == ' ' else '\\t')
+                  else:
+                      leading = False
+                      out.append(ch)
+              return ''.join(out)
 
           props = [
               f"storePassword={esc(os.environ['ANDROID_KEYSTORE_PASSWORD'])}",
@@ -178,6 +200,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
           files: |
             release-dist/*.apk

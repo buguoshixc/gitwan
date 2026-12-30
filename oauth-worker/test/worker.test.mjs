@@ -49,7 +49,7 @@ describe('OPTIONS preflight', () => {
 
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), DEFAULT_ORIGIN);
-    assert.equal(res.headers.get('Access-Control-Allow-Methods'), 'GET, POST, OPTIONS');
+    assert.equal(res.headers.get('Access-Control-Allow-Methods'), 'GET, HEAD, POST, OPTIONS');
     assert.equal(res.headers.get('Access-Control-Allow-Headers'), 'Content-Type, Accept');
     assert.equal(res.headers.get('Access-Control-Max-Age'), '86400');
     assert.equal(res.headers.get('Vary'), 'Origin');
@@ -98,6 +98,7 @@ describe('OPTIONS preflight', () => {
       'http://localhost:5173',
       'http://127.0.0.1:5173',
       'http://localhost:4173',
+      'http://127.0.0.1:4173',
     ]) {
       const deniedRes = await worker.fetch(
         new Request(`${WORKER_ORIGIN}/api/github/exchange`, {
@@ -588,5 +589,102 @@ describe('Unknown routes', () => {
       assert.equal(res.headers.get('Vary'), 'Origin');
       assert.equal(res.headers.get('Access-Control-Allow-Origin'), DEFAULT_ORIGIN);
     }
+  });
+});
+
+describe('v1.2 OAuth Worker Hardening', () => {
+  it('supports HEAD /health for uptime monitors', async () => {
+    const req = new Request(`${WORKER_ORIGIN}/health`, {
+      method: 'HEAD',
+      headers: { Origin: DEFAULT_ORIGIN },
+    });
+    const res = await worker.fetch(req, baseEnv());
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), '');
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), DEFAULT_ORIGIN);
+  });
+
+  it('rejects non-JSON Content-Type on POST /api/github/exchange with 415', async () => {
+    const res = await worker.fetch(
+      makeExchangeRequest({
+        headers: { 'Content-Type': 'text/plain' },
+      }),
+      baseEnv(),
+    );
+    assert.equal(res.status, 415);
+    assert.equal((await res.json()).error, 'unsupported_media_type');
+  });
+
+  it('rejects redirect_uri with credentials, query, hash, or disallowed path prefix', async () => {
+    for (const badUri of [
+      `${DEFAULT_ORIGIN}/gitwan/?foo=bar`,
+      `${DEFAULT_ORIGIN}/gitwan/#hash`,
+      'https://user:pass@buguoshixc.github.io/gitwan/',
+    ]) {
+      const res = await worker.fetch(
+        makeExchangeRequest({ body: JSON.stringify({ code: 'abc', redirect_uri: badUri }) }),
+        baseEnv(),
+      );
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, 'invalid_redirect_uri');
+    }
+
+    const wrongPathRes = await worker.fetch(
+      makeExchangeRequest({
+        body: JSON.stringify({ code: 'abc', redirect_uri: `${DEFAULT_ORIGIN}/other-repo/` }),
+      }),
+      baseEnv({ ALLOWED_REDIRECT_PATH_PREFIX: '/gitwan/' }),
+    );
+    assert.equal(wrongPathRes.status, 400);
+    assert.equal((await wrongPathRes.json()).error, 'redirect_uri_not_allowed');
+  });
+
+  it('aborts chunked ReadableStream bodies exceeding 8192 bytes without buffering full payload', async () => {
+    let chunksPulled = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        chunksPulled++;
+        controller.enqueue(new Uint8Array(4096).fill(65));
+        if (chunksPulled >= 10) controller.close();
+      },
+    });
+    const req = new Request(`${WORKER_ORIGIN}/api/github/exchange`, {
+      method: 'POST',
+      headers: {
+        Origin: DEFAULT_ORIGIN,
+        'Content-Type': 'application/json',
+      },
+      body: stream,
+      duplex: 'half',
+    });
+    const res = await worker.fetch(req, baseEnv());
+    assert.equal(res.status, 413);
+    assert.equal((await res.json()).error, 'payload_too_large');
+    assert.ok(chunksPulled <= 4, `expected early abort, pulled ${chunksPulled} chunks`);
+  });
+
+  it('forwards Retry-After on GitHub 429 and passes valid PKCE code_verifier', async () => {
+    let capturedBody = null;
+    globalThis.fetch = async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({ error: 'slow_down', error_description: 'Too many requests' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' } },
+      );
+    };
+    const verifier = 'a'.repeat(64);
+    const res = await worker.fetch(
+      makeExchangeRequest({
+        body: JSON.stringify({
+          code: 'abc',
+          redirect_uri: `${DEFAULT_ORIGIN}/gitwan/`,
+          code_verifier: verifier,
+        }),
+      }),
+      baseEnv(),
+    );
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get('Retry-After'), '30');
+    assert.equal(capturedBody.code_verifier, verifier);
   });
 });

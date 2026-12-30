@@ -73,7 +73,10 @@ jobs:
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          GITHUB_MODELS_ENDPOINT: ${{ vars.GITHUB_MODELS_ENDPOINT }}
+          GITHUB_MODELS_MODEL: ${{ vars.GITHUB_MODELS_MODEL }}
           PIPELINE_DATE: ${{ inputs.date }}
+          PIPELINE_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           DATA_BRANCH_EXISTS: ${{ steps.check-data-branch.outputs.exists }}
         run: |
           EXISTING_FLAG=""
@@ -84,7 +87,7 @@ jobs:
             fi
             EXISTING_FLAG="--existing-dir ../existing-data"
           fi
-          npm run run-pipeline -- --out-dir ../dist-data $EXISTING_FLAG
+          npm run run-pipeline -- --out-dir ../dist-data --site-url "$PIPELINE_SITE_URL" $EXISTING_FLAG
 
       - name: Build GitWan Web Edition overlay
         if: hashFiles('web/package.json') != ''
@@ -97,12 +100,19 @@ jobs:
           npm ci
           npm run build
           cp -r dist/. ../dist-data/
-          for extra in CNAME robots.txt; do
-            if [ -f "../existing-data/$extra" ]; then
-              cp "../existing-data/$extra" "../dist-data/$extra"
+          for extra in CNAME robots.txt .well-known; do
+            if [ -e "../existing-data/$extra" ] && [ ! -e "../dist-data/$extra" ]; then
+              cp -r "../existing-data/$extra" "../dist-data/$extra"
             fi
           done
           touch ../dist-data/.nojekyll
+
+      - name: Upload snapshot artifact for rollback safety
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitwan-data-snapshot-${{ github.run_number }}
+          path: dist-data
+          retention-days: 7
 
       - name: Publish static JSON to orphan data branch
         env:
@@ -118,6 +128,7 @@ jobs:
           git add -A
           git commit -m "chore(data): update daily GitWan static feed (${DATA_DATE})"
           AUTH_HEADER=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH_HEADER"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
             push --force "https://github.com/${GITHUB_REPOSITORY}.git" data
 

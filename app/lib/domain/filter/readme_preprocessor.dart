@@ -48,7 +48,7 @@ class ReadmePreprocessor {
   const ReadmePreprocessor._();
 
   static final RegExp _badgeHostPattern = RegExp(
-    r'(shields\.io|badgen\.net|codecov\.io|travis-ci|circleci|sonarcloud|codacy|snyk\.io|coveralls\.io|badge\.fury\.io|komarev\.com|visitor-badge|hits\.seeyoufarm|github\.com/[^/]+/[^/]+/actions/workflows/.+/badge|github\.com/[^/]+/[^/]+/workflows/.+/badge)',
+    r'(shields\.io|badgen\.net|codecov\.io|travis-ci|circleci|sonarcloud|codacy|snyk\.io|coveralls\.io|badge\.fury\.io|komarev\.com|visitor-badge|hits\.seeyoufarm|skills\.sh/b/|deepwiki\.com/badge|api\.producthunt\.com/widgets/embed-image|badge\.mcpx\.dev|smithery\.ai/badge|glama\.ai/mcp/servers/.+/badge|dcbadge\.(limes\.pink|vercel\.app)|wakatime\.com/badge|goreportcard\.com/badge|codetime\.dev/shield|vercel\.com/button|github\.com/[^/]+/[^/]+/actions/workflows/.+/badge|github\.com/[^/]+/[^/]+/workflows/.+/badge)',
     caseSensitive: false,
   );
 

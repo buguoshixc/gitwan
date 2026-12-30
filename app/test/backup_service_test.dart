@@ -52,6 +52,8 @@ void main() {
       await db.setReleasePinned('flutter/flutter', true);
       await db.setReleaseMuted('spam/repo', true);
       await db.setFollowedOwner('torvalds', true, synced: false);
+      await db.logActivity(repoId: 'Noisy/Project', eventType: 'hide');
+      await db.logActivity(repoId: 'astral-sh/uv', eventType: 'open');
 
       final exported = await GitWanBackupService.exportBackupJson(
         db: db,
@@ -75,6 +77,8 @@ void main() {
       expect(parsed['radarPinned'], ['flutter/flutter']);
       expect(parsed['radarMuted'], ['spam/repo']);
       expect(parsed['followedLogins'], ['torvalds']);
+      expect(parsed['hiddenRepoIds'], ['noisy/project']);
+      expect(await db.getReadRepoIds(), contains('astral-sh/uv'));
       expect(exported.contains('githubToken'), isFalse);
       expect(exported.contains('aiApiKey'), isFalse);
 
@@ -96,6 +100,7 @@ void main() {
       expect(restoredNote?.content, '极速替代 pip');
       expect(await freshDb.getReadLaterRepoIds(), ['openai/whisper']);
       expect(await freshDb.getFollowedLogins(), {'torvalds'});
+      expect(await freshDb.getHiddenRepoIds(), {'noisy/project'});
       expect(settingsNotifier.state.appTheme, AppThemeKind.dark);
       expect(settingsNotifier.state.customFeedUrl, 'https://example.com/feed');
       expect(settingsNotifier.state.subscribedStacks, ['ai', 'rust-sys']);

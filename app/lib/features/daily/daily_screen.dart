@@ -29,6 +29,7 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
   int _cachedTotal = 0;
   int _loadSeq = 0;
   String? _error;
+  Set<String> _readRepoIds = const {};
 
   @override
   void initState() {
@@ -59,11 +60,13 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
         return;
       }
       final briefing = await feedApi.fetchDaily(targetDate, forceRefresh: forceRefresh);
+      final readIds = await ref.read(appDatabaseProvider).getReadRepoIds();
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _manifest = manifest;
         _selectedDate = targetDate;
         _briefing = briefing;
+        _readRepoIds = readIds;
         _isLoading = false;
       });
     } catch (e) {
@@ -317,6 +320,9 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
 
     final briefing = _briefing!;
     final imageProxy = ref.watch(settingsProvider.select((s) => s.imageProxyTemplate));
+    final readCount = briefing.items.where((r) => _readRepoIds.contains(r.id.toLowerCase())).length;
+    final totalCount = briefing.items.length;
+    final readProgress = totalCount > 0 ? readCount / totalCount : 0.0;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 32),
@@ -382,6 +388,41 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
                   height: 1.55,
                 ),
               ),
+              if (totalCount > 0) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 14,
+                      color: readCount == totalCount ? palette.success : palette.accent,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '本期已读 $readCount / $totalCount',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: readCount == totalCount ? palette.success : palette.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: readProgress,
+                          minHeight: 5,
+                          backgroundColor: palette.chipBg,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            readCount == totalCount ? palette.success : palette.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -391,15 +432,22 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
         ...briefing.items.asMap().entries.map((entry) {
           final idx = entry.key;
           final repo = entry.value;
+          final isRead = _readRepoIds.contains(repo.id.toLowerCase());
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: _DailyBriefingCard(
               index: idx + 1,
               repo: repo,
+              isRead: isRead,
               imageProxy: imageProxy,
               onTap: () {
                 recordUserBehavior(ref, repoId: repo.id, eventType: 'open', topic: repo.primaryTopic);
                 ref.read(appDatabaseProvider).upsertRepos([repo]);
+                if (!isRead) {
+                  setState(() {
+                    _readRepoIds = {..._readRepoIds, repo.id.toLowerCase()};
+                  });
+                }
                 context.push('/repo', extra: repo);
               },
             ),
@@ -472,12 +520,14 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
 class _DailyBriefingCard extends StatelessWidget {
   final int index;
   final RepoItem repo;
+  final bool isRead;
   final String imageProxy;
   final VoidCallback onTap;
 
   const _DailyBriefingCard({
     required this.index,
     required this.repo,
+    required this.isRead,
     required this.imageProxy,
     required this.onTap,
   });
@@ -595,6 +645,23 @@ class _DailyBriefingCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (isRead)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: palette.success.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '✓ 已读',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.success,
+                            ),
+                          ),
+                        ),
                       if (repo.reFeatured)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

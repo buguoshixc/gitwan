@@ -736,6 +736,34 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((r) => r.read<String>('repo_id')).toList();
   }
 
+  Future<Set<String>> getReadRepoIds({int limit = 500}) async {
+    final rows = await customSelect(
+      'SELECT DISTINCT LOWER(repo_id) AS rid '
+      'FROM activity_events '
+      'WHERE event_type IN (?, ?) '
+      'ORDER BY created_at DESC '
+      'LIMIT ?',
+      variables: [
+        Variable.withString('open'),
+        Variable.withString('read_seconds'),
+        Variable.withInt(limit),
+      ],
+      readsFrom: {activityEvents},
+    ).get();
+    return rows.map((r) => r.read<String>('rid')).toSet();
+  }
+
+  Future<Set<String>> getHiddenRepoIds() async {
+    final rows = await customSelect(
+      'SELECT DISTINCT LOWER(repo_id) AS rid '
+      'FROM activity_events '
+      'WHERE event_type = ?',
+      variables: [Variable.withString('hide')],
+      readsFrom: {activityEvents},
+    ).get();
+    return rows.map((r) => r.read<String>('rid')).toSet();
+  }
+
   /// Periodically trims old activity events and expired non-manifest feed snapshots.
   Future<void> pruneOldData({int keepEventDays = 90, int keepSnapshotDays = 90}) async {
     final eventCutoff = DateTime.now().subtract(Duration(days: keepEventDays));

@@ -10,14 +10,14 @@
 
 ## ✨ 核心亮点
 
-- **零成本云端内容池 + 静态 RSS 2.0**：GitHub Actions 每日定时混合选品（Trending HTML 容错抓取 + GitHub Search 7d/30d 新仓 + 8 大内置技术栈），支持配置任意 OpenAI 兼容模型（`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`，如 DeepSeek / OpenRouter 等）批量洗稿；未配置密钥或上游异常时自动熔断并降级为精炼元数据，绝不断更。产物推送至 orphan `data` 分支并同步生成标准 **RSS 2.0 每日早报源（`feed.xml`）**。
-- **Web 在线版极客体验**：支持 GitHub OAuth 一键登录（Cloudflare Worker 代理）与 PAT 登录、URL 深链直达（`#/repo/owner/name`、`#/repo/owner/name/readme`、`#/daily/YYYY-MM-DD`）、Tab 保活切换、`Cmd/Ctrl+K` 极客命令面板与全键盘快捷键（`/`、`1-4`、`T`、`←→`、`?`）、本地 JSON 备份导入导出（自动剔除 Token 与 AI Key）、Obsidian/Notion 兼容的 Markdown 笔记导出与 PWA 安装。
-- **双列瀑布流发现 & 60 天滚动中文池**：消费按周分片的千级中文精编池，下拉「换一批」新批次顶部插入并以「上次看到这里」分割线分隔；进入实时英文搜索自动切「原仓极客卡」并在顶部提供手动「AI 批量翻中文」按钮，绝不后台偷跑 Token。
-- **精编每日开源早报**：14 天冷却去重（Star 翻倍豁免并标注 `🔥 热度再起`），含趋势速览、8~12 张精编项目大卡、往期日历回溯，以及底部 **「一键离线缓存本期 README」**（地铁无网精读）。
+- **零成本云端内容池 + 近 3 日聚合 RSS 2.0**：GitHub Actions 每日定时混合选品（Trending HTML 容错抓取 + GitHub Search 7d/30d 新仓 + 8 大内置技术栈）与智能封面提纯（自动屏蔽新型徽章/挂件并优先提权实拍截图与演示 GIF），支持配置任意 OpenAI 兼容模型（`LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`，如 DeepSeek / OpenRouter 等）批量洗稿；未配置密钥或上游异常时自动熔断并降级为精炼元数据，绝不断更。产物推送至 orphan `data` 分支并同步生成聚合近 3 日精选的标准 **RSS 2.0 每日早报源（`feed.xml`）**。
+- **Web 在线版极客体验**：支持 GitHub OAuth 一键登录（Cloudflare Worker 代理）与 PAT 登录、**项目对比台（Repo Compare，2~4 仓并排选型矩阵 + 协议友好度评估 + 一键导出 Markdown 对比表 + 按需 AI 选型决策建议）**、动态语言筛选与「不感兴趣」仓库屏蔽恢复、URL 深链直达（`#/repo/owner/name`、`#/repo/owner/name/readme`、`#/daily/YYYY-MM-DD`）、Tab 保活与路由按需懒加载、`Cmd/Ctrl+K` 极客命令面板与全键盘快捷键（`/`、`1-4`、`T`、`←→`、`?`）、本地浏览历史、跨端兼容的 JSON 备份导入导出（自动剔除 Token 与 AI Key）、Obsidian/Notion 兼容的 Markdown 笔记导出与离线优先 PWA。
+- **双列瀑布流发现 & 60 天滚动中文池**：消费按周分片的千级中文精编池，Web 与 Flutter 双端均支持「智能推荐 / 24h 飙升 / Star 最高」排序与「仅看实拍封面」筛选；下拉「换一批」新批次顶部插入并以「上次看到这里」分割线分隔；进入实时英文搜索自动切「原仓极客卡」并在顶部提供手动「AI 批量翻中文」按钮，绝不后台偷跑 Token。
+- **精编每日开源早报**：14 天冷却去重（Star 翻倍豁免并标注 `🔥 热度再起`），含趋势速览、双端同步的「本期已读进度条」、8~12 张精编项目大卡、往期日历回溯，以及底部 **「一键离线缓存本期 README」**（地铁无网精读）。
 - **两段式详情 + 原生 Markdown 沉浸阅读器**：
   - 图文详情页：多图轮播 + 手势缩放预览、真实 Star / Follow、本地稍后读 / 收藏夹 / 私密笔记分离、一键复制 **「Agent 安装提示词」**；
-  - 原生沉浸阅读器：自动探测仓库自带中文 README（`README_zh.md` / `README_CN.md` / 顶栏链接）一键切换、自动折叠 shields 徽章、按亮暗主题解析 `<picture>` 与 `#gh-dark-mode-only`/`#gh-light-mode-only` 双图、相对路径自动补全 raw URL、语法高亮代码块一键复制、浮动 TOC 目录、浅色/深色/护眼羊皮纸三套阅读主题、复杂 HTML 一键切 WebView 原文兜底。
-- **双轨订阅与 GraphQL Release 雷达**：8 大高活跃技术栈自由订阅 + 自定义/AI 频道；底层用 **GitHub GraphQL 别名批量查询**（单次 40~50 仓）追踪「置顶核心仓 + 最近 Star 前 60 活跃仓」正式版发布，默认过滤 `prerelease`/`draft`，支持单仓静默与 AI 升级亮点提炼。
+  - 原生沉浸阅读器：自动探测仓库自带中文 README（`README_zh.md` / `README_CN.md` / 顶栏链接）一键切换、自动折叠 shields/DeepWiki/ProductHunt/skills.sh 等徽章、按亮暗主题解析 `<picture>` 与 `#gh-dark-mode-only`/`#gh-light-mode-only` 双图、相对路径自动补全 raw URL、语法高亮代码块一键复制、浮动 TOC 目录、浅色/深色/护眼羊皮纸三套阅读主题、复杂 HTML 一键切 WebView 原文兜底。
+- **双轨订阅与 GraphQL Release 雷达**：8 大高活跃技术栈自由订阅 + 自定义/AI 频道；底层用 **GitHub GraphQL 别名批量查询**（单次 40~50 仓）追踪「置顶核心仓 + 最近 Star 前 60 活跃仓」正式版发布，默认过滤 `prerelease`/`draft`，支持未读计数提醒 / 仅看未读 / 全部标为已读、单仓静默与 AI 升级亮点提炼。
 - **GitHub Device Flow + PAT 双登录**：零后端设备码登录 + PAT 兜底，游客免登录可完整浏览静态池；登录后展示 API 剩余配额、同步真实 Star/Following，所有凭证均经 Android Keystore / iOS Keychain 硬件加密存储。
 - **4 大 OpenAI 兼容 AI 场景**：支持 DeepSeek / OpenAI / OpenRouter / 硅基流动 / 本地 Ollama 与任意自定义接口，内置每日 Token 预算控制、SSE 流式输出与系统提示词防注入声明：
   1. AI 自然语言探索；

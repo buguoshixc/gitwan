@@ -23,6 +23,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   final _scrollController = ScrollController();
 
   String _selectedChannel = 'recommend'; // recommend | trending | stackId | custom:<id>
+  String _sortMode = 'default'; // default | delta | stars
+  bool _visualOnly = false;
   bool _aiExploreMode = false;
   bool _isLoading = true;
   bool _isTranslatingBatch = false;
@@ -403,6 +405,19 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     }
   }
 
+  List<RepoItem> _applyViewSortAndFilter(List<RepoItem> list) {
+    var out = _visualOnly ? list.where((r) => r.hasCoverImage).toList() : List<RepoItem>.from(list);
+    if (_sortMode == 'delta') {
+      out.sort((a, b) {
+        final d = b.starsDelta24h.compareTo(a.starsDelta24h);
+        return d != 0 ? d : b.stars.compareTo(a.stars);
+      });
+    } else if (_sortMode == 'stars') {
+      out.sort((a, b) => b.stars.compareTo(a.stars));
+    }
+    return out;
+  }
+
   void _openRepo(RepoItem repo) {
     recordUserBehavior(ref, repoId: repo.id, eventType: 'open', topic: repo.primaryTopic);
     ref.read(appDatabaseProvider).upsertRepos([repo]);
@@ -590,6 +605,55 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               ),
             ),
 
+            // Quick Sort & Visual Cover Filter Strip (Web parity)
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  for (final opt in const [
+                    ('default', '智能推荐'),
+                    ('delta', '24h 飙升'),
+                    ('stars', 'Star 最高'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                      child: ChoiceChip(
+                        label: Text(opt.$2, style: const TextStyle(fontSize: 11)),
+                        selected: _sortMode == opt.$1,
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _sortMode = opt.$1);
+                        },
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    child: FilterChip(
+                      label: const Text('仅看实拍', style: TextStyle(fontSize: 11)),
+                      selected: _visualOnly,
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      avatar: Icon(
+                        Icons.image_outlined,
+                        size: 13,
+                        color: _visualOnly ? palette.accent : palette.inkMuted,
+                      ),
+                      onSelected: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _visualOnly = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
             // Notice banner + Manual "AI 批量翻中文" button for realtime search cards
             if (_statusNotice != null || hasUntranslatedRealtime)
               Container(
@@ -708,32 +772,62 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       );
     }
 
+    final visibleTop = _applyViewSortAndFilter(_topBatch);
+    final visiblePrev = _applyViewSortAndFilter(_previousBatch);
+
+    if (visibleTop.isEmpty && visiblePrev.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(28),
+        children: [
+          const SizedBox(height: 60),
+          Icon(Icons.filter_alt_off_rounded, size: 44, color: palette.inkMuted),
+          const SizedBox(height: 10),
+          Text(
+            '当前筛选条件下暂无匹配项目',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: palette.inkMuted),
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: FilledButton.tonal(
+              onPressed: () => setState(() {
+                _visualOnly = false;
+                _sortMode = 'default';
+              }),
+              child: const Text('重置筛选条件'),
+            ),
+          ),
+        ],
+      );
+    }
+
     return CustomScrollView(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-          sliver: SliverMasonryGrid.count(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childCount: _topBatch.length,
-            itemBuilder: (context, index) {
-              final repo = _topBatch[index];
-              return RepoMasonryCard(
-                repo: repo,
-                onTap: () => _openRepo(repo),
-                onTopicTap: (topic) {
-                  if (topic == '热度再起') return;
-                  _searchController.text = '#$topic';
-                  _runSearch('#$topic');
-                },
-              );
-            },
+        if (visibleTop.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            sliver: SliverMasonryGrid.count(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childCount: visibleTop.length,
+              itemBuilder: (context, index) {
+                final repo = visibleTop[index];
+                return RepoMasonryCard(
+                  repo: repo,
+                  onTap: () => _openRepo(repo),
+                  onTopicTap: (topic) {
+                    if (topic == '热度再起') return;
+                    _searchController.text = '#$topic';
+                    _runSearch('#$topic');
+                  },
+                );
+              },
+            ),
           ),
-        ),
-        if (_previousBatch.isNotEmpty) ...[
+        if (visiblePrev.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -769,9 +863,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               crossAxisCount: 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childCount: _previousBatch.length,
+              childCount: visiblePrev.length,
               itemBuilder: (context, index) {
-                final repo = _previousBatch[index];
+                final repo = visiblePrev[index];
                 return RepoMasonryCard(
                   repo: repo,
                   enableHero: false,

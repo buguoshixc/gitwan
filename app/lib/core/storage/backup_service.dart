@@ -139,6 +139,10 @@ class GitWanBackupService {
       (await db.getFollowedLogins()).toList(),
       lowercaseAll: true,
     );
+    final hiddenRepoIds = _dedupeStrings(
+      (await db.getHiddenRepoIds()).toList(),
+      lowercaseAll: true,
+    );
 
     final safeSettings = <String, dynamic>{
       'theme': _themeToString(settings.appTheme),
@@ -164,7 +168,7 @@ class GitWanBackupService {
       'subscribedStacks': _dedupeStrings(settings.subscribedStacks),
       'radarPinned': radarPinned,
       'radarMuted': radarMuted,
-      'hiddenRepoIds': const <String>[],
+      'hiddenRepoIds': hiddenRepoIds,
       'blockedTopics': _dedupeStrings(settings.blockedInterestTopics),
       'followedLogins': followedLogins,
       'settings': safeSettings,
@@ -291,6 +295,12 @@ class GitWanBackupService {
     }
     for (final login in _dedupeStrings(decoded['followedLogins'], lowercaseAll: true)) {
       await db.setFollowedOwner(login, true, synced: false);
+    }
+    final existingHidden = await db.getHiddenRepoIds();
+    for (final rid in _dedupeStrings(decoded['hiddenRepoIds'], lowercaseAll: true)) {
+      if (!existingHidden.contains(rid)) {
+        await db.logActivity(repoId: rid, eventType: 'hide');
+      }
     }
 
     // 6. Safe Settings (never touches tokens / keys)

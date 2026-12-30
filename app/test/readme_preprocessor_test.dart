@@ -213,5 +213,28 @@ Body text.
       expect(result.foldedBadges, isEmpty);
       expect(result.toc.map((h) => h.title), ['Real Section']);
     });
+
+    test('folds modern 2025-2026 badge domains such as skills.sh, deepwiki, and producthunt', () {
+      const md = '''
+# Modern Agent Tool
+![Skills](https://skills.sh/b/mattpocock/skills)
+![DeepWiki](https://deepwiki.com/badge.svg)
+![PH](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1)
+![Glama](https://glama.ai/mcp/servers/demo/badge)
+
+## Features
+Works great.
+''';
+      final result = ReadmePreprocessor.process(
+        rawMarkdown: md,
+        owner: 'acme',
+        repo: 'demo',
+        defaultBranch: 'main',
+        isDark: true,
+      );
+      expect(result.foldedBadges.length, greaterThanOrEqualTo(4));
+      expect(result.cleanedMarkdown, isNot(contains('skills.sh/b/')));
+      expect(result.cleanedMarkdown, contains('Works great.'));
+    });
   });
 }

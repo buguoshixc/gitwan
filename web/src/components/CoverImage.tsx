@@ -5,6 +5,37 @@ const STALL_TIMEOUT_MS = 6000;
 /** Images this much wider than their frame are letterboxed instead of cropped. */
 const WIDE_RATIO_THRESHOLD = 1.45;
 
+// One shared IntersectionObserver for every cover card avoids creating dozens of native observers
+const intersectionCallbacks = new Map<Element, () => void>();
+let sharedIntersectionObserver: IntersectionObserver | null = null;
+
+function observeShared(element: Element, callback: () => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    return () => undefined;
+  }
+  if (!sharedIntersectionObserver) {
+    sharedIntersectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const cb = intersectionCallbacks.get(entry.target);
+          if (!cb) continue;
+          intersectionCallbacks.delete(entry.target);
+          sharedIntersectionObserver?.unobserve(entry.target);
+          cb();
+        }
+      },
+      { rootMargin: '200px 0px' },
+    );
+  }
+  intersectionCallbacks.set(element, callback);
+  sharedIntersectionObserver.observe(element);
+  return () => {
+    intersectionCallbacks.delete(element);
+    sharedIntersectionObserver?.unobserve(element);
+  };
+}
+
 /**
  * Remote cover image with a graceful lifecycle:
  * - renders `fallback` (e.g. a GeekPoster) underneath while loading, then cross-fades the image in;
@@ -73,18 +104,13 @@ export function CoverImage({
     }
 
     let timer: number | undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (timer === undefined && entries.some((entry) => entry.isIntersecting)) {
-          timer = window.setTimeout(fail, STALL_TIMEOUT_MS);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '200px 0px' },
-    );
-    observer.observe(img);
+    const stopObserving = observeShared(img, () => {
+      if (timer === undefined) {
+        timer = window.setTimeout(fail, STALL_TIMEOUT_MS);
+      }
+    });
     return () => {
-      observer.disconnect();
+      stopObserving();
       if (timer !== undefined) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

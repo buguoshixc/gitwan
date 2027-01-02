@@ -18,6 +18,7 @@ import {
   Sparkles,
   Star,
   StickyNote,
+  Tag,
   Terminal,
   UserCheck,
   UserPlus,
@@ -38,6 +39,7 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { aiComplete } from '../lib/aiClient';
 import { fetchOwnerRepos } from '../lib/githubApi';
 import { buildShareUrl } from '../lib/router';
+import { getMaintenancePulse, isNewStarRepo } from '../lib/repoInsights';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
 
@@ -68,6 +70,9 @@ export function RepoDetailModal() {
     toggleRepoInCollection,
     getRepoNote,
     saveNote,
+    getRepoTags,
+    addRepoTag,
+    removeRepoTag,
     settings,
     githubToken,
     getAiRuntimeConfig,
@@ -86,6 +91,7 @@ export function RepoDetailModal() {
   const [noteDraft, setNoteDraft] = useState('');
   const [showCollectionPicker, setShowCollectionPicker] = useState(false);
   const [newColName, setNewColName] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
   const [ownerReposState, setOwnerReposState] = useState<{ repoId: string; items: RepoItem[] } | null>(null);
   const [loadingOwnerRepos, setLoadingOwnerRepos] = useState(false);
 
@@ -97,11 +103,13 @@ export function RepoDetailModal() {
   const copyTimerRef = useRef<number | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
 
   const repo = activeDetailRepo;
   activeRepoIdRef.current = repo?.id ?? null;
 
   useFocusTrap(dialogRef, Boolean(repo && !activeReaderRepo && !lightboxOpen), true);
+  useFocusTrap(lightboxRef, Boolean(repo && lightboxOpen), true);
 
   const allImages = useMemo(() => {
     if (!repo) return [];
@@ -138,6 +146,7 @@ export function RepoDetailModal() {
     setShowNoteEditor(false);
     setShowCollectionPicker(false);
     setNewColName('');
+    setTagDraft('');
     setOwnerReposState(null);
     setLoadingOwnerRepos(false);
     setNoteDraft(repo ? (getRepoNote(repo.id)?.content ?? '') : '');
@@ -206,6 +215,10 @@ export function RepoDetailModal() {
     : '';
   const avatarUrl = !avatarFailed && isSafeHttpUrl(rawAvatarUrl) ? rawAvatarUrl : '';
   const safeRepoUrl = isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : null;
+  const safeHomepageUrl = repo.homepage && isSafeHttpUrl(repo.homepage) ? repo.homepage : null;
+  const maintenancePulse = getMaintenancePulse(repo.pushedAt);
+  const risingStar = isNewStarRepo(repo.createdAt);
+  const repoTags = getRepoTags(repo.id);
   const aiBrief = aiBriefState?.repoId === repo.id ? aiBriefState.content : null;
   const ownerRepos = ownerReposState?.repoId === repo.id ? ownerReposState.items : null;
 
@@ -554,6 +567,61 @@ export function RepoDetailModal() {
                 更新于 {formatRelativeDate(repo.pushedAt)}
               </span>
             )}
+            {maintenancePulse.level !== 'unknown' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1"
+                style={{
+                  backgroundColor: 'var(--gw-chip-bg)',
+                  color:
+                    maintenancePulse.level === 'active'
+                      ? 'var(--gw-success)'
+                      : maintenancePulse.level === 'maintained'
+                        ? 'var(--gw-warning, #D97706)'
+                        : 'var(--gw-ink-muted)',
+                }}
+                title={
+                  maintenancePulse.days !== null
+                    ? `最近一次推送在 ${maintenancePulse.days} 天前`
+                    : undefined
+                }
+              >
+                {maintenancePulse.emoji} {maintenancePulse.label}
+              </span>
+            )}
+            {risingStar && (
+              <span
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                  color: '#D97706',
+                }}
+              >
+                🌟 新星项目
+              </span>
+            )}
+            {typeof repo.openIssues === 'number' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1"
+                style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-secondary)' }}
+              >
+                {formatCompactNumber(repo.openIssues)} Open Issues
+              </span>
+            )}
+            {safeHomepageUrl && (
+              <a
+                href={safeHomepageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--gw-accent-soft)',
+                  color: 'var(--gw-accent)',
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                官网 / 演示
+              </a>
+            )}
           </div>
 
           {/* Highlights */}
@@ -592,6 +660,70 @@ export function RepoDetailModal() {
               ))}
             </div>
           )}
+
+          {/* Per-repo Custom Tags */}
+          <div className="mt-4">
+            <div
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-bold"
+              style={{ color: 'var(--gw-ink-muted)' }}
+            >
+              <Tag className="h-3.5 w-3.5" />
+              自定义标签（最多 8 个，支持备份与 Markdown 导出）
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {repoTags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
+                >
+                  #{tag}
+                  <button
+                    type="button"
+                    onClick={() => removeRepoTag(repo.id, tag)}
+                    aria-label={`移除标签 ${tag}`}
+                    title={`移除标签 #${tag}`}
+                    className="rounded p-0.5 hover:opacity-70"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              <form
+                className="inline-flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!tagDraft.trim()) return;
+                  addRepoTag(repo.id, tagDraft);
+                  setTagDraft('');
+                }}
+              >
+                <input
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  maxLength={24}
+                  placeholder="添加 #标签"
+                  aria-label="添加自定义标签"
+                  className="w-28 rounded-lg border px-2 py-1 text-xs outline-none"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-primary)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg border px-2 py-1 text-xs font-bold"
+                  style={{ borderColor: 'var(--gw-accent)', color: 'var(--gw-accent)' }}
+                >
+                  添加
+                </button>
+              </form>
+            </div>
+          </div>
 
           {/* Action Toolbar */}
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -977,6 +1109,7 @@ export function RepoDetailModal() {
       {/* Lightbox preview (sibling outside backdrop so clicks never dismiss RepoDetailModal) */}
       {lightboxOpen && currentImage && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-label="图片放大预览"

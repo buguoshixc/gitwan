@@ -1,9 +1,10 @@
-/* GitWan Web Edition — Offline-First PWA Service Worker (v3) */
-const SHELL_CACHE = 'gitwan-shell-v3';
-const DATA_CACHE = 'gitwan-data-v3';
+/* GitWan Web Edition — Offline-First PWA Service Worker (v4) */
+const SHELL_CACHE = 'gitwan-shell-v4';
+const DATA_CACHE = 'gitwan-data-v4';
 const ACTIVE_CACHES = [SHELL_CACHE, DATA_CACHE];
 const MAX_SHELL_ENTRIES = 60;
 const MAX_DATA_ENTRIES = 50;
+const NETWORK_TIMEOUT_MS = 3500;
 
 const STATIC_SHELL_URLS = ['./', './index.html', './favicon.svg', './manifest.webmanifest'];
 
@@ -44,28 +45,48 @@ function isStaticDataRequest(url) {
   return (
     path.endsWith('/manifest.json') ||
     path.endsWith('/feed.xml') ||
+    path.endsWith('/feed.json') ||
+    path.endsWith('/feeds.opml') ||
     path.includes('/daily/') ||
     path.includes('/channels/') ||
     path.includes('/feed/')
   );
 }
 
-async function trimCache(cache, maxEntries) {
-  try {
-    const keys = await cache.keys();
-    if (keys.length <= maxEntries) return;
-    const overflow = keys.length - maxEntries;
-    await Promise.all(keys.slice(0, overflow).map((k) => cache.delete(k)));
-  } catch {
-    // Best-effort cache pruning
-  }
+function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(request, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+// Serialize cache pruning per cache name so concurrent puts never race index reads/deletes
+const trimChains = new Map();
+
+function trimCache(cache, cacheName, maxEntries) {
+  const previous = trimChains.get(cacheName) || Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      try {
+        const keys = await cache.keys();
+        if (keys.length <= maxEntries) return;
+        const overflow = keys.length - maxEntries;
+        await Promise.all(keys.slice(0, overflow).map((k) => cache.delete(k)));
+      } catch {
+        // Best-effort cache pruning
+      }
+    })
+    .catch(() => undefined);
+  trimChains.set(cacheName, next);
+  return next;
 }
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(STATIC_SHELL_URLS).catch(() => undefined))
+      .then((cache) => Promise.allSettled(STATIC_SHELL_URLS.map((url) => cache.add(url))))
+      .catch(() => undefined)
       .then(() => self.skipWaiting()),
   );
 });
@@ -105,7 +126,7 @@ self.addEventListener('fetch', (event) => {
         if (fresh && fresh.ok && fresh.type === 'basic') {
           cache
             .put(req, fresh.clone())
-            .then(() => trimCache(cache, MAX_SHELL_ENTRIES))
+            .then(() => trimCache(cache, SHELL_CACHE, MAX_SHELL_ENTRIES))
             .catch(() => undefined);
         }
         return fresh;
@@ -119,7 +140,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
-        const networkPromise = fetch(req)
+        const networkPromise = fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
           .then((fresh) => {
             if (fresh && fresh.ok && fresh.type === 'basic') {
               cache.put(req, fresh.clone()).catch(() => undefined);
@@ -133,12 +154,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell HTML navigations: Network-First with cached shell fallback
+  // App shell HTML navigations: Network-First with 3.5s timeout and cached shell fallback
   if (req.mode === 'navigate' && url.origin === self.location.origin) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         try {
-          const fresh = await fetch(req);
+          const fresh = await fetchWithTimeout(req, NETWORK_TIMEOUT_MS);
           if (fresh && fresh.ok) {
             cache.put('./index.html', fresh.clone()).catch(() => undefined);
           }
@@ -151,7 +172,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static JSON / RSS feed data (same-origin Pages or jsDelivr): Network-First with bounded cache fallback
+  // Static JSON / RSS feed data (same-origin Pages or jsDelivr): Network-First with 3.5s timeout + cache fallback
   if (
     isStaticDataRequest(url) &&
     (url.origin === self.location.origin || url.hostname.toLowerCase() === 'cdn.jsdelivr.net')
@@ -159,11 +180,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
         try {
-          const fresh = await fetch(req);
+          const fresh = await fetchWithTimeout(req, NETWORK_TIMEOUT_MS);
           if (fresh && fresh.ok) {
             cache
               .put(req, fresh.clone())
-              .then(() => trimCache(cache, MAX_DATA_ENTRIES))
+              .then(() => trimCache(cache, DATA_CACHE, MAX_DATA_ENTRIES))
               .catch(() => undefined);
           }
           return fresh;

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   DownloadCloud,
   Flame,
   GitCompareArrows,
@@ -20,6 +21,7 @@ import { fetchReadmeWithChineseProbe } from '../lib/githubApi';
 import { buildShareUrl } from '../lib/router';
 import { isSafeHttpUrl } from '../lib/urlSafety';
 import { fetchDailyBriefing, fetchManifest } from '../lib/staticFeedApi';
+import { buildDailyMarkdownDigest } from '../lib/exporters';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from '../components/GeekPoster';
 import { CoverImage } from '../components/CoverImage';
@@ -199,6 +201,17 @@ export function DailyPage() {
     }
   };
 
+  const handleCopyDailyMarkdown = async () => {
+    if (!briefing) return;
+    const md = buildDailyMarkdownDigest(briefing, selectedDate || briefing.date);
+    try {
+      await navigator.clipboard.writeText(md);
+      showToast('已复制本期早报 Markdown 简报', 'success');
+    } catch {
+      showToast('复制失败，请检查浏览器剪贴板权限', 'error');
+    }
+  };
+
   const handleOfflineCacheAll = async () => {
     if (briefingItems.length === 0 || cachingOffline || loading) return;
     const session = ++cacheSessionRef.current;
@@ -206,6 +219,8 @@ export function DailyPage() {
     setCachedProgress({ done: 0, total: briefingItems.length });
     let okCount = 0;
     let skippedCount = 0;
+    let evictedCount = 0;
+    let failedCount = 0;
 
     for (let i = 0; i < briefingItems.length; i++) {
       if (cacheSessionRef.current !== session || !mountedRef.current) return;
@@ -224,14 +239,19 @@ export function DailyPage() {
           token: githubToken,
         });
         if (cacheSessionRef.current !== session || !mountedRef.current) return;
-        saveOfflineReadme({
+        const result = saveOfflineReadme({
           repoId: repo.id,
           originalMarkdown: res.originalMarkdown,
           chineseMarkdown: res.chineseMarkdown,
           chineseFilePath: res.chineseFilePath,
           cachedAt: Date.now(),
         });
-        okCount++;
+        if (result.saved) {
+          okCount++;
+          evictedCount += result.evictedCount;
+        } else {
+          failedCount++;
+        }
       } catch {
         // continue caching remaining items
       }
@@ -244,12 +264,14 @@ export function DailyPage() {
     const tone =
       okCount === 0 ? 'error' : okCount < briefingItems.length ? 'info' : 'success';
     const newlyCached = okCount - skippedCount;
+    const evictedText = evictedCount > 0 ? `；已自动淘汰 ${evictedCount} 篇最旧离线缓存` : '';
+    const failedText = failedCount > 0 ? `，${failedCount} 篇保存失败` : '';
     showToast(
       okCount === 0
         ? '本期 README 缓存失败，请检查网络连接或配置 GitHub PAT 后重试'
         : skippedCount === briefingItems.length
           ? `本期 ${briefingItems.length} 篇 README 均已在本地离线缓存`
-          : `已新缓存 ${newlyCached} 篇（共 ${okCount} / ${briefingItems.length} 篇可离线精读）`,
+          : `已新缓存 ${newlyCached} 篇（共 ${okCount} / ${briefingItems.length} 篇可离线精读）${evictedText}${failedText}`,
       tone,
     );
   };
@@ -350,6 +372,19 @@ export function DailyPage() {
               aria-label="复制本期早报分享链接"
             >
               <Link2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!briefing}
+              onClick={() => void handleCopyDailyMarkdown()}
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+              title="复制早报 Markdown"
+              aria-label="复制早报 Markdown"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">复制早报 Markdown</span>
             </button>
 
             <a

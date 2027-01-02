@@ -18,6 +18,7 @@ import type { ActiveTab, ThemeKind } from './types/gitwan';
 import { REPO_GITHUB_URL, REPO_RELEASES_URL, rewriteImageUrl } from './lib/constants';
 import { isSafeHttpUrl } from './lib/urlSafety';
 import { AppProvider, useApp } from './context/AppContext';
+import { ToastProvider, useToastState } from './context/ToastContext';
 import { AppLogo } from './components/AppLogo';
 import { CompareTray } from './components/CompareTray';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -82,6 +83,41 @@ function isEditableElement(target: EventTarget | null): boolean {
   return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
 }
 
+function ToastViewport() {
+  const toasts = useToastState();
+  const { compareRepos, compareModalOpen, activeReaderRepo } = useApp();
+  if (toasts.length === 0) return null;
+  return (
+    <div
+      aria-live="polite"
+      className={`pointer-events-none fixed right-4 left-4 z-[70] flex flex-col items-end gap-2 md:right-auto md:left-5 md:items-start ${
+        compareRepos.length > 0 && !compareModalOpen && !activeReaderRepo
+          ? 'bottom-36 md:bottom-20'
+          : 'bottom-20 md:bottom-5'
+      }`}
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className="w-full max-w-sm rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg backdrop-blur-md sm:w-auto"
+          style={{
+            backgroundColor: 'var(--gw-card)',
+            borderColor:
+              t.tone === 'error'
+                ? 'var(--gw-danger)'
+                : t.tone === 'success'
+                  ? 'var(--gw-success)'
+                  : 'var(--gw-accent)',
+            color: 'var(--gw-ink-primary)',
+          }}
+        >
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function AppShell() {
   const {
     activeTab,
@@ -95,13 +131,11 @@ function AppShell() {
     startGitHubOAuth,
     activeDetailRepo,
     activeReaderRepo,
-    compareRepos,
     compareModalOpen,
     cachedReleases,
     mutedRadarRepos,
     isReleaseRead,
     showToast,
-    toasts,
   } = useApp();
 
   const unreadRadarCount = cachedReleases.reduce((count, rel) => {
@@ -580,36 +614,8 @@ function AppShell() {
         </Suspense>
       )}
 
-      {/* Toast Stack */}
-      {toasts.length > 0 && (
-        <div
-          aria-live="polite"
-          className={`pointer-events-none fixed right-4 left-4 z-[70] flex flex-col items-end gap-2 md:right-auto md:left-5 md:items-start ${
-            compareRepos.length > 0 && !compareModalOpen && !activeReaderRepo
-              ? 'bottom-36 md:bottom-20'
-              : 'bottom-20 md:bottom-5'
-          }`}
-        >
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className="w-full max-w-sm rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg backdrop-blur-md sm:w-auto"
-              style={{
-                backgroundColor: 'var(--gw-card)',
-                borderColor:
-                  t.tone === 'error'
-                    ? 'var(--gw-danger)'
-                    : t.tone === 'success'
-                      ? 'var(--gw-success)'
-                      : 'var(--gw-accent)',
-                color: 'var(--gw-ink-primary)',
-              }}
-            >
-              {t.message}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Toast Stack (isolated so transient toasts never re-render AppShell/pages) */}
+      <ToastViewport />
     </div>
   );
 }
@@ -617,9 +623,11 @@ function AppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppProvider>
-        <AppShell />
-      </AppProvider>
+      <ToastProvider>
+        <AppProvider>
+          <AppShell />
+        </AppProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 }

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   GitCompareArrows,
   GitFork,
+  Link2,
   Loader2,
   Scale,
   Sparkles,
@@ -28,6 +29,8 @@ import { analyzeRepoComparison, buildComparisonMarkdown } from '../lib/compare';
 import { aiComplete } from '../lib/aiClient';
 import { isSafeHttpUrl, sanitizeRichHtml } from '../lib/safeHtml';
 import { useFocusTrap } from '../lib/useFocusTrap';
+import { buildShareUrl } from '../lib/router';
+import { getMaintenancePulse, isNewStarRepo } from '../lib/repoInsights';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from './GeekPoster';
 import { CoverImage } from './CoverImage';
@@ -51,6 +54,7 @@ export function RepoCompareModal() {
   } = useApp();
 
   const [copiedMd, setCopiedMd] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [aiVerdict, setAiVerdict] = useState<{ key: string; content: string } | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -107,6 +111,19 @@ export function RepoCompareModal() {
       window.setTimeout(() => setCopiedMd(false), 2000);
     } catch {
       showToast('复制失败，请检查浏览器剪贴板权限', 'error');
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    const ids = compareRepos.map((r) => encodeURIComponent(r.id)).join(',');
+    const shareUrl = buildShareUrl(`compare?repos=${ids}`);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      showToast('已复制对比分享链接，打开即可自动还原对比台', 'success');
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      showToast(`分享链接：${shareUrl}`, 'info');
     }
   };
 
@@ -217,6 +234,20 @@ export function RepoCompareModal() {
 
             <button
               type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-primary)' }}
+            >
+              {copiedLink ? (
+                <Check className="h-3.5 w-3.5" style={{ color: 'var(--gw-success)' }} />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              {copiedLink ? '已复制链接' : '复制对比分享链接'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleAiCompare()}
               disabled={loadingAi || compareRepos.length < 2}
               className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
@@ -317,6 +348,10 @@ export function RepoCompareModal() {
                         : '';
                     const safeCover = isSafeHttpUrl(coverUrl) ? coverUrl : '';
                     const starred = starredIds.has(repo.id);
+                    const pulse = getMaintenancePulse(repo.pushedAt);
+                    const risingStar = isNewStarRepo(repo.createdAt);
+                    const safeHomepage =
+                      repo.homepage && isSafeHttpUrl(repo.homepage) ? repo.homepage : null;
                     return (
                       <th
                         key={repo.id}
@@ -344,6 +379,17 @@ export function RepoCompareModal() {
                             >
                               {repo.name}
                             </div>
+                            {risingStar && (
+                              <span
+                                className="mt-1 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                                  color: '#D97706',
+                                }}
+                              >
+                                🌟 新星项目
+                              </span>
+                            )}
                           </button>
                           <button
                             type="button"
@@ -354,6 +400,51 @@ export function RepoCompareModal() {
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
+                          {pulse.level !== 'unknown' && (
+                            <span
+                              className="rounded-md px-1.5 py-0.5"
+                              style={{
+                                backgroundColor: 'var(--gw-chip-bg)',
+                                color:
+                                  pulse.level === 'active'
+                                    ? 'var(--gw-success)'
+                                    : pulse.level === 'maintained'
+                                      ? 'var(--gw-warning, #D97706)'
+                                      : 'var(--gw-ink-muted)',
+                              }}
+                            >
+                              {pulse.emoji} {pulse.label}
+                            </span>
+                          )}
+                          {typeof repo.openIssues === 'number' && (
+                            <span
+                              className="rounded-md px-1.5 py-0.5"
+                              style={{
+                                backgroundColor: 'var(--gw-chip-bg)',
+                                color: 'var(--gw-ink-secondary)',
+                              }}
+                            >
+                              {formatCompactNumber(repo.openIssues)} Issues
+                            </span>
+                          )}
+                          {safeHomepage && (
+                            <a
+                              href={safeHomepage}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5"
+                              style={{
+                                backgroundColor: 'var(--gw-accent-soft)',
+                                color: 'var(--gw-accent)',
+                              }}
+                            >
+                              <ExternalLink className="h-2.5 w-2.5" />
+                              官网 / 演示
+                            </a>
+                          )}
                         </div>
 
                         <div
@@ -499,6 +590,18 @@ export function RepoCompareModal() {
                           <span style={{ color: 'var(--gw-ink-muted)' }}>
                             {repo.pushedAt ? `更新于 ${formatRelativeDate(repo.pushedAt)}` : '更新时间未知'}
                           </span>
+                          {(() => {
+                            const pulse = getMaintenancePulse(repo.pushedAt);
+                            if (pulse.level === 'unknown') return null;
+                            return (
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                                style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-secondary)' }}
+                              >
+                                {pulse.emoji} {pulse.label}
+                              </span>
+                            );
+                          })()}
                           {isFreshWinner && (
                             <span
                               className="rounded px-1.5 py-0.5 text-[10px] font-bold"

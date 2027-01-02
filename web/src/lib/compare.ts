@@ -1,5 +1,6 @@
 import type { RepoItem } from '../types/gitwan';
 import { formatCompactNumber, formatRelativeDate } from './constants';
+import { isSafeHttpUrl } from './urlSafety';
 
 export const MAX_COMPARE_REPOS = 4;
 
@@ -145,7 +146,13 @@ function escapeMdCell(value: string): string {
 export function buildComparisonMarkdown(repos: RepoItem[]): string {
   if (repos.length === 0) return '';
   const analysis = analyzeRepoComparison(repos);
-  const headers = ['维度', ...repos.map((r) => `[${r.id}](${r.htmlUrl})`)];
+  const headers = [
+    '维度',
+    ...repos.map((r) => {
+      const safeUrl = isSafeHttpUrl(r.htmlUrl) ? r.htmlUrl : `https://github.com/${r.id}`;
+      return `[${r.id}](${safeUrl})`;
+    }),
+  ];
   const sep = ['---', ...repos.map(() => '---')];
 
   const rows: string[][] = [

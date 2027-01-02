@@ -215,7 +215,8 @@ export async function aiComplete(
     body.response_format = { type: 'json_object' };
   }
 
-  const timed = createTimedController(params.signal, params.timeoutMs ?? DEFAULT_COMPLETE_TIMEOUT_MS);
+  const completeTimeoutMs = params.timeoutMs ?? DEFAULT_COMPLETE_TIMEOUT_MS;
+  const timed = createTimedController(params.signal, completeTimeoutMs);
   let res: Response;
   try {
     res = await fetch(prep.endpoint, {
@@ -224,16 +225,23 @@ export async function aiComplete(
       body: JSON.stringify(body),
       signal: timed.signal,
     });
-    // Retry once without response_format when provider rejects json_object mode (HTTP 400 / 422)
+    // Retry once without response_format only when provider explicitly rejects JSON response_format/schema
     if (params.jsonMode && (res.status === 400 || res.status === 422)) {
-      const retryBody = { ...body };
-      delete retryBody.response_format;
-      res = await fetch(prep.endpoint, {
-        method: 'POST',
-        headers: prep.headers,
-        body: JSON.stringify(retryBody),
-        signal: timed.signal,
-      });
+      const errText = await res.text().catch(() => '');
+      if (/response_format|json_object|json_schema|json mode|schema/i.test(errText)) {
+        const retryBody = { ...body };
+        delete retryBody.response_format;
+        // Give the fallback attempt a fresh timeout budget instead of reusing the exhausted one
+        timed.resetTimer(completeTimeoutMs);
+        res = await fetch(prep.endpoint, {
+          method: 'POST',
+          headers: prep.headers,
+          body: JSON.stringify(retryBody),
+          signal: timed.signal,
+        });
+      } else {
+        throw new Error(`AI 请求失败 (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+      }
     }
   } catch (err) {
     timed.cleanup();
@@ -337,10 +345,18 @@ export async function* aiStreamChat(
         throw new Error(`AI 服务返回错误: ${apiError.slice(0, 160)}`);
       }
       const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
-      const first = choices[0] as { message?: { content?: unknown } } | undefined;
+      const first = choices[0] as
+        | { message?: { content?: unknown; reasoning_content?: unknown } }
+        | undefined;
       const fullContent = String(first?.message?.content ?? '');
+      const reasoningText =
+        typeof first?.message?.reasoning_content === 'string'
+          ? first.message.reasoning_content
+          : '';
       const usage = parsed.usage as { total_tokens?: unknown } | undefined;
-      const tokens = Number(usage?.total_tokens) || Math.ceil((inputChars + fullContent.length) / 2.6);
+      const tokens =
+        Number(usage?.total_tokens) ||
+        Math.ceil((inputChars + fullContent.length + reasoningText.length) / 2.6);
       recordTokenUsage(cfg, tokens);
       if (fullContent) {
         yield fullContent;
@@ -355,10 +371,13 @@ export async function* aiStreamChat(
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
   let outputChars = 0;
+  let reasoningChars = 0;
   let serverTotalTokens: number | null = null;
   let tokensRecorded = false;
 
-  const parseSseLine = (rawLine: string): { delta?: string; done?: boolean } => {
+  const parseSseLine = (
+    rawLine: string,
+  ): { delta?: string; reasoningChars?: number; done?: boolean } => {
     const line = rawLine.trim();
     if (!line.startsWith('data:')) return {};
     const payload = line.slice(5).trim();
@@ -376,18 +395,22 @@ export async function* aiStreamChat(
       throw new Error(`AI 流式响应错误: ${apiError.slice(0, 160)}`);
     }
     const obj = parsed as {
-      choices?: Array<{ delta?: { content?: unknown } }>;
+      choices?: Array<{ delta?: { content?: unknown; reasoning_content?: unknown } }>;
       usage?: { total_tokens?: unknown };
     };
     const usageTotal = Number(obj?.usage?.total_tokens);
     if (Number.isFinite(usageTotal) && usageTotal > 0) {
       serverTotalTokens = usageTotal;
     }
-    const delta = obj?.choices?.[0]?.delta?.content;
-    if (typeof delta === 'string' && delta.length > 0) {
-      return { delta };
+    const deltaObj = obj?.choices?.[0]?.delta;
+    const result: { delta?: string; reasoningChars?: number } = {};
+    if (typeof deltaObj?.reasoning_content === 'string' && deltaObj.reasoning_content.length > 0) {
+      result.reasoningChars = deltaObj.reasoning_content.length;
     }
-    return {};
+    if (typeof deltaObj?.content === 'string' && deltaObj.content.length > 0) {
+      result.delta = deltaObj.content;
+    }
+    return result;
   };
 
   try {
@@ -411,6 +434,9 @@ export async function* aiStreamChat(
           for (const tailLine of buffer.split(/\r?\n/)) {
             const parsed = parseSseLine(tailLine);
             if (parsed.done) break;
+            if (parsed.reasoningChars) {
+              reasoningChars += parsed.reasoningChars;
+            }
             if (parsed.delta) {
               outputChars += parsed.delta.length;
               yield parsed.delta;
@@ -429,6 +455,9 @@ export async function* aiStreamChat(
         if (parsed.done) {
           streamDone = true;
           break;
+        }
+        if (parsed.reasoningChars) {
+          reasoningChars += parsed.reasoningChars;
         }
         if (parsed.delta) {
           outputChars += parsed.delta.length;
@@ -450,7 +479,7 @@ export async function* aiStreamChat(
     }
     if (!tokensRecorded) {
       tokensRecorded = true;
-      const estimated = Math.ceil((inputChars + outputChars) / 2.6);
+      const estimated = Math.ceil((inputChars + outputChars + reasoningChars) / 2.6);
       recordTokenUsage(cfg, serverTotalTokens ?? estimated);
     }
   }
@@ -519,30 +548,37 @@ export async function aiBatchTranslateRepos(
   repos: RepoItem[],
   signal?: AbortSignal,
 ): Promise<Record<string, { zhTitle: string; painPoint: string }>> {
-  const compact = repos.slice(0, 15).map((r) => ({
-    id: r.id,
-    desc: r.desc,
-    lang: r.language,
-    topics: (r.topics ?? []).slice(0, 4),
-  }));
-  const { content } = await aiComplete(cfg, {
-    systemPrompt:
-      '将以下 GitHub 仓库简介翻译并提炼为极客卡片中文标题与一句话痛点，严格返回 JSON：{"items":[{"id":"owner/repo","zhTitle":"15~28字中文标题","painPoint":"一句话中文说明"}]}。',
-    userPrompt: JSON.stringify({ repos: compact }),
-    jsonMode: true,
-    signal,
-  });
-  const map = extractJsonObject(content);
-  const items = Array.isArray(map.items) ? map.items : [];
+  const targets = repos.slice(0, 24);
   const result: Record<string, { zhTitle: string; painPoint: string }> = {};
-  for (const raw of items) {
-    if (!raw || typeof raw !== 'object') continue;
-    const row = raw as Record<string, unknown>;
-    const id = String(row.id ?? '').toLowerCase();
-    const zhTitle = String(row.zhTitle ?? '').trim();
-    const painPoint = String(row.painPoint ?? '').trim();
-    if (id && zhTitle) {
-      result[id] = { zhTitle, painPoint };
+  if (targets.length === 0) return result;
+
+  const CHUNK_SIZE = 12;
+  for (let offset = 0; offset < targets.length; offset += CHUNK_SIZE) {
+    const chunk = targets.slice(offset, offset + CHUNK_SIZE);
+    const compact = chunk.map((r) => ({
+      id: r.id,
+      desc: r.desc,
+      lang: r.language,
+      topics: (r.topics ?? []).slice(0, 4),
+    }));
+    const { content } = await aiComplete(cfg, {
+      systemPrompt:
+        '将以下 GitHub 仓库简介翻译并提炼为极客卡片中文标题与一句话痛点，严格返回 JSON：{"items":[{"id":"owner/repo","zhTitle":"15~28字中文标题","painPoint":"一句话中文说明"}]}。',
+      userPrompt: JSON.stringify({ repos: compact }),
+      jsonMode: true,
+      signal,
+    });
+    const map = extractJsonObject(content);
+    const items = Array.isArray(map.items) ? map.items : [];
+    for (const raw of items) {
+      if (!raw || typeof raw !== 'object') continue;
+      const row = raw as Record<string, unknown>;
+      const id = String(row.id ?? '').toLowerCase();
+      const zhTitle = String(row.zhTitle ?? '').trim();
+      const painPoint = String(row.painPoint ?? '').trim();
+      if (id && zhTitle) {
+        result[id] = { zhTitle, painPoint };
+      }
     }
   }
   return result;

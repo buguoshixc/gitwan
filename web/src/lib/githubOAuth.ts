@@ -25,12 +25,14 @@ interface StoredOAuthState {
   redirectUri: string;
   returnHash: string;
   createdAt: number;
+  codeVerifier?: string;
+  code_verifier?: string;
 }
 
 export type OAuthCallbackResult =
   | { status: 'none' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; code: string; redirectUri: string; workerBaseUrl: string };
+  | { status: 'ready'; code: string; redirectUri: string; workerBaseUrl: string; codeVerifier?: string };
 
 function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -40,6 +42,36 @@ function generateRandomStateHex(bytes = 32): string {
   const buf = new Uint8Array(bytes);
   crypto.getRandomValues(buf);
   return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function generateCodeVerifier(bytes = 32): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return bytesToBase64Url(buf);
+}
+
+export async function computeCodeChallengeS256(codeVerifier: string): Promise<string> {
+  const encoded = new TextEncoder().encode(codeVerifier);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return bytesToBase64Url(new Uint8Array(digest));
+}
+
+export async function createPkcePair(): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+}> {
+  const codeVerifier = generateCodeVerifier(32);
+  const codeChallenge = await computeCodeChallengeS256(codeVerifier);
+  return { codeVerifier, codeChallenge, codeChallengeMethod: 'S256' };
 }
 
 async function fetchWithTimeout(
@@ -93,6 +125,12 @@ function readAndClearOAuthState(): StoredOAuthState | null {
       redirectUri: parsed.redirectUri,
       returnHash: typeof parsed.returnHash === 'string' ? parsed.returnHash : '',
       createdAt: parsed.createdAt,
+      codeVerifier:
+        typeof parsed.codeVerifier === 'string'
+          ? parsed.codeVerifier
+          : typeof parsed.code_verifier === 'string'
+            ? parsed.code_verifier
+            : undefined,
     };
   } catch {
     try {
@@ -177,6 +215,7 @@ export async function startOAuthRedirect(params: {
   }
 
   const state = generateRandomStateHex(32);
+  const { codeVerifier, codeChallenge, codeChallengeMethod } = await createPkcePair();
   const redirectUri = `${window.location.origin}${window.location.pathname}`;
   const returnHash = params.returnHash ?? window.location.hash ?? '#/profile';
 
@@ -186,6 +225,8 @@ export async function startOAuthRedirect(params: {
     redirectUri,
     returnHash,
     createdAt: Date.now(),
+    codeVerifier,
+    code_verifier: codeVerifier,
   });
 
   const authParams = new URLSearchParams({
@@ -193,6 +234,8 @@ export async function startOAuthRedirect(params: {
     redirect_uri: redirectUri,
     scope: GITHUB_OAUTH_SCOPES,
     state,
+    code_challenge: codeChallenge,
+    code_challenge_method: codeChallengeMethod,
   });
 
   window.location.assign(`https://github.com/login/oauth/authorize?${authParams.toString()}`);
@@ -266,18 +309,23 @@ export function consumeOAuthCallbackFromLocation(): OAuthCallbackResult {
     };
   }
 
-  return {
+  const ready: Extract<OAuthCallbackResult, { status: 'ready' }> = {
     status: 'ready',
     code: cleanCode,
     redirectUri: stored.redirectUri,
     workerBaseUrl: stored.workerBaseUrl,
   };
+  if (stored.codeVerifier) {
+    ready.codeVerifier = stored.codeVerifier;
+  }
+  return ready;
 }
 
 export async function exchangeOAuthCode(params: {
   workerBaseUrl: string;
   code: string;
   redirectUri: string;
+  codeVerifier?: string;
 }): Promise<{ accessToken: string; scope: string }> {
   const base = trimSlash(params.workerBaseUrl);
   if (!isSafeHttpUrl(base, { allowLocalHttp: true })) {
@@ -296,6 +344,7 @@ export async function exchangeOAuthCode(params: {
       body: JSON.stringify({
         code: params.code,
         redirect_uri: params.redirectUri,
+        ...(params.codeVerifier ? { code_verifier: params.codeVerifier } : {}),
       }),
     },
     EXCHANGE_TIMEOUT_MS,

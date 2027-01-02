@@ -31,9 +31,8 @@ export function isSafeHttpUrl(
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:') return true;
     if (parsed.protocol === 'http:') {
-      if (opts?.allowLocalHttp === undefined) return true;
-      if (opts.allowLocalHttp === false) return false;
-      return isLocalHostname(parsed.hostname);
+      const allowLocal = opts?.allowLocalHttp === true;
+      return allowLocal && isLocalHostname(parsed.hostname);
     }
     return false;
   } catch {

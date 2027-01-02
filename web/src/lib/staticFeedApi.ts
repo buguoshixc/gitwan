@@ -17,15 +17,20 @@ const preferredBaseByCustom = new Map<string, string>();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const SNAPSHOT_INDEX_KEY = 'gitwan_web_v1_feed_snap_index';
 const SNAPSHOT_PREFIX = 'gitwan_web_v1_feed_snap_::';
-const MAX_PERSISTED_SNAPSHOTS = 6;
+const MAX_PERSISTED_SNAPSHOTS = 14;
 
 function isPersistableFeedPath(relPath: string): boolean {
   return (
     relPath === 'manifest.json' ||
+    relPath === 'feed/pool.json' ||
     relPath === 'feed/latest.json' ||
     relPath.startsWith('daily/') ||
     relPath.startsWith('feed/weeks/')
   );
+}
+
+function isManifestCacheKey(cacheKey: string): boolean {
+  return cacheKey.endsWith('manifest.json');
 }
 
 function saveOfflineSnapshot(cacheKey: string, relPath: string, data: unknown): void {
@@ -41,7 +46,10 @@ function saveOfflineSnapshot(cacheKey: string, relPath: string, data: unknown): 
       : [];
     list.push(cacheKey);
     while (list.length > MAX_PERSISTED_SNAPSHOTS) {
-      const evicted = list.shift();
+      // Never evict manifest.json snapshots: without them offline boot cannot resolve any route
+      const evictIdx = list.findIndex((k) => !isManifestCacheKey(k));
+      if (evictIdx === -1) break;
+      const [evicted] = list.splice(evictIdx, 1);
       if (evicted) localStorage.removeItem(SNAPSHOT_PREFIX + evicted);
     }
     localStorage.setItem(SNAPSHOT_INDEX_KEY, JSON.stringify(list));
@@ -73,7 +81,7 @@ function normalizeCustomKey(customBaseUrl?: string): string {
 export function buildCandidateBaseUrls(customBaseUrl?: string): Array<{ label: string; baseUrl: string }> {
   const list: Array<{ label: string; baseUrl: string }> = [];
   const custom = normalizeCustomKey(customBaseUrl);
-  if (custom && isSafeHttpUrl(custom)) {
+  if (custom && isSafeHttpUrl(custom, { allowLocalHttp: true })) {
     list.push({ label: '自定义数据源', baseUrl: custom });
   }
   // When deployed on GitHub Pages alongside data JSONs, same-origin './' is zero-CORS and fastest.
@@ -115,6 +123,7 @@ async function fetchJsonWithFallback<T>(
   relPath: string,
   customBaseUrl?: string,
   forceRefresh = false,
+  firstCandidateOnly = false,
 ): Promise<T> {
   const customKey = normalizeCustomKey(customBaseUrl);
   const cacheKey = `${customKey}::${relPath}`;
@@ -130,7 +139,8 @@ async function fetchJsonWithFallback<T>(
   }
 
   const run = (async (): Promise<T> => {
-    const candidates = orderedCandidates(customBaseUrl);
+    const allCandidates = orderedCandidates(customBaseUrl);
+    const candidates = firstCandidateOnly ? allCandidates.slice(0, 1) : allCandidates;
     let lastError: unknown;
 
     for (const { baseUrl } of candidates) {
@@ -222,9 +232,32 @@ export async function fetchRollingCuratedPool(
   forceRefresh = false,
 ): Promise<RepoItem[]> {
   const manifest = await fetchManifest(customBaseUrl, forceRefresh);
-  const weeks = (manifest.feedWeeks ?? []).slice(0, 8);
   const byId = new Map<string, RepoItem>();
 
+  // Fast path: compact deduplicated feed/pool.json (1 request instead of up to 8 week files)
+  const poolPath = (manifest.poolPath || 'feed/pool.json').trim();
+  if (poolPath) {
+    try {
+      const pool = await fetchJsonWithFallback<{ items?: RepoItem[] }>(
+        poolPath,
+        customBaseUrl,
+        forceRefresh,
+        true,
+      );
+      if (pool && Array.isArray(pool.items) && pool.items.length > 0) {
+        for (const item of pool.items) {
+          if (!item?.id) continue;
+          const key = item.id.toLowerCase();
+          if (!byId.has(key)) byId.set(key, item);
+        }
+        if (byId.size > 0) return Array.from(byId.values());
+      }
+    } catch {
+      // Older data branches may not ship feed/pool.json — fall back seamlessly to week files
+    }
+  }
+
+  const weeks = (manifest.feedWeeks ?? []).slice(0, 8);
   const settled = await Promise.allSettled(
     weeks.map((week) =>
       fetchJsonWithFallback<FeedWeekData>(`feed/weeks/${week}.json`, customBaseUrl, forceRefresh),

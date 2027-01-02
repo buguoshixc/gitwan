@@ -13,7 +13,12 @@ import type {
   ThemeKind,
 } from '../types/gitwan';
 import type { AiRuntimeConfig } from '../lib/aiClient';
-import type { GitWanBackupV1 } from '../lib/backup';
+import {
+  mergeNotesByUpdatedAt,
+  mergeSubscribedStacks,
+  normalizeBlockedTopics,
+  type GitWanBackupV1,
+} from '../lib/backup';
 import { MAX_COMPARE_REPOS } from '../lib/compare';
 import { AI_PROVIDER_PRESETS, getLocalDateKey } from '../lib/constants';
 import {
@@ -35,12 +40,9 @@ import { recordRepoInterest } from '../lib/interestEngine';
 import { parseHashRoute } from '../lib/router';
 import { clearStaticFeedCache } from '../lib/staticFeedApi';
 import { storage } from '../lib/storage';
+import { useToastActions } from './ToastContext';
 
-export interface ToastItem {
-  id: number;
-  message: string;
-  tone: 'info' | 'success' | 'error';
-}
+export type { ToastItem } from './ToastContext';
 
 class CaseInsensitiveSet extends Set<string> {
   private lower: Set<string>;
@@ -120,10 +122,16 @@ interface AppContextValue {
   isRepoInCollection: (collectionId: string, repoId: string) => boolean;
   createCollection: (name: string) => LocalCollection;
   deleteCollection: (id: string) => void;
+  renameCollection: (id: string, name: string) => void;
   toggleRepoInCollection: (collectionId: string, repo: RepoItem) => void;
+  removeRepoFromCollection: (collectionId: string, repoId: string) => void;
   notes: Record<string, { content: string; updatedAt: number }>;
   getRepoNote: (repoId: string) => { content: string; updatedAt: number } | undefined;
   saveNote: (repo: RepoItem, content: string) => void;
+  repoTags: Record<string, string[]>;
+  getRepoTags: (repoId: string) => string[];
+  addRepoTag: (repoId: string, rawTag: string) => void;
+  removeRepoTag: (repoId: string, tag: string) => void;
 
   customChannels: CustomChannelRule[];
   addCustomChannel: (rule: Omit<CustomChannelRule, 'id' | 'createdAt'>) => CustomChannelRule;
@@ -143,7 +151,7 @@ interface AppContextValue {
   setCachedReleases: (items: ReleaseRadarItem[]) => void;
 
   offlineReadmes: Record<string, OfflineReadmeCache>;
-  saveOfflineReadme: (entry: OfflineReadmeCache) => void;
+  saveOfflineReadme: (entry: OfflineReadmeCache) => { saved: boolean; evictedCount: number };
   deleteOfflineReadme: (repoId: string) => void;
   clearOfflineReadmes: () => void;
 
@@ -161,12 +169,23 @@ interface AppContextValue {
   jumpToTopicSearch: (topic: string) => void;
   consumePendingTopicSearch: () => string | null;
 
-  pendingDiscoverAction: { channel?: string; aiExplore?: boolean } | null;
+  pendingDiscoverAction: { channel?: string; query?: string; aiExplore?: boolean } | null;
   jumpToDiscoverChannel: (channelId: string) => void;
   jumpToAiExplore: () => void;
-  consumePendingDiscoverAction: () => { channel?: string; aiExplore?: boolean } | null;
+  consumePendingDiscoverAction: () => { channel?: string; query?: string; aiExplore?: boolean } | null;
+  pendingProfileAction: {
+    tab?: 'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history' | 'tags';
+    collectionId?: string;
+  } | null;
+  jumpToProfileAction: (action: {
+    tab?: 'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history' | 'tags';
+    collectionId?: string;
+  }) => void;
+  consumePendingProfileAction: () => {
+    tab?: 'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history' | 'tags';
+    collectionId?: string;
+  } | null;
 
-  toasts: ToastItem[];
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -205,6 +224,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notes, setNotes] = useState<Record<string, { content: string; updatedAt: number }>>(() =>
     storage.getNotes(),
   );
+  const [repoTags, setRepoTagsState] = useState<Record<string, string[]>>(() => storage.getRepoTags());
   const [customChannels, setCustomChannels] = useState<CustomChannelRule[]>(() =>
     storage.getCustomChannels(),
   );
@@ -229,9 +249,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [pendingTopicSearch, setPendingTopicSearch] = useState<string | null>(null);
   const [pendingDiscoverAction, setPendingDiscoverAction] = useState<{
     channel?: string;
+    query?: string;
     aiExplore?: boolean;
   } | null>(null);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [pendingProfileAction, setPendingProfileAction] = useState<{
+    tab?: 'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history' | 'tags';
+    collectionId?: string;
+  } | null>(null);
   const [oauthAuthenticating, setOauthAuthenticating] = useState(false);
   const [retryingGitHubAuth, setRetryingGitHubAuth] = useState(false);
   const [syncingGitHubLibrary, setSyncingGitHubLibrary] = useState(false);
@@ -282,13 +306,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const readLaterIdsRef = useRef(readLaterIds);
   readLaterIdsRef.current = readLaterIds;
 
-  const showToast = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
+  const showToast = useToastActions();
 
   // Apply theme to <html data-theme="...">
   useEffect(() => {
@@ -392,15 +410,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!e.key || !e.key.startsWith('gitwan_web_v1_')) return;
       const suffix = e.key.slice('gitwan_web_v1_'.length);
       if (suffix === 'settings') setSettings(storage.getSettings());
+      else if (suffix === 'github_token') setGithubToken(storage.getGitHubToken());
+      else if (suffix === 'ai_api_key') setAiApiKey(storage.getAiApiKey());
       else if (suffix === 'starred_ids') setStarredList(storage.getStarredIds());
+      else if (suffix === 'followed_logins') setFollowedList(storage.getFollowedLogins());
       else if (suffix === 'read_later_ids') setReadLaterIds(storage.getReadLaterIds());
+      else if (suffix === 'read_repo_ids') setReadRepoList(storage.getReadRepoIds());
       else if (suffix === 'collections') setCollections(storage.getCollections());
       else if (suffix === 'notes') setNotes(storage.getNotes());
+      else if (suffix === 'repo_tags') setRepoTagsState(storage.getRepoTags());
       else if (suffix === 'hidden_repo_ids') setHiddenRepoList(storage.getHiddenRepoIds());
       else if (suffix === 'compare_repo_ids') setCompareRepoIds(storage.getCompareRepoIds());
       else if (suffix === 'offline_readmes') setOfflineReadmes(storage.getOfflineReadmes());
       else if (suffix === 'read_release_keys') setReadReleaseList(storage.getReadReleaseKeys());
       else if (suffix === 'custom_channels') setCustomChannels(storage.getCustomChannels());
+      else if (suffix === 'interest_evidences') setInterestEvidences(storage.getInterestEvidences());
+      else if (suffix === 'radar_pinned') setPinnedRadarRepos(storage.getPinnedRadarRepos());
+      else if (suffix === 'radar_muted') setMutedRadarRepos(storage.getMutedRadarRepos());
+      else if (suffix === 'radar_releases') setCachedReleasesState(storage.getCachedReleases());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -424,6 +451,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setCompareModalOpen(false);
       setActiveTabState(route.tab);
       lastBaseHashRef.current = `#/${route.tab}`;
+      if (route.tab === 'discover' && (route.channel || route.query)) {
+        setPendingDiscoverAction({
+          ...(route.channel ? { channel: route.channel } : {}),
+          ...(route.query ? { query: route.query } : {}),
+        });
+      }
       return;
     }
 
@@ -440,6 +473,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         lastBaseHashRef.current = '#/daily';
       }
+      return;
+    }
+
+    if (route.kind === 'compare') {
+      setActiveDetailRepo(null);
+      setActiveReaderRepo(null);
+      setResolvingDeepLinkRepo(null);
+      const reqId = ++deepLinkReqIdRef.current;
+      lastBaseHashRef.current = '#/discover';
+      void (async () => {
+        const ids = route.repoIds;
+        const resolved = new Map<string, RepoItem>();
+        const missing: string[] = [];
+        for (const id of ids) {
+          const cached = repoCacheRef.current[id.toLowerCase()];
+          if (cached) resolved.set(id.toLowerCase(), cached);
+          else missing.push(id);
+        }
+        if (missing.length > 0) {
+          setResolvingDeepLinkRepo(missing.join(', '));
+          const results = await Promise.allSettled(
+            missing.map((id) => fetchRepoDetail(id, githubTokenRef.current)),
+          );
+          if (deepLinkReqIdRef.current !== reqId) return;
+          setResolvingDeepLinkRepo(null);
+          const fetched: RepoItem[] = [];
+          results.forEach((res, idx) => {
+            if (res.status === 'fulfilled') {
+              fetched.push(res.value);
+              resolved.set(missing[idx].toLowerCase(), res.value);
+            }
+          });
+          if (fetched.length > 0) cacheRepos(fetched);
+          if (fetched.length === 0 && resolved.size === 0) {
+            showToast('无法加载对比仓库，请检查网络或仓库标识', 'error');
+            const base = lastBaseHashRef.current || '#/discover';
+            lastSyncedHashRef.current = base;
+            try {
+              window.history.replaceState(null, '', base);
+            } catch {
+              // ignore
+            }
+            return;
+          }
+        }
+        const resolvedIds = ids
+          .map((id) => resolved.get(id.toLowerCase()))
+          .filter((r): r is RepoItem => Boolean(r))
+          .map((r) => r.id);
+        if (resolvedIds.length > 0 && deepLinkReqIdRef.current === reqId) {
+          storage.saveCompareRepoIds(resolvedIds);
+          setCompareRepoIds(resolvedIds);
+          setCompareModalOpen(true);
+        }
+      })();
       return;
     }
 
@@ -492,7 +580,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Initial deep link resolution & browser Back/Forward + hashchange listener
   useEffect(() => {
-    if (initialRoute.kind === 'repo') {
+    const needsInitialSync =
+      initialRoute.kind === 'repo' ||
+      initialRoute.kind === 'compare' ||
+      (initialRoute.kind === 'tab' && Boolean(initialRoute.channel || initialRoute.query));
+    if (needsInitialSync) {
       syncFromLocationHash(true);
     } else {
       lastSyncedHashRef.current = window.location.hash || '#/discover';
@@ -504,7 +596,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('popstate', onNav);
       window.removeEventListener('hashchange', onNav);
     };
-  }, [initialRoute.kind, syncFromLocationHash]);
+  }, [initialRoute, syncFromLocationHash]);
 
   // Switch tab with pushState so browser Back/Forward works naturally
   const setActiveTab = useCallback((tab: ActiveTab) => {
@@ -707,6 +799,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           workerBaseUrl: result.workerBaseUrl,
           code: result.code,
           redirectUri: result.redirectUri,
+          codeVerifier: result.codeVerifier,
         });
         await loginWithPat(accessToken);
       } catch (err) {
@@ -958,6 +1051,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const closeCompareModal = useCallback(() => {
     setCompareModalOpen(false);
+    const route = parseHashRoute(window.location.hash);
+    if (route.kind === 'compare') {
+      const base = lastBaseHashRef.current || '#/discover';
+      lastSyncedHashRef.current = base;
+      try {
+        window.history.replaceState(null, '', base);
+      } catch {
+        // ignore
+      }
+    }
   }, []);
 
   const markReleaseRead = useCallback((repoId: string, tagName: string) => {
@@ -1129,6 +1232,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const renameCollection = useCallback((id: string, name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setCollections((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, name: clean } : c));
+      storage.saveCollections(next);
+      return next;
+    });
+  }, []);
+
   const toggleRepoInCollection = useCallback(
     (collectionId: string, repo: RepoItem) => {
       cacheRepos([repo]);
@@ -1150,6 +1263,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [cacheRepos],
   );
+
+  const removeRepoFromCollection = useCallback((collectionId: string, repoId: string) => {
+    const lower = repoId.trim().toLowerCase();
+    if (!lower) return;
+    setCollections((prev) => {
+      const next = prev.map((c) =>
+        c.id === collectionId
+          ? { ...c, repoIds: c.repoIds.filter((rid) => rid.toLowerCase() !== lower) }
+          : c,
+      );
+      storage.saveCollections(next);
+      return next;
+    });
+  }, []);
 
   const saveNote = useCallback(
     (repo: RepoItem, content: string) => {
@@ -1176,6 +1303,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [cacheRepos, showToast],
+  );
+
+  const getRepoTags = useCallback(
+    (repoId: string) => {
+      const key = repoId.trim().toLowerCase();
+      return repoTags[key] ?? [];
+    },
+    [repoTags],
+  );
+
+  const addRepoTag = useCallback(
+    (repoId: string, rawTag: string) => {
+      const key = repoId.trim().toLowerCase();
+      const clean = rawTag.trim().replace(/^#+/, '').trim().slice(0, 24);
+      if (!key || !clean) return;
+      const cur = repoTags[key] ?? [];
+      if (cur.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+        showToast(`标签 #${clean} 已存在`, 'info');
+        return;
+      }
+      if (cur.length >= 8) {
+        showToast('每个仓库最多添加 8 个自定义标签', 'info');
+        return;
+      }
+      const next = { ...repoTags, [key]: [...cur, clean] };
+      const saved = storage.saveRepoTags(next);
+      setRepoTagsState(saved ? storage.getRepoTags() : next);
+    },
+    [repoTags, showToast],
+  );
+
+  const removeRepoTag = useCallback(
+    (repoId: string, tag: string) => {
+      const key = repoId.trim().toLowerCase();
+      const lowerTag = tag.trim().toLowerCase();
+      if (!key || !lowerTag) return;
+      const cur = repoTags[key];
+      if (!cur) return;
+      const nextTags = cur.filter((t) => t.toLowerCase() !== lowerTag);
+      if (nextTags.length === 0) {
+        const next = { ...repoTags };
+        delete next[key];
+        storage.saveRepoTags(next);
+        setRepoTagsState(storage.getRepoTags());
+      } else {
+        const next = { ...repoTags, [key]: nextTags };
+        storage.saveRepoTags(next);
+        setRepoTagsState(storage.getRepoTags());
+      }
+    },
+    [repoTags],
   );
 
   const addCustomChannel = useCallback(
@@ -1256,8 +1434,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const saveOfflineReadme = useCallback((entry: OfflineReadmeCache) => {
-    storage.saveOfflineReadme(entry);
+    const result = storage.saveOfflineReadme(entry);
     setOfflineReadmes(storage.getOfflineReadmes());
+    return result;
   }, []);
 
   const deleteOfflineReadme = useCallback(
@@ -1277,13 +1456,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const importBackupData = useCallback(
     (backup: GitWanBackupV1, mode: 'replace' | 'merge' = 'replace') => {
+      const mergeIdsCI = (a: string[], b: string[]): string[] => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const id of [...a, ...b]) {
+          if (typeof id !== 'string') continue;
+          const clean = id.trim();
+          if (!clean) continue;
+          const lower = clean.toLowerCase();
+          if (seen.has(lower)) continue;
+          seen.add(lower);
+          out.push(clean);
+        }
+        return out;
+      };
+
       if (mode === 'merge') {
         const curCols = storage.getCollections();
         const byName = new Map(curCols.map((c) => [c.name.toLowerCase(), { ...c, repoIds: [...c.repoIds] }]));
         for (const incoming of backup.collections) {
           const existing = byName.get(incoming.name.toLowerCase());
           if (existing) {
-            existing.repoIds = Array.from(new Set([...incoming.repoIds, ...existing.repoIds]));
+            existing.repoIds = mergeIdsCI(existing.repoIds, incoming.repoIds);
           } else {
             byName.set(incoming.name.toLowerCase(), incoming);
           }
@@ -1294,7 +1488,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         storage.saveReadLaterIds([...backup.readLaterIds, ...storage.getReadLaterIds()]);
         setReadLaterIds(storage.getReadLaterIds());
 
-        const mergedNotes = { ...storage.getNotes(), ...backup.notes };
+        // Notes collide by repo id: always keep whichever side has the newer updatedAt
+        const mergedNotes = mergeNotesByUpdatedAt(storage.getNotes(), backup.notes ?? {});
         storage.saveNotes(mergedNotes);
         setNotes(storage.getNotes());
 
@@ -1318,6 +1513,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         storage.saveHiddenRepoIds([...(backup.hiddenRepoIds ?? []), ...storage.getHiddenRepoIds()]);
         setHiddenRepoList(storage.getHiddenRepoIds());
+
+        if (Array.isArray(backup.starredIds)) {
+          const mergedStars = mergeIdsCI(storage.getStarredIds(), backup.starredIds);
+          storage.saveStarredIds(mergedStars);
+          setStarredList(storage.getStarredIds());
+        }
+
+        if (backup.repoTags !== undefined) {
+          const mergedTags: Record<string, string[]> = { ...storage.getRepoTags() };
+          for (const [rawKey, tags] of Object.entries(backup.repoTags ?? {})) {
+            const key = rawKey.trim().toLowerCase();
+            if (!key || !Array.isArray(tags)) continue;
+            mergedTags[key] = [...(mergedTags[key] ?? []), ...tags];
+          }
+          storage.saveRepoTags(mergedTags);
+          setRepoTagsState(storage.getRepoTags());
+        }
       } else {
         storage.saveCollections(backup.collections);
         setCollections(storage.getCollections());
@@ -1342,17 +1554,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         storage.saveHiddenRepoIds(backup.hiddenRepoIds ?? []);
         setHiddenRepoList(storage.getHiddenRepoIds());
+
+        if (Array.isArray(backup.starredIds)) {
+          storage.saveStarredIds(backup.starredIds);
+          setStarredList(storage.getStarredIds());
+        }
+
+        if (backup.repoTags !== undefined) {
+          storage.saveRepoTags(backup.repoTags);
+          setRepoTagsState(storage.getRepoTags());
+        }
       }
 
       setInterestEvidences((prev) => {
-        const incomingBlocks = new Set(backup.blockedTopics);
-        const byKey = new Map(
-          prev.map((e) => [
-            e.key,
-            mode === 'replace' ? { ...e, blocked: incomingBlocks.has(e.key) } : { ...e },
-          ]),
-        );
-        for (const key of backup.blockedTopics) {
+        const incomingList = normalizeBlockedTopics(backup.blockedTopics);
+        const incomingBlocks = new Set(incomingList);
+        const byKey = new Map<string, InterestEvidence>();
+        for (const e of prev) {
+          const lower = e.key.toLowerCase();
+          byKey.set(lower, {
+            ...e,
+            key: lower,
+            blocked: mode === 'replace' ? incomingBlocks.has(lower) : Boolean(e.blocked),
+          });
+        }
+        for (const key of incomingList) {
           const existing = byKey.get(key);
           if (existing) {
             existing.blocked = true;
@@ -1372,12 +1598,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
 
+      const currentSettings = storage.getSettings();
+      const nextSubscribedStacks = mergeSubscribedStacks(
+        currentSettings.subscribedStacks,
+        backup.subscribedStacks,
+        mode,
+      );
+
       setSettings((prev) => {
         const next: AppSettings = {
           ...prev,
-          ...backup.settings,
-          subscribedStacks:
-            backup.subscribedStacks.length > 0 ? backup.subscribedStacks : prev.subscribedStacks,
+          ...(backup.settings as Partial<AppSettings>),
+          subscribedStacks: nextSubscribedStacks,
         };
         if (next.customDataBaseUrl !== prev.customDataBaseUrl) {
           clearStaticFeedCache();
@@ -1417,6 +1649,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openRepoDetail = useCallback(
     (repo: RepoItem) => {
       const stub = isStubRepo(repo);
+      const hadOpenModal = Boolean(activeDetailRepoRef.current || activeReaderRepoRef.current);
       if (!stub) {
         cacheRepos([repo]);
         trackInterest(repo, 1.0);
@@ -1428,13 +1661,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const nextHash = `#/repo/${repo.id}`;
       lastSyncedHashRef.current = nextHash;
-      if (window.location.hash !== nextHash) {
+      if (window.location.hash !== nextHash || hadOpenModal) {
         try {
-          window.history.pushState(
-            { gwModal: 'detail', baseHash: lastBaseHashRef.current },
-            '',
-            nextHash,
-          );
+          const existingState = window.history.state as
+            | { gwModal?: string; baseHash?: string }
+            | null;
+          const hasUnderlyingBase =
+            !hadOpenModal ||
+            existingState?.gwModal === 'detail' ||
+            existingState?.gwModal === 'readme';
+          const baseHash = existingState?.baseHash || lastBaseHashRef.current;
+          if (hadOpenModal) {
+            window.history.replaceState(
+              hasUnderlyingBase ? { gwModal: 'detail', baseHash } : null,
+              '',
+              nextHash,
+            );
+          } else {
+            window.history.pushState({ gwModal: 'detail', baseHash }, '', nextHash);
+          }
         } catch {
           // ignore
         }
@@ -1465,6 +1710,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openReadmeReader = useCallback(
     (repo: RepoItem) => {
       const stub = isStubRepo(repo);
+      const hadReaderOpen = Boolean(activeReaderRepoRef.current);
       if (!stub) {
         cacheRepos([repo]);
         trackInterest(repo, 2.5);
@@ -1475,13 +1721,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const nextHash = `#/repo/${repo.id}/readme`;
       lastSyncedHashRef.current = nextHash;
-      if (window.location.hash !== nextHash) {
+      if (window.location.hash !== nextHash || hadReaderOpen) {
         try {
-          window.history.pushState(
-            { gwModal: 'readme', baseHash: lastBaseHashRef.current },
-            '',
-            nextHash,
-          );
+          const existingState = window.history.state as
+            | { gwModal?: string; baseHash?: string }
+            | null;
+          const hasUnderlyingBase =
+            !hadReaderOpen ||
+            existingState?.gwModal === 'detail' ||
+            existingState?.gwModal === 'readme';
+          const baseHash = existingState?.baseHash || lastBaseHashRef.current;
+          if (hadReaderOpen) {
+            window.history.replaceState(
+              hasUnderlyingBase ? { gwModal: 'readme', baseHash } : null,
+              '',
+              nextHash,
+            );
+          } else {
+            window.history.pushState({ gwModal: 'readme', baseHash }, '', nextHash);
+          }
         } catch {
           // ignore
         }
@@ -1576,6 +1834,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return val;
   }, [pendingDiscoverAction]);
 
+  const jumpToProfileAction = useCallback(
+    (action: {
+      tab?: 'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history' | 'tags';
+      collectionId?: string;
+    }) => {
+      setPendingProfileAction(action);
+      setActiveTab('profile');
+    },
+    [setActiveTab],
+  );
+
+  const consumePendingProfileAction = useCallback(() => {
+    const val = pendingProfileAction;
+    setPendingProfileAction(null);
+    return val;
+  }, [pendingProfileAction]);
+
   const value = useMemo<AppContextValue>(
     () => ({
       activeTab,
@@ -1638,10 +1913,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isRepoInCollection,
       createCollection,
       deleteCollection,
+      renameCollection,
       toggleRepoInCollection,
+      removeRepoFromCollection,
       notes,
       getRepoNote,
       saveNote,
+      repoTags,
+      getRepoTags,
+      addRepoTag,
+      removeRepoTag,
       customChannels,
       addCustomChannel,
       removeCustomChannel,
@@ -1674,7 +1955,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       jumpToDiscoverChannel,
       jumpToAiExplore,
       consumePendingDiscoverAction,
-      toasts,
+      pendingProfileAction,
+      jumpToProfileAction,
+      consumePendingProfileAction,
       showToast,
     }),
     [
@@ -1738,10 +2021,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isRepoInCollection,
       createCollection,
       deleteCollection,
+      renameCollection,
       toggleRepoInCollection,
+      removeRepoFromCollection,
       notes,
       getRepoNote,
       saveNote,
+      repoTags,
+      getRepoTags,
+      addRepoTag,
+      removeRepoTag,
       customChannels,
       addCustomChannel,
       removeCustomChannel,
@@ -1774,7 +2063,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       jumpToDiscoverChannel,
       jumpToAiExplore,
       consumePendingDiscoverAction,
-      toasts,
+      pendingProfileAction,
+      jumpToProfileAction,
+      consumePendingProfileAction,
       showToast,
     ],
   );

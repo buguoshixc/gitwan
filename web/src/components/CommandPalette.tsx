@@ -4,6 +4,8 @@ import {
   BookOpen,
   Compass,
   Download,
+  ExternalLink,
+  Folder,
   GitCompareArrows,
   Hash,
   Keyboard,
@@ -14,18 +16,21 @@ import {
   Search,
   Sparkles,
   Star,
+  StickyNote,
+  Tag,
   User,
   X,
 } from 'lucide-react';
 import type { RepoItem, ThemeKind } from '../types/gitwan';
 import { BUILT_IN_STACKS, formatCompactNumber } from '../lib/constants';
 import { exportLocalBackup } from '../lib/backup';
+import { fetchRepoDetail, parseGitHubRepoInput } from '../lib/githubApi';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useApp } from '../context/AppContext';
 
 interface PaletteCommand {
   id: string;
-  group: '操作' | '频道' | '仓库';
+  group: '操作' | '直达' | '频道' | '仓库' | '收藏夹' | '笔记' | '标签' | '离线';
   title: string;
   subtitle?: string;
   keywords: string;
@@ -35,6 +40,21 @@ interface PaletteCommand {
 }
 
 const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
+
+function extractReadmeTitle(markdown?: string): string {
+  if (!markdown) return '';
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const heading = line.match(/^#{1,3}\s+(.+)$/);
+    if (heading) {
+      return heading[1].replace(/[*_`~[\]()]/g, '').trim().slice(0, 80);
+    }
+    if (line.startsWith('<!--') || line.startsWith('<')) continue;
+    return line.replace(/[#*_`>]/g, '').trim().slice(0, 80);
+  }
+  return '';
+}
 
 function fuzzyScore(query: string, target: string): number {
   const q = query.trim().toLowerCase();
@@ -77,21 +97,27 @@ export function CommandPalette({
     setDailyDate,
     repoCache,
     starredIds,
+    githubToken,
+    cacheRepos,
     readLaterIds,
     isReadLater,
     collections,
     notes,
+    repoTags,
     customChannels,
     pinnedRadarRepos,
     mutedRadarRepos,
     hiddenRepoList,
     compareRepoIds,
     openCompareModal,
+    openReadmeReader,
+    offlineReadmes,
     followedLogins,
     interestEvidences,
     openRepoDetail,
     jumpToDiscoverChannel,
     jumpToAiExplore,
+    jumpToProfileAction,
     showToast,
   } = useApp();
 
@@ -102,6 +128,18 @@ export function CommandPalette({
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useFocusTrap(dialogRef, open, false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -215,6 +253,8 @@ export function CommandPalette({
             hiddenRepoIds: hiddenRepoList,
             blockedTopics: interestEvidences.filter((e) => e.blocked).map((e) => e.key),
             followedLogins: Array.from(followedLogins),
+            starredIds: Array.from(starredIds),
+            repoTags,
             settings,
           });
           const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -271,7 +311,7 @@ export function CommandPalette({
       })),
     ];
 
-    // Collect cached, starred, and read-later repos
+    // Collect cached, starred, read-later, collection, note, tagged and offline repos
     const repoMap = new Map<string, RepoItem>();
     for (const r of Object.values(repoCache)) {
       if (r?.id) repoMap.set(r.id.toLowerCase(), r);
@@ -303,6 +343,14 @@ export function CommandPalette({
     };
     for (const id of starredIds) ensurePlaceholder(id);
     for (const id of readLaterIds) ensurePlaceholder(id);
+    for (const col of collections) {
+      for (const id of col.repoIds) ensurePlaceholder(id);
+    }
+    for (const id of Object.keys(notes)) ensurePlaceholder(id);
+    for (const id of Object.keys(repoTags)) ensurePlaceholder(id);
+    for (const entry of Object.values(offlineReadmes ?? {})) {
+      if (entry?.repoId) ensurePlaceholder(entry.repoId);
+    }
 
     const sortedRepos = Array.from(repoMap.values()).sort((a, b) => {
       const aScore = (starredIds.has(a.id) ? 2 : 0) + (isReadLater(a.id) ? 1 : 0);
@@ -326,7 +374,81 @@ export function CommandPalette({
       };
     });
 
-    return [...actions, ...channelCmds, ...repoCmds];
+    const collectionCmds: PaletteCommand[] = collections.map((col) => ({
+      id: `col:${col.id}`,
+      group: '收藏夹' as const,
+      title: `📁 ${col.name} (${col.repoIds.length})`,
+      subtitle: col.repoIds.length > 0 ? col.repoIds.slice(0, 4).join(' · ') : '空收藏夹',
+      keywords: `collection 收藏夹 ${col.name} ${col.repoIds.join(' ')}`,
+      badge: `${col.repoIds.length}`,
+      icon: Folder,
+      run: () => jumpToProfileAction({ tab: 'collections', collectionId: col.id }),
+    }));
+
+    const noteCmds: PaletteCommand[] = Object.entries(notes).map(([rawId, entry]) => {
+      const repo = repoMap.get(rawId.toLowerCase());
+      const snippet = (entry?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      return {
+        id: `note:${rawId.toLowerCase()}`,
+        group: '笔记' as const,
+        title: `笔记：${repo?.id || rawId}`,
+        subtitle: snippet || '查看私密笔记',
+        keywords: `note 笔记 ${rawId} ${repo?.zhTitle ?? ''} ${entry?.content ?? ''}`,
+        icon: StickyNote,
+        run: () => {
+          if (repo) openRepoDetail(repo);
+        },
+      };
+    });
+
+    const tagCmds: PaletteCommand[] = [];
+    for (const [rawId, tags] of Object.entries(repoTags)) {
+      const repo = repoMap.get(rawId.toLowerCase());
+      for (const tag of tags) {
+        if (tagCmds.length >= 60) break;
+        tagCmds.push({
+          id: `tag:${rawId.toLowerCase()}:${tag.toLowerCase()}`,
+          group: '标签' as const,
+          title: `#${tag} · ${repo?.id || rawId}`,
+          subtitle: '自定义标签 · 打开仓库详情',
+          keywords: `tag 标签 #${tag} ${rawId} ${repo?.zhTitle ?? ''} ${repo?.desc ?? ''}`,
+          badge: '#',
+          icon: Tag,
+          run: () => {
+            if (repo) openRepoDetail(repo);
+          },
+        });
+      }
+    }
+
+    const offlineCmds: PaletteCommand[] = Object.values(offlineReadmes ?? {}).map((entry) => {
+      const repo = repoMap.get(entry.repoId.toLowerCase());
+      const zhTitle = extractReadmeTitle(entry.chineseMarkdown);
+      const enTitle = extractReadmeTitle(entry.originalMarkdown);
+      const readmeTitle = zhTitle || enTitle || repo?.zhTitle || entry.repoId;
+      return {
+        id: `offline:${entry.repoId.toLowerCase()}`,
+        group: '离线' as const,
+        title: `离线 README：${readmeTitle}`,
+        subtitle: `${entry.repoId}${entry.chineseMarkdown ? ' · 含官方中文 README' : ''}`,
+        keywords: `offline 离线 readme ${entry.repoId} ${zhTitle} ${enTitle} ${repo?.zhTitle ?? ''}`,
+        badge: '离线',
+        icon: BookOpen,
+        run: () => {
+          if (repo) openReadmeReader(repo);
+        },
+      };
+    });
+
+    return [
+      ...actions,
+      ...channelCmds,
+      ...collectionCmds,
+      ...noteCmds,
+      ...tagCmds,
+      ...offlineCmds,
+      ...repoCmds,
+    ];
   }, [
     settings,
     setTheme,
@@ -334,24 +456,59 @@ export function CommandPalette({
     setDailyDate,
     repoCache,
     starredIds,
+    githubToken,
+    cacheRepos,
     readLaterIds,
     isReadLater,
     collections,
     notes,
+    repoTags,
     customChannels,
     pinnedRadarRepos,
     mutedRadarRepos,
     hiddenRepoList,
     compareRepoIds,
     openCompareModal,
+    openReadmeReader,
+    offlineReadmes,
     followedLogins,
     interestEvidences,
     openRepoDetail,
     jumpToDiscoverChannel,
     jumpToAiExplore,
+    jumpToProfileAction,
     showToast,
     onOpenShortcuts,
   ]);
+
+  const directRepoId = useMemo(() => parseGitHubRepoInput(query), [query]);
+  const directCommand = useMemo<PaletteCommand | null>(() => {
+    if (!directRepoId) return null;
+    return {
+      id: `direct:${directRepoId.toLowerCase()}`,
+      group: '直达',
+      title: `直达仓库 ${directRepoId}`,
+      subtitle: '立即拉取实时元数据并打开项目详情与 README 入口',
+      keywords: `${directRepoId} github direct 直达 仓库`,
+      badge: 'LIVE',
+      icon: ExternalLink,
+      run: () => {
+        const cached = repoCache[directRepoId.toLowerCase()];
+        if (cached) {
+          openRepoDetail(cached);
+          return;
+        }
+        void fetchRepoDetail(directRepoId, githubToken)
+          .then((fetched) => {
+            cacheRepos([fetched]);
+            openRepoDetail(fetched);
+          })
+          .catch((err) => {
+            showToast(err instanceof Error ? err.message : `无法加载仓库 ${directRepoId}`, 'error');
+          });
+      },
+    };
+  }, [directRepoId, repoCache, githubToken, cacheRepos, openRepoDetail, showToast]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -362,7 +519,7 @@ export function CommandPalette({
       const repos = commands.filter((c) => c.group === '仓库').slice(0, 8);
       return [...actions, ...channels, ...repos];
     }
-    return commands
+    const scored = commands
       .map((cmd) => ({
         cmd,
         score: Math.max(
@@ -375,7 +532,11 @@ export function CommandPalette({
       .sort((a, b) => b.score - a.score)
       .slice(0, 32)
       .map((x) => x.cmd);
-  }, [commands, query]);
+    if (directCommand) {
+      return [directCommand, ...scored.filter((c) => c.id !== directCommand.id)].slice(0, 32);
+    }
+    return scored;
+  }, [commands, query, directCommand]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -554,6 +715,9 @@ export function ShortcutsHelpModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, open, true);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -577,6 +741,7 @@ export function ShortcutsHelpModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl"
         style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}

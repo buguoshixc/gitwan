@@ -163,7 +163,37 @@ export function encodeBranchPath(branch: string): string {
     .join('/');
 }
 
-export function extractReadmeBaseDir(filePath?: string): string {
+function decodePathSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
+function stripBranchSegments(segments: string[], defaultBranch?: string): string[] {
+  let rest = segments;
+  if (rest[0] === 'refs' && rest[1] === 'heads') {
+    rest = rest.slice(2);
+  }
+  const branch = (defaultBranch ?? '').trim();
+  if (branch) {
+    const branchSegs = branch.split('/').filter(Boolean);
+    if (branchSegs.length > 0 && rest.length >= branchSegs.length) {
+      const matches = branchSegs.every((b, i) => {
+        const seg = rest[i] ?? '';
+        return seg === b || decodePathSegment(seg) === b || decodePathSegment(seg) === decodePathSegment(b);
+      });
+      if (matches) {
+        return rest.slice(branchSegs.length);
+      }
+    }
+  }
+  // Fallback for callers that don't know the branch: assume a single-segment branch name
+  return rest.length > 1 ? rest.slice(1) : [];
+}
+
+export function extractReadmeBaseDir(filePath?: string, defaultBranch?: string): string {
   let clean = (filePath ?? '').trim();
   if (!clean) return '';
   if (/^https?:\/\//i.test(clean)) {
@@ -174,12 +204,14 @@ export function extractReadmeBaseDir(filePath?: string): string {
       if (host === 'github.com') {
         const modeIdx = segments.findIndex((s) => s === 'blob' || s === 'raw');
         if (modeIdx >= 2 && segments.length > modeIdx + 2) {
-          clean = segments.slice(modeIdx + 2).join('/');
+          const afterMode = segments.slice(modeIdx + 1);
+          clean = stripBranchSegments(afterMode, defaultBranch).join('/');
         } else {
           return '';
         }
       } else if (host === 'raw.githubusercontent.com' && segments.length >= 4) {
-        clean = segments.slice(3).join('/');
+        const afterRepo = segments.slice(2);
+        clean = stripBranchSegments(afterRepo, defaultBranch).join('/');
       } else {
         return '';
       }
@@ -188,6 +220,22 @@ export function extractReadmeBaseDir(filePath?: string): string {
     }
   }
   clean = clean.split('#')[0].split('?')[0].trim().replace(/^\/+/, '').replace(/^\.\//, '');
+  if (clean.startsWith('refs/heads/')) {
+    const rest = clean.slice('refs/heads/'.length).split('/').filter(Boolean);
+    const branch = (defaultBranch ?? '').trim();
+    const branchSegs = branch.split('/').filter(Boolean);
+    if (
+      branchSegs.length > 0 &&
+      branchSegs.every((b, i) => {
+        const seg = rest[i] ?? '';
+        return seg === b || decodePathSegment(seg) === b || decodePathSegment(seg) === decodePathSegment(b);
+      })
+    ) {
+      clean = rest.slice(branchSegs.length).join('/');
+    } else {
+      clean = rest.slice(1).join('/');
+    }
+  }
   const lastSlash = clean.lastIndexOf('/');
   return lastSlash > 0 ? clean.slice(0, lastSlash) : '';
 }
@@ -654,7 +702,10 @@ export function processReadme(params: {
   text = rewriteHtmlLinks(text, opts);
 
   // 3. Resolve Markdown dual-mode images & fold badge images
-  text = text.replace(/\[!\[([^\]]*)\]\(([^)\n]+)\)\]\(([^)\n]+)\)/g, (_, alt: string, imgUrl: string, href: string) => {
+  // Supports single-level balanced parentheses in image URLs, e.g. ./docs/arch_(v2).png
+  text = text.replace(
+    /\[!\[([^\]]*)\]\(((?:[^()\n]+|\([^()\n]*\)?)+)\)\]\(((?:[^()\n]+|\([^()\n]*\)?)+)\)/g,
+    (_, alt: string, imgUrl: string, href: string) => {
     const cleanAlt = alt.trim();
     let cleanImg = imgUrl.trim();
     const lower = cleanImg.toLowerCase();
@@ -676,9 +727,12 @@ export function processReadme(params: {
       return `![${cleanAlt}](${resolved})`;
     }
     return `[![${cleanAlt}](${resolved})](${cleanHref})`;
-  });
+    },
+  );
 
-  text = text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_, alt: string, imgUrl: string) => {
+  text = text.replace(
+    /!\[([^\]]*)\]\(((?:[^()\n]+|\([^()\n]*\)?)+)\)/g,
+    (_, alt: string, imgUrl: string) => {
     const cleanAlt = alt.trim();
     let cleanImg = imgUrl.trim();
     const lower = cleanImg.toLowerCase();
@@ -696,7 +750,8 @@ export function processReadme(params: {
     const resolved = resolveAssetUrl(cleanImg, opts);
     if (!resolved) return '';
     return `![${cleanAlt}](${resolved})`;
-  });
+    },
+  );
 
   // 4. Normalize GitHub Alerts (> [!NOTE], > [!TIP], ...)
   text = normalizeGitHubAlerts(text);

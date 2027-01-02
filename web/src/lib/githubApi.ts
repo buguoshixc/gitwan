@@ -147,14 +147,16 @@ function isSameRepoRawUrl(url: string, owner: string, repo: string): boolean {
 interface RawGitHubRepo {
   full_name?: string;
   name?: string;
-  owner?: { login?: string; avatar_url?: string };
+  owner?: { login?: string; avatar_url?: string; type?: string };
   default_branch?: string;
   stargazers_count?: number;
   forks_count?: number;
+  open_issues_count?: number;
   language?: string | null;
   license?: { spdx_id?: string; name?: string } | null;
   topics?: string[];
   description?: string | null;
+  homepage?: string | null;
   html_url?: string;
   created_at?: string;
   updated_at?: string;
@@ -192,12 +194,69 @@ export function mapGitHubApiRepo(raw: RawGitHubRepo, isRealtimeSearch = true): R
     coverType: 'poster',
     aspectHint: 1.16,
     htmlUrl: raw.html_url ?? `https://github.com/${id}`,
+    homepage:
+      typeof raw.homepage === 'string' && raw.homepage.trim() ? raw.homepage.trim() : undefined,
+    openIssues:
+      typeof raw.open_issues_count === 'number' && Number.isFinite(raw.open_issues_count)
+        ? raw.open_issues_count
+        : undefined,
+    ownerType:
+      typeof raw.owner?.type === 'string'
+        ? raw.owner.type.toLowerCase() === 'organization'
+          ? 'Organization'
+          : 'User'
+        : undefined,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
     pushedAt: raw.pushed_at,
     aiEnriched: false,
     isRealtimeSearch,
   };
+}
+
+const RESERVED_GITHUB_ROUTES = new Set([
+  'orgs',
+  'settings',
+  'marketplace',
+  'explore',
+  'topics',
+  'trending',
+  'login',
+  'search',
+  'notifications',
+  'sponsors',
+  'features',
+  'pricing',
+]);
+
+/**
+ * Parses a pasted GitHub repo URL or raw "owner/repo" shorthand into a canonical repo id.
+ */
+export function parseGitHubRepoInput(raw: string): string | null {
+  let cleaned = (raw ?? '').trim();
+  if (!cleaned) return null;
+  if (/^github\.com\//i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  if (/^https?:\/\//i.test(cleaned)) {
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'github.com' && host !== 'www.github.com') return null;
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length < 2) return null;
+      cleaned = `${segments[0]}/${segments[1].replace(/\.git$/i, '')}`;
+    } catch {
+      return null;
+    }
+  } else {
+    if (/\s/.test(cleaned)) return null;
+    cleaned = cleaned.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+  }
+  const parsed = parseValidRepoId(cleaned);
+  if (!parsed) return null;
+  if (RESERVED_GITHUB_ROUTES.has(parsed.owner.toLowerCase())) return null;
+  return `${parsed.owner}/${parsed.name}`;
 }
 
 export function buildCustomChannelQuery(rule: CustomChannelRule): string {
@@ -447,8 +506,13 @@ export async function fetchReadmeWithChineseProbe(params: {
   defaultBranch: string;
   token?: string;
   signal?: AbortSignal;
+  forceRefresh?: boolean;
+}, options?: {
+  forceRefresh?: boolean;
 }): Promise<ReadmeFetchBundle> {
   const { owner, repo, defaultBranch, token, signal } = params;
+  const forceRefresh = Boolean(options?.forceRefresh ?? params.forceRefresh);
+  const fetchCache: RequestCache | undefined = forceRefresh ? 'no-cache' : undefined;
   const parsed = parseValidRepoId(`${owner}/${repo}`);
   if (!parsed) {
     throw new GitHubApiError(`无效的仓库路径: ${owner}/${repo}`, 400);
@@ -467,7 +531,11 @@ export async function fetchReadmeWithChineseProbe(params: {
 
   const rawResults = await Promise.allSettled(
     rawCandidates.map(async (url) => {
-      const res = await fetchWithTimeout(url, { signal }, RAW_README_TIMEOUT_MS);
+      const res = await fetchWithTimeout(
+        url,
+        fetchCache ? { signal, cache: fetchCache } : { signal },
+        RAW_README_TIMEOUT_MS,
+      );
       if (!res.ok) return null;
       const txt = await res.text();
       return isMarkdownText(txt, 1) ? txt : null;
@@ -488,6 +556,7 @@ export async function fetchReadmeWithChineseProbe(params: {
       {
         headers: buildAuthHeaders(token, 'application/vnd.github.raw+json'),
         signal,
+        ...(fetchCache ? { cache: fetchCache } : {}),
       },
       DEFAULT_API_TIMEOUT_MS,
     );
@@ -508,20 +577,9 @@ export async function fetchReadmeWithChineseProbe(params: {
 
   // Detect same-repo Chinese README link & probe candidates in parallel with short timeout
   const detectedLink = detectChineseReadmePath(original, { owner: parsed.owner, repo: parsed.name });
-  const zhCandidates = Array.from(
-    new Set(
-      [
-        detectedLink,
-        'README_zh.md',
-        'README_CN.md',
-        'README.zh-CN.md',
-        'README-zh.md',
-        'README_zh-CN.md',
-      ].filter((x): x is string => Boolean(x)),
-    ),
-  );
-
-  const probeTasks = zhCandidates.map(async (candidate) => {
+  const probeCandidate = async (
+    candidate: string,
+  ): Promise<{ candidate: string; markdown: string } | null> => {
     const url = resolveAssetUrl(candidate, {
       owner: parsed.owner,
       repo: parsed.name,
@@ -532,7 +590,11 @@ export async function fetchReadmeWithChineseProbe(params: {
       return null;
     }
     try {
-      const res = await fetchWithTimeout(url, { signal }, RAW_README_TIMEOUT_MS);
+      const res = await fetchWithTimeout(
+        url,
+        fetchCache ? { signal, cache: fetchCache } : { signal },
+        RAW_README_TIMEOUT_MS,
+      );
       if (!res.ok) return null;
       const txt = await res.text();
       if (isMarkdownText(txt, 60)) {
@@ -542,7 +604,33 @@ export async function fetchReadmeWithChineseProbe(params: {
     } catch {
       return null;
     }
-  });
+  };
+
+  // Fast path: probe the detected Chinese README link FIRST and return immediately on success
+  if (detectedLink) {
+    const detectedResult = await probeCandidate(detectedLink);
+    if (detectedResult) {
+      return {
+        originalMarkdown: original,
+        chineseMarkdown: detectedResult.markdown,
+        chineseFilePath: detectedResult.candidate,
+      };
+    }
+  }
+
+  const zhCandidates = Array.from(
+    new Set(
+      [
+        'README_zh.md',
+        'README_CN.md',
+        'README.zh-CN.md',
+        'README-zh.md',
+        'README_zh-CN.md',
+      ].filter((x): x is string => Boolean(x) && x !== detectedLink),
+    ),
+  );
+
+  const probeTasks = zhCandidates.map((candidate) => probeCandidate(candidate));
 
   const probeSettled = await Promise.allSettled(probeTasks);
   let chineseMarkdown: string | undefined;

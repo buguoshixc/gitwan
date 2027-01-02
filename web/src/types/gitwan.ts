@@ -30,6 +30,9 @@ export interface RepoItem {
   coverType: CoverType;
   aspectHint: number;
   htmlUrl: string;
+  homepage?: string;
+  openIssues?: number;
+  ownerType?: 'User' | 'Organization';
   createdAt?: string;
   updatedAt?: string;
   pushedAt?: string;
@@ -73,6 +76,7 @@ export interface FeedManifest {
   availableDailies: string[];
   feedWeeks: string[];
   stacks: ManifestStackEntry[];
+  poolPath?: string;
 }
 
 export interface GitHubUserProfile {
@@ -160,6 +164,10 @@ export interface AiProviderPreset {
 export interface AppSettings {
   theme: ThemeKind;
   readerFontSize: number; // 14 ~ 20
+  readerTheme?: string;
+  readerLineHeight?: number;
+  preferChineseReadme?: boolean;
+  followSyncToGithub?: boolean;
   customDataBaseUrl: string;
   imageProxyTemplate: string;
   oauthWorkerUrl: string;

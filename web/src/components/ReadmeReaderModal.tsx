@@ -261,6 +261,7 @@ export function ReadmeReaderModal() {
   const [lightboxImg, setLightboxImg] = useState<{ src: string; alt: string } | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const contentRef = useRef<HTMLElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -270,7 +271,8 @@ export function ReadmeReaderModal() {
   const bundle = repo && bundleState?.repoId === repo.id ? bundleState.data : null;
 
   // Keep focus trapped inside the fullscreen reader dialog even when AI drawer is open
-  useFocusTrap(dialogRef, Boolean(repo), false);
+  useFocusTrap(dialogRef, Boolean(repo && !lightboxImg), false);
+  useFocusTrap(lightboxRef, Boolean(repo && lightboxImg), true);
 
   useEffect(() => {
     if (!repo) {
@@ -327,6 +329,7 @@ export function ReadmeReaderModal() {
       defaultBranch: repo.defaultBranch || 'main',
       token: githubToken,
       signal: abortController.signal,
+      forceRefresh: isForceRetry,
     })
       .then((res) => {
         if (cancelled) return;
@@ -424,10 +427,10 @@ export function ReadmeReaderModal() {
 
   const activeBaseDir = useMemo(() => {
     if (useChinese && bundle?.chineseMarkdown) {
-      return extractReadmeBaseDir(bundle.chineseFilePath);
+      return extractReadmeBaseDir(bundle.chineseFilePath, repo?.defaultBranch || 'main');
     }
     return '';
-  }, [useChinese, bundle?.chineseMarkdown, bundle?.chineseFilePath]);
+  }, [useChinese, bundle?.chineseMarkdown, bundle?.chineseFilePath, repo?.defaultBranch]);
 
   const readingMinutes = useMemo(() => estimateReadingMinutes(activeMarkdown), [activeMarkdown]);
 
@@ -1323,6 +1326,7 @@ export function ReadmeReaderModal() {
       {/* Inline README Image Lightbox */}
       {lightboxImg && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-label="README 图片放大预览"

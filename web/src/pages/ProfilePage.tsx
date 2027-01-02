@@ -21,6 +21,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  Pencil,
   Plus,
   RefreshCw,
   Settings2,
@@ -28,8 +29,10 @@ import {
   Star,
   StickyNote,
   Sun,
+  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { RepoItem, ThemeKind } from '../types/gitwan';
 import {
@@ -57,6 +60,7 @@ import {
 import { decayedWeight } from '../lib/interestEngine';
 import { isSafeHttpUrl } from '../lib/urlSafety';
 import { clearStaticFeedCache, probeDataSources, type SourceProbeResult } from '../lib/staticFeedApi';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { useApp } from '../context/AppContext';
 
 type ConfirmAction =
@@ -110,7 +114,10 @@ export function ProfilePage() {
     collections,
     createCollection,
     deleteCollection,
+    renameCollection,
+    removeRepoFromCollection,
     notes,
+    repoTags,
     customChannels,
     interestEvidences,
     toggleInterestBlock,
@@ -123,14 +130,23 @@ export function ProfilePage() {
     importBackupData,
     openRepoDetail,
     openReadmeReader,
+    pendingProfileAction,
+    consumePendingProfileAction,
     showToast,
   } = useApp();
 
-  const [libTab, setLibTab] = useState<'starred' | 'readLater' | 'collections' | 'notes' | 'offline' | 'history'>('starred');
+  const [libTab, setLibTab] = useState<
+    'starred' | 'readLater' | 'collections' | 'notes' | 'tags' | 'offline' | 'history'
+  >('starred');
   const [historyFilter, setHistoryFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [editingCollectionId, setEditingCollectionId] = useState<string | null>(null);
+  const [editingCollectionName, setEditingCollectionName] = useState('');
+  const [focusedCollectionId, setFocusedCollectionId] = useState<string | null>(null);
   const [pendingBackup, setPendingBackup] = useState<GitWanBackupV1 | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupModalRef = useRef<HTMLDivElement | null>(null);
   const [patInput, setPatInput] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -156,6 +172,36 @@ export function ProfilePage() {
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
 
   const mountedRef = useRef(true);
+  useFocusTrap(backupModalRef, Boolean(pendingBackup), true);
+
+  useEffect(() => {
+    if (!pendingBackup) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPendingBackup(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingBackup]);
+
+  useEffect(() => {
+    if (!pendingProfileAction) return;
+    const action = consumePendingProfileAction();
+    if (!action) return;
+    if (action.tab) setLibTab(action.tab);
+    if (action.collectionId) {
+      setFocusedCollectionId(action.collectionId);
+      window.setTimeout(() => {
+        const el = document.getElementById(`gw-collection-${action.collectionId}`);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+    }
+  }, [pendingProfileAction, consumePendingProfileAction]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -241,6 +287,25 @@ export function ProfilePage() {
         .map((entry) => ({ repo: resolveRepo(entry.repoId), entry })),
     [offlineReadmes, resolveRepo],
   );
+  const tagEntries = useMemo(
+    () =>
+      Object.entries(repoTags)
+        .filter(([, tags]) => Array.isArray(tags) && tags.length > 0)
+        .map(([id, tags]) => ({ repo: resolveRepo(id), tags }))
+        .sort((a, b) => a.repo.id.localeCompare(b.repo.id)),
+    [repoTags, resolveRepo],
+  );
+  const filteredTagEntries = useMemo(() => {
+    const q = tagFilter.trim().toLowerCase().replace(/^#+/, '');
+    if (!q) return tagEntries;
+    return tagEntries.filter(
+      ({ repo, tags }) =>
+        repo.id.toLowerCase().includes(q) ||
+        repo.zhTitle.toLowerCase().includes(q) ||
+        repo.desc.toLowerCase().includes(q) ||
+        tags.some((tag) => tag.toLowerCase().includes(q)),
+    );
+  }, [tagEntries, tagFilter]);
   const historyRepos = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
     const list = readRepoHistory.map(resolveRepo);
@@ -362,8 +427,8 @@ export function ProfilePage() {
     const cleanDataUrl = dataUrlDraft.trim();
     const cleanProxy = proxyDraft.trim();
 
-    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl)) {
-      showToast('自定义数据源地址必须以 http:// 或 https:// 开头', 'error');
+    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl, { allowLocalHttp: true })) {
+      showToast('自定义数据源地址必须为 https://（本地开发支持 http://localhost / 局域网地址）', 'error');
       return;
     }
     if (cleanProxy && !isValidImageProxyTemplate(cleanProxy)) {
@@ -381,8 +446,8 @@ export function ProfilePage() {
 
   const handleProbeSources = async () => {
     const cleanDataUrl = dataUrlDraft.trim();
-    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl)) {
-      showToast('自定义数据源地址格式无效，请以 http:// 或 https:// 开头', 'error');
+    if (cleanDataUrl && !isSafeHttpUrl(cleanDataUrl, { allowLocalHttp: true })) {
+      showToast('自定义数据源地址格式无效，请以 https:// 开头（本地开发支持 http://localhost）', 'error');
       return;
     }
     setProbing(true);
@@ -504,6 +569,8 @@ export function ProfilePage() {
       hiddenRepoIds: hiddenRepoList,
       blockedTopics: interestEvidences.filter((e) => e.blocked).map((e) => e.key),
       followedLogins: Array.from(followedLogins),
+      starredIds: Array.from(starredIds),
+      repoTags,
       settings,
     });
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -545,7 +612,7 @@ export function ProfilePage() {
   };
 
   const handleExportNotesMarkdown = () => {
-    const md = exportNotesAsMarkdown(notes, collections, repoCache);
+    const md = exportNotesAsMarkdown(notes, collections, repoCache, repoTags);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -963,12 +1030,18 @@ export function ProfilePage() {
         className="rounded-2xl border p-5"
         style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
       >
-        <div className="flex flex-wrap items-center gap-2 border-b pb-3" style={{ borderColor: 'var(--gw-border)' }}>
+        <div
+          role="tablist"
+          aria-label="本地资料库分类"
+          className="flex flex-wrap items-center gap-2 border-b pb-3"
+          style={{ borderColor: 'var(--gw-border)' }}
+        >
           {[
             { id: 'starred', label: `Star 标星 (${starredRepos.length})`, icon: Star },
             { id: 'readLater', label: `稍后读 (${readLaterRepos.length})`, icon: Bookmark },
             { id: 'collections', label: `本地收藏夹 (${collections.length})`, icon: Folder },
             { id: 'notes', label: `私密笔记 (${noteEntries.length})`, icon: StickyNote },
+            { id: 'tags', label: `自定义标签 (${tagEntries.length})`, icon: Tag },
             { id: 'offline', label: `离线 README (${offlineEntries.length})`, icon: BookOpen },
             { id: 'history', label: `浏览历史 (${readRepoHistory.length})`, icon: History },
           ].map((tab) => {
@@ -978,6 +1051,8 @@ export function ProfilePage() {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setLibTab(tab.id as typeof libTab)}
                 className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
                 style={{
@@ -1062,14 +1137,68 @@ export function ProfilePage() {
                   return (
                     <div
                       key={col.id}
+                      id={`gw-collection-${col.id}`}
                       className="rounded-xl border p-3.5"
-                      style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+                      style={{
+                        borderColor:
+                          focusedCollectionId === col.id ? 'var(--gw-accent)' : 'var(--gw-border)',
+                        backgroundColor: 'var(--gw-canvas)',
+                      }}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-bold">
-                          📁 {col.name} ({col.repoIds.length})
-                        </span>
-                        {confirming ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        {editingCollectionId === col.id ? (
+                          <form
+                            className="flex min-w-0 flex-1 items-center gap-1.5"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const name = editingCollectionName.trim();
+                              if (!name) {
+                                showToast('请输入收藏夹名称', 'error');
+                                return;
+                              }
+                              renameCollection(col.id, name);
+                              setEditingCollectionId(null);
+                              setEditingCollectionName('');
+                              showToast(`已重命名为「${name}」`, 'success');
+                            }}
+                          >
+                            <input
+                              autoFocus
+                              value={editingCollectionName}
+                              onChange={(e) => setEditingCollectionName(e.target.value)}
+                              aria-label="收藏夹新名称"
+                              className="min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-xs outline-none"
+                              style={{
+                                borderColor: 'var(--gw-accent)',
+                                backgroundColor: 'var(--gw-card)',
+                                color: 'var(--gw-ink-primary)',
+                              }}
+                            />
+                            <button
+                              type="submit"
+                              className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
+                              style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                            >
+                              保存
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCollectionId(null);
+                                setEditingCollectionName('');
+                              }}
+                              className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                            >
+                              取消
+                            </button>
+                          </form>
+                        ) : (
+                          <span className="min-w-0 truncate text-sm font-bold">
+                            📁 {col.name} ({col.repoIds.length})
+                          </span>
+                        )}
+                        {editingCollectionId !== col.id && (confirming ? (
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
@@ -1093,32 +1222,96 @@ export function ProfilePage() {
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmAction({ type: 'deleteCollection', id: col.id })}
-                            className="shrink-0 text-xs opacity-65 hover:opacity-100"
-                            style={{ color: 'var(--gw-danger)' }}
-                            title={`删除收藏夹 ${col.name}`}
-                            aria-label={`删除收藏夹 ${col.name}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                      {col.repoIds.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {col.repoIds.map((rid) => (
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
-                              key={rid}
                               type="button"
-                              onClick={() => openRepoDetail(resolveRepo(rid))}
-                              className="rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold"
-                              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-card)' }}
+                              onClick={() => {
+                                setEditingCollectionId(col.id);
+                                setEditingCollectionName(col.name);
+                                setConfirmAction(null);
+                              }}
+                              className="rounded-md p-1 opacity-65 hover:opacity-100"
+                              style={{ color: 'var(--gw-accent)' }}
+                              title={`重命名收藏夹 ${col.name}`}
+                              aria-label={`重命名收藏夹 ${col.name}`}
                             >
-                              {rid}
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction({ type: 'deleteCollection', id: col.id })}
+                              className="shrink-0 text-xs opacity-65 hover:opacity-100"
+                              style={{ color: 'var(--gw-danger)' }}
+                              title={`删除收藏夹 ${col.name}`}
+                              aria-label={`删除收藏夹 ${col.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {col.repoIds.length > 0 ? (
+                        <div className="mt-2.5 space-y-1.5">
+                          {col.repoIds.map((rid) => {
+                            const repo = resolveRepo(rid);
+                            return (
+                              <div
+                                key={rid}
+                                className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2"
+                                style={{
+                                  borderColor: 'var(--gw-border)',
+                                  backgroundColor: 'var(--gw-card)',
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => openRepoDetail(repo)}
+                                  className="min-w-0 flex-1 text-left"
+                                >
+                                  <div
+                                    className="truncate font-mono text-xs font-bold"
+                                    style={{ color: 'var(--gw-ink-primary)' }}
+                                  >
+                                    {repo.id}
+                                  </div>
+                                  <div
+                                    className="truncate text-[11px]"
+                                    style={{ color: 'var(--gw-ink-muted)' }}
+                                  >
+                                    {repo.zhTitle && repo.zhTitle !== repo.id
+                                      ? repo.zhTitle
+                                      : repo.desc || '点击查看详情'}
+                                    {repo.language ? ` · ${repo.language}` : ''}
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {repo.stars > 0 && (
+                                    <span
+                                      className="text-[11px] font-semibold"
+                                      style={{ color: 'var(--gw-ink-secondary)' }}
+                                    >
+                                      ★ {formatCompactNumber(repo.stars)}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => removeRepoFromCollection(col.id, rid)}
+                                    aria-label={`从收藏夹移除 ${rid}`}
+                                    title="从收藏夹移除"
+                                    className="rounded-md p-1 hover:opacity-80"
+                                    style={{ color: 'var(--gw-ink-muted)' }}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
+                      ) : (
+                        <p className="mt-2 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                          暂无项目，可在仓库详情页点击「收藏夹」加入。
+                        </p>
                       )}
                     </div>
                   );
@@ -1157,6 +1350,71 @@ export function ProfilePage() {
                     </p>
                   </div>
                 ))
+              )}
+            </div>
+          )}
+
+          {libTab === 'tags' && (
+            <div className="space-y-3">
+              {tagEntries.length > 0 && (
+                <input
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  placeholder="按仓库名、简介或 #标签 筛选…"
+                  aria-label="筛选自定义标签"
+                  className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                  style={{
+                    borderColor: 'var(--gw-border)',
+                    backgroundColor: 'var(--gw-canvas)',
+                    color: 'var(--gw-ink-primary)',
+                  }}
+                />
+              )}
+              {tagEntries.length === 0 ? (
+                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+                  暂无自定义标签，在任意项目详情页底部即可添加 #标签（最多 8 个）。
+                </p>
+              ) : filteredTagEntries.length === 0 ? (
+                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+                  未找到匹配「{tagFilter}」的自定义标签。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {filteredTagEntries.map(({ repo, tags }) => (
+                    <div
+                      key={repo.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+                      style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openRepoDetail(repo)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-mono text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                          {repo.id}
+                        </div>
+                        <div className="truncate text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                          {repo.zhTitle || repo.desc || '点击查看详情'}
+                        </div>
+                      </button>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--gw-accent-soft)',
+                              color: 'var(--gw-accent)',
+                            }}
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -1822,6 +2080,7 @@ export function ProfilePage() {
           className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
         >
           <div
+            ref={backupModalRef}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl border p-5 shadow-2xl"
             style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
@@ -1840,6 +2099,10 @@ export function ProfilePage() {
               <div>自定义频道：<strong>{pendingBackup.customChannels.length}</strong> 个</div>
               <div>雷达置顶：<strong>{pendingBackup.radarPinned.length}</strong> 仓</div>
               <div>隐藏仓库：<strong>{pendingBackup.hiddenRepoIds?.length ?? 0}</strong> 仓</div>
+              <div>标星仓库：<strong>{pendingBackup.starredIds?.length ?? 0}</strong> 仓</div>
+              <div>
+                自定义标签：<strong>{Object.values(pendingBackup.repoTags ?? {}).reduce((n, tags) => n + tags.length, 0)}</strong> 个
+              </div>
             </div>
             <p className="mt-2.5 text-[11px] leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
               「合并导入」保留本机现有数据并追加新条目；「覆盖导入」将使用备份文件完整替换本地收藏、笔记与频道。

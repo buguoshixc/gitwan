@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import {
   BellOff,
   BookOpen,
   Check,
   CheckCheck,
+  Download,
   ExternalLink,
   Loader2,
   Pin,
@@ -15,8 +16,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ReleaseRadarItem, RepoItem } from '../types/gitwan';
-import { BUILT_IN_STACKS, GUEST_RADAR_SEEDS, formatRelativeDate } from '../lib/constants';
+import {
+  BUILT_IN_STACKS,
+  GUEST_RADAR_SEEDS,
+  formatRelativeDate,
+  getLocalDateKey,
+} from '../lib/constants';
 import { aiGenerateCustomChannel, aiSummarizeRelease } from '../lib/aiClient';
+import { buildSubscriptionsOpml } from '../lib/exporters';
 import { fetchBatchReleases } from '../lib/githubApi';
 import { isSafeHttpUrl, sanitizeRichHtml } from '../lib/safeHtml';
 import { fetchChannelItems } from '../lib/staticFeedApi';
@@ -24,6 +31,7 @@ import { useApp } from '../context/AppContext';
 import { MasonryGrid } from '../components/MasonryGrid';
 
 const REPO_ID_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const releaseMarked = new Marked({ gfm: true, breaks: true });
 
 function normalizeRepoId(raw: string): string | null {
   let cleaned = raw.trim();
@@ -47,11 +55,35 @@ function normalizeRepoId(raw: string): string | null {
   return REPO_ID_REGEX.test(cleaned) ? cleaned : null;
 }
 
+function createRadarStubRepo(repoId: string, desc = ''): RepoItem {
+  const [owner = 'github', name = repoId] = repoId.split('/');
+  return {
+    id: repoId,
+    owner,
+    name,
+    avatarUrl: '',
+    defaultBranch: 'main',
+    stars: 0,
+    starsDelta24h: 0,
+    language: null,
+    topics: [],
+    category: 'radar',
+    zhTitle: repoId,
+    painPoint: desc,
+    highlights: [],
+    desc,
+    images: [],
+    coverType: 'poster',
+    aspectHint: 1.05,
+    htmlUrl: `https://github.com/${repoId}`,
+  };
+}
+
 function ReleaseBodyMarkdown({ body }: { body: string }) {
   const [expanded, setExpanded] = useState(false);
 
   const safeHtml = useMemo(() => {
-    const rawHtml = marked.parse(body, { gfm: true, breaks: true }) as string;
+    const rawHtml = releaseMarked.parse(body) as string;
     return sanitizeRichHtml(rawHtml);
   }, [body]);
 
@@ -85,6 +117,9 @@ export function SubscribePage() {
     settings,
     githubToken,
     starredIds,
+    toggleStar,
+    compareRepoIds,
+    toggleCompareRepo,
     customChannels,
     addCustomChannel,
     removeCustomChannel,
@@ -210,7 +245,7 @@ export function SubscribePage() {
     void loadStackFeed();
   }, [loadStackFeed]);
 
-  const refreshRadar = useCallback(async () => {
+  const refreshRadar = useCallback(async (includePrereleaseOverride?: boolean) => {
     if (loadingRadarLockRef.current) return;
     loadingRadarLockRef.current = true;
     const reqId = ++radarReqIdRef.current;
@@ -218,6 +253,7 @@ export function SubscribePage() {
     const controller = new AbortController();
     radarAbortRef.current = controller;
     setLoadingRadar(true);
+    const includePrereleaseTarget = includePrereleaseOverride ?? includePrerelease;
 
     try {
       const mutedSet = new Set(mutedRadarRepos.map((m) => m.toLowerCase()));
@@ -232,7 +268,7 @@ export function SubscribePage() {
       const targets = pool.length > 0 ? pool : GUEST_RADAR_SEEDS.filter((id) => !mutedSet.has(id.toLowerCase()));
       const fetched = await fetchBatchReleases(targets, {
         token: githubToken,
-        includePrerelease,
+        includePrerelease: includePrereleaseTarget,
         signal: controller.signal,
       });
       if (radarReqIdRef.current !== reqId || !mountedRef.current) return;
@@ -398,12 +434,38 @@ export function SubscribePage() {
 
   const visibleReleases = useMemo(() => {
     const mutedSet = new Set(mutedRadarRepos.map((m) => m.toLowerCase()));
-    return cachedReleases.filter((r) => {
-      if (!showMuted && mutedSet.has(r.repoId.toLowerCase())) return false;
-      if (unreadOnly && isReleaseRead(r.repoId, r.tagName)) return false;
-      return true;
-    });
-  }, [cachedReleases, mutedRadarRepos, showMuted, unreadOnly, isReleaseRead]);
+    const pinnedLower = new Set(pinnedRadarRepos.map((p) => p.toLowerCase()));
+    return cachedReleases
+      .filter((r) => {
+        if (!includePrerelease && r.isPrerelease) return false;
+        if (!showMuted && mutedSet.has(r.repoId.toLowerCase())) return false;
+        if (unreadOnly && isReleaseRead(r.repoId, r.tagName)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const aPinned = pinnedLower.has(a.repoId.toLowerCase()) ? 1 : 0;
+        const bPinned = pinnedLower.has(b.repoId.toLowerCase()) ? 1 : 0;
+        if (aPinned !== bPinned) return bPinned - aPinned;
+        return (b.publishedAt || '').localeCompare(a.publishedAt || '');
+      });
+  }, [
+    cachedReleases,
+    mutedRadarRepos,
+    showMuted,
+    unreadOnly,
+    isReleaseRead,
+    includePrerelease,
+    pinnedRadarRepos,
+  ]);
+
+  const zeroReleasePinned = useMemo(() => {
+    const withVisibleRelease = new Set(
+      cachedReleases
+        .filter((r) => !r.isDraft && (includePrerelease || !r.isPrerelease))
+        .map((r) => r.repoId.toLowerCase()),
+    );
+    return pinnedRadarRepos.filter((id) => !withVisibleRelease.has(id.toLowerCase()));
+  }, [pinnedRadarRepos, cachedReleases, includePrerelease]);
 
   const openReleaseRepoDetail = useCallback(
     (rel: ReleaseRadarItem) => {
@@ -413,29 +475,59 @@ export function SubscribePage() {
         openRepoDetail(cached);
         return;
       }
-      const [owner = 'github', name = rel.repoId] = rel.repoId.split('/');
-      openRepoDetail({
-        id: rel.repoId,
-        owner,
-        name,
-        avatarUrl: '',
-        defaultBranch: 'main',
-        stars: 0,
-        starsDelta24h: 0,
-        language: null,
-        topics: [],
-        category: 'radar',
-        zhTitle: rel.repoId,
-        painPoint: rel.releaseName,
-        highlights: [],
-        desc: rel.releaseName,
-        images: [],
-        coverType: 'poster',
-        aspectHint: 1.05,
-        htmlUrl: `https://github.com/${rel.repoId}`,
-      });
+      openRepoDetail(createRadarStubRepo(rel.repoId, rel.releaseName));
     },
     [markReleaseRead, repoCache, openRepoDetail],
+  );
+
+  const openPinnedRepoDetail = useCallback(
+    (repoId: string) => {
+      const cached = repoCache[repoId.toLowerCase()];
+      if (cached) {
+        openRepoDetail(cached);
+        return;
+      }
+      openRepoDetail(createRadarStubRepo(repoId));
+    },
+    [repoCache, openRepoDetail],
+  );
+
+  const handleExportOpml = () => {
+    const repoIds = [...pinnedRadarRepos, ...Array.from(starredIds)];
+    const uniqueCount = new Set(repoIds.map((id) => id.toLowerCase())).size;
+    if (uniqueCount === 0) {
+      showToast('暂无可导出的置顶或标星仓库，请先置顶监控或标星仓库', 'info');
+      return;
+    }
+    const opml = buildSubscriptionsOpml(repoIds, {
+      repoCache,
+      title: 'GitWan Release 雷达订阅源',
+    });
+    const blob = new Blob([opml], { type: 'text/x-opml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gitwan-releases-${getLocalDateKey()}.opml`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`已导出 OPML 订阅源（${uniqueCount} 个仓库 Releases Atom）`, 'success');
+  };
+
+  const compareSet = useMemo(
+    () => new Set(compareRepoIds.map((id) => id.toLowerCase())),
+    [compareRepoIds],
+  );
+  const handleToggleStar = useCallback(
+    (repo: RepoItem) => {
+      void toggleStar(repo);
+    },
+    [toggleStar],
+  );
+  const handleToggleCompare = useCallback(
+    (repo: RepoItem) => {
+      toggleCompareRepo(repo);
+    },
+    [toggleCompareRepo],
   );
 
   return (
@@ -443,11 +535,15 @@ export function SubscribePage() {
       {/* Segment Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
+          role="tablist"
+          aria-label="订阅视图切换"
           className="inline-flex rounded-xl border p-1"
           style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
         >
           <button
             type="button"
+            role="tab"
+            aria-selected={segment === 'stacks'}
             onClick={() => setSegment('stacks')}
             className="rounded-lg px-4 py-1.5 text-xs font-bold transition-colors"
             style={{
@@ -459,6 +555,8 @@ export function SubscribePage() {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={segment === 'radar'}
             onClick={() => setSegment('radar')}
             className="inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold transition-colors"
             style={{
@@ -726,7 +824,12 @@ export function SubscribePage() {
           ) : stackFeed.length > 0 ? (
             <MasonryGrid
               items={stackFeed}
+              starredIds={starredIds}
+              compareIds={compareSet}
+              imageProxyTemplate={settings.imageProxyTemplate}
               onOpen={openRepoDetail}
+              onToggleStar={handleToggleStar}
+              onToggleCompare={handleToggleCompare}
               onTopicClick={jumpToTopicSearch}
             />
           ) : (
@@ -803,7 +906,13 @@ export function SubscribePage() {
                 <input
                   type="checkbox"
                   checked={includePrerelease}
-                  onChange={(e) => setIncludePrerelease(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setIncludePrerelease(next);
+                    if (next) {
+                      void refreshRadar(true);
+                    }
+                  }}
                 />
                 包含预发布 (Prerelease)
               </label>
@@ -827,6 +936,56 @@ export function SubscribePage() {
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Site feeds & OPML export quick links */}
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11px]"
+            style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+          >
+            <span className="font-semibold" style={{ color: 'var(--gw-ink-muted)' }}>
+              站点订阅源：
+            </span>
+            <a
+              href="./feed.xml"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border px-2 py-0.5 font-mono font-semibold hover:opacity-80"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-accent)' }}
+            >
+              feed.xml (RSS)
+            </a>
+            <a
+              href="./feed.json"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border px-2 py-0.5 font-mono font-semibold hover:opacity-80"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-accent)' }}
+            >
+              feed.json (JSON Feed)
+            </a>
+            <a
+              href="./feeds.opml"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border px-2 py-0.5 font-mono font-semibold hover:opacity-80"
+              style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-accent)' }}
+            >
+              feeds.opml (OPML)
+            </a>
+            <button
+              type="button"
+              onClick={handleExportOpml}
+              className="ml-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-opacity hover:opacity-85"
+              style={{
+                borderColor: 'var(--gw-accent)',
+                backgroundColor: 'var(--gw-accent-soft)',
+                color: 'var(--gw-accent)',
+              }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出 OPML 订阅源
+            </button>
           </div>
 
           {pinnedRadarRepos.length > 0 && (
@@ -875,7 +1034,7 @@ export function SubscribePage() {
           )}
 
           {/* Release Timeline */}
-          {loadingRadar && visibleReleases.length === 0 ? (
+          {loadingRadar && visibleReleases.length === 0 && zeroReleasePinned.length === 0 ? (
             <div
               className="flex items-center justify-center gap-2 rounded-2xl border py-12 text-xs font-semibold"
               style={{
@@ -887,7 +1046,7 @@ export function SubscribePage() {
               <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--gw-accent)' }} />
               正在扫描关注与标星仓库的最新 Release…
             </div>
-          ) : visibleReleases.length === 0 ? (
+          ) : visibleReleases.length === 0 && zeroReleasePinned.length === 0 ? (
             <div
               className="rounded-2xl border p-8 text-center text-sm"
               style={{
@@ -904,6 +1063,64 @@ export function SubscribePage() {
             </div>
           ) : (
             <div className="space-y-3">
+              {zeroReleasePinned.map((repoId) => (
+                <article
+                  key={`pinned-zero-${repoId.toLowerCase()}`}
+                  className="rounded-2xl border p-4 sm:p-5"
+                  style={{
+                    backgroundColor: 'var(--gw-card)',
+                    borderColor: 'var(--gw-border)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pin className="h-3.5 w-3.5" style={{ color: 'var(--gw-accent)' }} />
+                      <button
+                        type="button"
+                        onClick={() => openPinnedRepoDetail(repoId)}
+                        className="font-mono text-sm font-extrabold hover:underline"
+                      >
+                        {repoId}
+                      </button>
+                      <span
+                        className="rounded-lg px-2 py-0.5 text-[11px] font-bold"
+                        style={{
+                          backgroundColor: 'var(--gw-accent-soft)',
+                          color: 'var(--gw-accent)',
+                        }}
+                      >
+                        已置顶监控 · 暂无正式 Release
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openPinnedRepoDetail(repoId)}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold"
+                        style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        详情
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          togglePinRadarRepo(repoId);
+                          showToast(`已取消置顶 ${repoId}`, 'info');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold"
+                        style={{ borderColor: 'var(--gw-accent)', color: 'var(--gw-accent)' }}
+                      >
+                        <Pin className="h-3.5 w-3.5" />
+                        取消置顶
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
+                    该仓库仍处于置顶监控列表，发布正式 Release 后将自动出现在这里。
+                  </p>
+                </article>
+              ))}
               {visibleReleases.map((rel) => {
                 const key = `${rel.repoId.toLowerCase()}@${rel.tagName}`;
                 const summarizing = Boolean(summarizingMap[key]);

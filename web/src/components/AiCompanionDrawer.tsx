@@ -324,9 +324,16 @@ export function AiCompanionDrawer({
       )}
 
       {/* Mode Switch */}
-      <div className="flex gap-1.5 border-b p-2.5" style={{ borderColor: 'var(--gw-border)' }}>
+      <div
+        role="tablist"
+        aria-label="AI 伴读模式"
+        className="flex gap-1.5 border-b p-2.5"
+        style={{ borderColor: 'var(--gw-border)' }}
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === 'chat'}
           onClick={() => setMode('chat')}
           className="flex-1 rounded-lg py-1.5 text-xs font-bold transition-colors"
           style={{
@@ -338,6 +345,8 @@ export function AiCompanionDrawer({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === 'translate'}
           onClick={() => setMode('translate')}
           className="flex-1 rounded-lg py-1.5 text-xs font-bold transition-colors"
           style={{

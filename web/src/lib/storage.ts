@@ -9,6 +9,7 @@ import type {
   ThemeKind,
 } from '../types/gitwan';
 import { DEFAULT_SETTINGS, getLocalDateKey } from './constants';
+import { normalizeRepoTagsMap } from './backup';
 
 export { getLocalDateKey };
 
@@ -21,6 +22,82 @@ const MAX_CACHED_RELEASES = 60;
 const MAX_RELEASE_BODY_CHARS = 6000;
 const SNAPSHOT_INDEX_KEY = 'gitwan_web_v1_feed_snap_index';
 const SNAPSHOT_PREFIX = 'gitwan_web_v1_feed_snap_::';
+const REPO_CACHE_KEY = 'repo_cache';
+const REPO_CACHE_DEBOUNCE_MS = 250;
+
+let repoCacheMem: Record<string, RepoItem> | null = null;
+let repoCacheFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let repoCacheUnloadBound = false;
+
+function readPersistedRepoCache(): Record<string, RepoItem> {
+  const raw = readRecord<RepoItem>(REPO_CACHE_KEY, {});
+  const clean: Record<string, RepoItem> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (isPlainObject(v) && typeof v.id === 'string') {
+      clean[k.toLowerCase()] = v;
+    }
+  }
+  return clean;
+}
+
+function buildBoundedRepoCache(
+  map: Record<string, RepoItem>,
+  maxTotal: number,
+  protectedKeys: Set<string>,
+): Record<string, RepoItem> {
+  const entries = Object.entries(map);
+  if (entries.length <= maxTotal) return map;
+  const keptProtected: Array<[string, RepoItem]> = [];
+  const others: Array<[string, RepoItem]> = [];
+  for (const pair of entries) {
+    if (protectedKeys.has(pair[0])) keptProtected.push(pair);
+    else others.push(pair);
+  }
+  const remainingSlots = Math.max(0, maxTotal - keptProtected.length);
+  const keptOthers = remainingSlots > 0 ? others.slice(-remainingSlots) : [];
+  return Object.fromEntries([...keptProtected, ...keptOthers]);
+}
+
+export function flushRepoCacheNow(): void {
+  if (repoCacheFlushTimer !== null) {
+    clearTimeout(repoCacheFlushTimer);
+    repoCacheFlushTimer = null;
+  }
+  if (!repoCacheMem) return;
+  const protectedKeys = getProtectedRepoKeys();
+  for (const cap of [MAX_REPO_CACHE, 200, 100, 50]) {
+    const bounded = buildBoundedRepoCache(repoCacheMem, cap, protectedKeys);
+    if (writeJson(REPO_CACHE_KEY, bounded)) {
+      repoCacheMem = bounded;
+      return;
+    }
+  }
+}
+
+function scheduleRepoCacheFlush(): void {
+  if (typeof window === 'undefined') {
+    flushRepoCacheNow();
+    return;
+  }
+  if (!repoCacheUnloadBound) {
+    repoCacheUnloadBound = true;
+    window.addEventListener('pagehide', () => flushRepoCacheNow());
+  }
+  if (repoCacheFlushTimer !== null) {
+    clearTimeout(repoCacheFlushTimer);
+  }
+  repoCacheFlushTimer = setTimeout(() => {
+    repoCacheFlushTimer = null;
+    flushRepoCacheNow();
+  }, REPO_CACHE_DEBOUNCE_MS);
+}
+
+function ensureRepoCacheMem(): Record<string, RepoItem> {
+  if (!repoCacheMem) {
+    repoCacheMem = readPersistedRepoCache();
+  }
+  return repoCacheMem;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -78,14 +155,29 @@ function reclaimNonCriticalStorage(): void {
     // 1. Clear offline feed snapshots first (can be re-fetched from network/SW)
     const rawIdx = safeGetItem(SNAPSHOT_INDEX_KEY);
     if (rawIdx) {
-      const parsed = JSON.parse(rawIdx);
-      if (Array.isArray(parsed)) {
-        for (const k of parsed) {
-          if (typeof k === 'string') safeRemoveItem(SNAPSHOT_PREFIX + k);
+      try {
+        const parsed = JSON.parse(rawIdx);
+        if (Array.isArray(parsed)) {
+          for (const k of parsed) {
+            if (typeof k === 'string') safeRemoveItem(SNAPSHOT_PREFIX + k);
+          }
         }
+      } catch {
+        // Ignore corrupted snapshot index
       }
       safeRemoveItem(SNAPSHOT_INDEX_KEY);
     }
+    // 1.5 Sweep orphaned snapshot payloads not referenced by the index
+    const orphanSnapshotKeys: string[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(SNAPSHOT_PREFIX)) orphanSnapshotKeys.push(k);
+      }
+    } catch {
+      // ignore iteration errors
+    }
+    for (const k of orphanSnapshotKeys) safeRemoveItem(k);
     // 2. Halve offline READMEs if still needed
     const rawReadmes = safeGetItem(PREFIX + 'offline_readmes');
     if (rawReadmes) {
@@ -161,6 +253,10 @@ function getProtectedRepoKeys(): Set<string> {
   for (const id of readArray<string>('compare_repo_ids', [])) {
     if (typeof id === 'string') protectedKeys.add(id.toLowerCase());
   }
+  const repoTags = readRecord<unknown>('repo_tags', {});
+  for (const id of Object.keys(repoTags)) {
+    protectedKeys.add(id.toLowerCase());
+  }
   return protectedKeys;
 }
 
@@ -180,12 +276,25 @@ export const storage = {
     const subscribedStacks = Array.isArray(saved.subscribedStacks)
       ? saved.subscribedStacks.filter((s): s is string => typeof s === 'string')
       : [...DEFAULT_SETTINGS.subscribedStacks];
+    const readerLineHeight = Number(saved.readerLineHeight);
 
     const merged: AppSettings = {
       theme: isValidTheme(saved.theme) ? saved.theme : DEFAULT_SETTINGS.theme,
       readerFontSize: Number.isFinite(fontSize)
         ? Math.min(24, Math.max(12, fontSize))
         : DEFAULT_SETTINGS.readerFontSize,
+      ...(typeof saved.readerTheme === 'string' && saved.readerTheme.trim()
+        ? { readerTheme: saved.readerTheme.trim().slice(0, 32) }
+        : {}),
+      ...(Number.isFinite(readerLineHeight) && saved.readerLineHeight !== undefined
+        ? { readerLineHeight: Math.min(3, Math.max(1, readerLineHeight)) }
+        : {}),
+      ...(typeof saved.preferChineseReadme === 'boolean'
+        ? { preferChineseReadme: saved.preferChineseReadme }
+        : {}),
+      ...(typeof saved.followSyncToGithub === 'boolean'
+        ? { followSyncToGithub: saved.followSyncToGithub }
+        : {}),
       customDataBaseUrl:
         typeof saved.customDataBaseUrl === 'string'
           ? saved.customDataBaseUrl
@@ -251,17 +360,10 @@ export const storage = {
   },
 
   getRepoCache(): Record<string, RepoItem> {
-    const raw = readRecord<RepoItem>('repo_cache', {});
-    const clean: Record<string, RepoItem> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (isPlainObject(v) && typeof v.id === 'string') {
-        clean[k.toLowerCase()] = v;
-      }
-    }
-    return clean;
+    return { ...ensureRepoCacheMem() };
   },
   upsertRepos(repos: RepoItem[]): Record<string, RepoItem> {
-    const map = this.getRepoCache();
+    const map = ensureRepoCacheMem();
     for (const r of repos) {
       if (!r?.id) continue;
       const key = r.id.toLowerCase();
@@ -270,28 +372,18 @@ export const storage = {
       map[key] = r;
     }
 
-    const buildBounded = (maxTotal: number): Record<string, RepoItem> => {
-      const entries = Object.entries(map);
-      if (entries.length <= maxTotal) return map;
-      const protectedKeys = getProtectedRepoKeys();
-      const keptProtected: Array<[string, RepoItem]> = [];
-      const others: Array<[string, RepoItem]> = [];
-      for (const pair of entries) {
-        if (protectedKeys.has(pair[0])) keptProtected.push(pair);
-        else others.push(pair);
-      }
-      const remainingSlots = Math.max(0, maxTotal - keptProtected.length);
-      const keptOthers = remainingSlots > 0 ? others.slice(-remainingSlots) : [];
-      return Object.fromEntries([...keptProtected, ...keptOthers]);
-    };
-
-    for (const cap of [MAX_REPO_CACHE, 200, 100, 50]) {
-      const bounded = buildBounded(cap);
-      if (writeJson('repo_cache', bounded)) {
-        return bounded;
-      }
+    const protectedKeys = getProtectedRepoKeys();
+    let bounded = buildBoundedRepoCache(map, MAX_REPO_CACHE, protectedKeys);
+    // Defensive cap if protected entries alone exceed the budget
+    if (Object.keys(bounded).length > MAX_REPO_CACHE * 2) {
+      bounded = buildBoundedRepoCache(bounded, MAX_REPO_CACHE, new Set());
     }
-    return buildBounded(MAX_REPO_CACHE);
+    repoCacheMem = bounded;
+    scheduleRepoCacheFlush();
+    return { ...bounded };
+  },
+  flushRepoCache(): void {
+    flushRepoCacheNow();
   },
 
   getStarredIds(): string[] {
@@ -499,15 +591,35 @@ export const storage = {
       .slice(0, MAX_CACHED_RELEASES);
   },
   saveCachedReleases(items: ReleaseRadarItem[]): void {
-    const normalized = items.slice(0, MAX_CACHED_RELEASES).map((item) => ({
-      ...item,
-      body:
-        typeof item.body === 'string' && item.body.length > MAX_RELEASE_BODY_CHARS
-          ? `${item.body.slice(0, MAX_RELEASE_BODY_CHARS)}\n\n…（内容过长已截断）`
-          : item.body ?? '',
-    }));
-    for (const cap of [MAX_CACHED_RELEASES, 40, 20, 10]) {
-      if (writeJson('radar_releases', normalized.slice(0, cap))) {
+    const pinned = new Set(this.getPinnedRadarRepos().map((id) => id.toLowerCase()));
+    const pinnedItems: ReleaseRadarItem[] = [];
+    const restItems: ReleaseRadarItem[] = [];
+    const seenKeys = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item.repoId !== 'string' || typeof item.tagName !== 'string') continue;
+      const dedupeKey = `${item.repoId.toLowerCase()}@${item.tagName.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      const normalizedItem: ReleaseRadarItem = {
+        ...item,
+        body:
+          typeof item.body === 'string' && item.body.length > MAX_RELEASE_BODY_CHARS
+            ? `${item.body.slice(0, MAX_RELEASE_BODY_CHARS)}\n\n…（内容过长已截断）`
+            : item.body ?? '',
+      };
+      if (pinned.has(item.repoId.toLowerCase())) pinnedItems.push(normalizedItem);
+      else restItems.push(normalizedItem);
+    }
+    const fullCap = Math.max(MAX_CACHED_RELEASES, pinnedItems.length);
+    const combined = [
+      ...pinnedItems.slice(0, fullCap),
+      ...restItems.slice(0, Math.max(0, fullCap - Math.min(pinnedItems.length, fullCap))),
+    ];
+    const caps = Array.from(new Set([fullCap, MAX_CACHED_RELEASES, 40, 20, 10]));
+    for (const cap of caps) {
+      const pinnedSlice = pinnedItems.slice(0, Math.min(pinnedItems.length, cap));
+      const restSlice = restItems.slice(0, Math.max(0, cap - pinnedSlice.length));
+      if (writeJson('radar_releases', [...pinnedSlice, ...restSlice])) {
         return;
       }
     }
@@ -523,14 +635,16 @@ export const storage = {
     }
     return clean;
   },
-  saveOfflineReadme(entry: OfflineReadmeCache): void {
+  saveOfflineReadme(entry: OfflineReadmeCache): { saved: boolean; evictedCount: number } {
     const map = this.getOfflineReadmes();
+    const beforeKeys = new Set(Object.keys(map));
+    const entryKey = entry.repoId.trim().toLowerCase();
     const trimmedEntry: OfflineReadmeCache = {
       ...entry,
       originalMarkdown: entry.originalMarkdown.slice(0, MAX_SINGLE_README_CHARS),
       chineseMarkdown: entry.chineseMarkdown?.slice(0, MAX_SINGLE_README_CHARS),
     };
-    map[trimmedEntry.repoId.toLowerCase()] = trimmedEntry;
+    map[entryKey] = trimmedEntry;
 
     // Sort newest-first and trim to count + total character budget
     const sorted = Object.values(map)
@@ -555,10 +669,18 @@ export const storage = {
         next[item.repoId.toLowerCase()] = item;
       }
       if (writeJson('offline_readmes', next)) {
-        return;
+        const evictedCount = Array.from(beforeKeys).filter((k) => !(k in next)).length;
+        return { saved: Boolean(next[entryKey]), evictedCount };
       }
       budgeted.pop();
     }
+    return { saved: false, evictedCount: 0 };
+  },
+  getRepoTags(): Record<string, string[]> {
+    return normalizeRepoTagsMap(readRecord<unknown>('repo_tags', {}));
+  },
+  saveRepoTags(tags: Record<string, string[]>): boolean {
+    return writeJson('repo_tags', normalizeRepoTagsMap(tags), true);
   },
   removeOfflineReadme(repoId: string): Record<string, OfflineReadmeCache> {
     const map = this.getOfflineReadmes();
@@ -581,6 +703,7 @@ export const storage = {
     writeJson('search_history', deduped);
   },
   getStorageUsageSummary(): { totalKB: number; readmesKB: number; cacheKB: number; snapshotsKB: number } {
+    flushRepoCacheNow();
     let totalBytes = 0;
     let readmesBytes = 0;
     let cacheBytes = 0;

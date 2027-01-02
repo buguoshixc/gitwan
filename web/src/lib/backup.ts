@@ -5,11 +5,16 @@ import type {
   RepoItem,
   ThemeKind,
 } from '../types/gitwan';
+import { BUILT_IN_STACKS } from './constants';
 import { isSafeHttpUrl } from './urlSafety';
 
 export interface SafeBackupSettings {
   theme?: ThemeKind;
   readerFontSize?: number;
+  readerTheme?: string;
+  readerLineHeight?: number;
+  preferChineseReadme?: boolean;
+  followSyncToGithub?: boolean;
   customDataBaseUrl?: string;
   imageProxyTemplate?: string;
   oauthWorkerUrl?: string;
@@ -34,6 +39,8 @@ export interface GitWanBackupV1 {
   hiddenRepoIds: string[];
   blockedTopics: string[];
   followedLogins: string[];
+  starredIds?: string[];
+  repoTags?: Record<string, string[]>;
   settings: SafeBackupSettings;
 }
 
@@ -48,13 +55,170 @@ export interface BackupExportInput {
   hiddenRepoIds?: string[];
   blockedTopics?: string[];
   followedLogins?: string[];
+  starredIds?: string[];
+  repoTags?: Record<string, string[]>;
   settings: Partial<AppSettings>;
 }
 
 const VALID_THEMES = new Set<ThemeKind>(['light', 'dark', 'sepia']);
+const KNOWN_STACK_IDS = new Set(BUILT_IN_STACKS.map((s) => s.id.toLowerCase()));
+const KNOWN_LANGUAGES = new Set(
+  [
+    'rust',
+    'python',
+    'typescript',
+    'javascript',
+    'go',
+    'java',
+    'c',
+    'c++',
+    'c#',
+    'kotlin',
+    'swift',
+    'dart',
+    'ruby',
+    'php',
+    'shell',
+    'bash',
+    'zig',
+    'lua',
+    'scala',
+    'elixir',
+    'erlang',
+    'haskell',
+    'clojure',
+    'objective-c',
+    'r',
+    'julia',
+    'vue',
+    'svelte',
+    'html',
+    'css',
+    'sql',
+    'dockerfile',
+    'makefile',
+    'perl',
+    'powershell',
+    'nim',
+    'ocaml',
+    'f#',
+    'groovy',
+    'matlab',
+    'assembly',
+    'solidity',
+  ].map((l) => l.toLowerCase()),
+);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function normalizeBlockedTopicKey(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  const prefixed = trimmed.match(/^(cat|lang|topic|stack):(.+)$/);
+  if (prefixed) {
+    const [, prefix, rest] = prefixed;
+    const cleanRest = rest.trim();
+    if (!cleanRest) return null;
+    if (prefix === 'stack') return `cat:${cleanRest}`;
+    return `${prefix}:${cleanRest}`;
+  }
+  if (KNOWN_STACK_IDS.has(trimmed)) return `cat:${trimmed}`;
+  if (KNOWN_LANGUAGES.has(trimmed)) return `lang:${trimmed}`;
+  return `topic:${trimmed}`;
+}
+
+export function normalizeBlockedTopics(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const key = normalizeBlockedTopicKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+export function normalizeRepoTagsMap(raw: unknown): Record<string, string[]> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [rawId, rawTags] of Object.entries(raw)) {
+    const id = rawId.trim().toLowerCase();
+    if (!id || !Array.isArray(rawTags)) continue;
+    const existing = out[id] ?? [];
+    const seen = new Set(existing.map((t) => t.toLowerCase()));
+    for (const tag of rawTags) {
+      if (typeof tag !== 'string') continue;
+      const clean = tag
+        .trim()
+        .replace(/^#+/, '')
+        .trim()
+        .slice(0, 24);
+      if (!clean) continue;
+      const lower = clean.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      existing.push(clean);
+      if (existing.length >= 8) break;
+    }
+    if (existing.length > 0) out[id] = existing.slice(0, 8);
+  }
+  return out;
+}
+
+export function mergeNotesByUpdatedAt(
+  existing: Record<string, { content: string; updatedAt: number }>,
+  incoming: Record<string, { content: string; updatedAt: number }>,
+): Record<string, { content: string; updatedAt: number }> {
+  const merged: Record<string, { content: string; updatedAt: number }> = {};
+  for (const [k, v] of Object.entries(existing ?? {})) {
+    if (!v || typeof v.content !== 'string') continue;
+    const key = k.trim().toLowerCase();
+    if (!key) continue;
+    const updatedAt = Number.isFinite(v.updatedAt) ? v.updatedAt : 0;
+    const prev = merged[key];
+    if (!prev || updatedAt >= prev.updatedAt) {
+      merged[key] = { content: v.content, updatedAt };
+    }
+  }
+  for (const [k, v] of Object.entries(incoming ?? {})) {
+    if (!v || typeof v.content !== 'string') continue;
+    const key = k.trim().toLowerCase();
+    if (!key) continue;
+    const updatedAt = Number.isFinite(v.updatedAt) ? v.updatedAt : 0;
+    const prev = merged[key];
+    if (!prev) {
+      merged[key] = { content: v.content, updatedAt: updatedAt || Date.now() };
+    } else if (updatedAt > prev.updatedAt) {
+      merged[key] = { content: v.content, updatedAt };
+    }
+  }
+  return merged;
+}
+
+export function mergeSubscribedStacks(
+  current: string[],
+  incoming: string[],
+  mode: 'merge' | 'replace',
+): string[] {
+  if (mode === 'replace') {
+    return incoming.length > 0 ? dedupeStringsCI(incoming) : dedupeStringsCI(current);
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const stack of [...current, ...incoming]) {
+    const clean = String(stack ?? '').trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+  }
+  return out;
 }
 
 function dedupeStringsCI(raw: unknown, lowercaseAll = false): string[] {
@@ -83,9 +247,21 @@ function sanitizeSafeSettings(raw: unknown): SafeBackupSettings {
   if (typeof raw.readerFontSize === 'number' && Number.isFinite(raw.readerFontSize)) {
     out.readerFontSize = Math.min(24, Math.max(12, raw.readerFontSize));
   }
+  if (typeof raw.readerTheme === 'string' && raw.readerTheme.trim()) {
+    out.readerTheme = raw.readerTheme.trim().slice(0, 32);
+  }
+  if (typeof raw.readerLineHeight === 'number' && Number.isFinite(raw.readerLineHeight)) {
+    out.readerLineHeight = Math.min(3, Math.max(1, raw.readerLineHeight));
+  }
+  if (typeof raw.preferChineseReadme === 'boolean') {
+    out.preferChineseReadme = raw.preferChineseReadme;
+  }
+  if (typeof raw.followSyncToGithub === 'boolean') {
+    out.followSyncToGithub = raw.followSyncToGithub;
+  }
   if (typeof raw.customDataBaseUrl === 'string') {
     const val = raw.customDataBaseUrl.trim();
-    if (!val || isSafeHttpUrl(val)) out.customDataBaseUrl = val;
+    if (!val || isSafeHttpUrl(val, { allowLocalHttp: true })) out.customDataBaseUrl = val;
   }
   if (typeof raw.imageProxyTemplate === 'string') {
     const val = raw.imageProxyTemplate.trim();
@@ -169,8 +345,10 @@ export function exportLocalBackup(state: BackupExportInput): GitWanBackupV1 {
     radarPinned: dedupeStringsCI(state.radarPinned),
     radarMuted: dedupeStringsCI(state.radarMuted, true),
     hiddenRepoIds: dedupeStringsCI(state.hiddenRepoIds, true),
-    blockedTopics: dedupeStringsCI(state.blockedTopics),
+    blockedTopics: normalizeBlockedTopics(state.blockedTopics),
     followedLogins: dedupeStringsCI(state.followedLogins, true),
+    starredIds: dedupeStringsCI(state.starredIds, true),
+    repoTags: normalizeRepoTagsMap(state.repoTags),
     settings: sanitizeSafeSettings(state.settings),
   };
 }
@@ -286,6 +464,12 @@ export function parseAndValidateBackup(rawJson: string): GitWanBackupV1 {
   if (parsed.settings !== undefined && !isPlainObject(parsed.settings)) {
     throw new Error('备份格式错误：settings 必须是对象');
   }
+  if (parsed.starredIds !== undefined && !Array.isArray(parsed.starredIds)) {
+    throw new Error('备份格式错误：starredIds 必须是数组');
+  }
+  if (parsed.repoTags !== undefined && !isPlainObject(parsed.repoTags)) {
+    throw new Error('备份格式错误：repoTags 必须是对象');
+  }
 
   return {
     version: 1,
@@ -298,8 +482,10 @@ export function parseAndValidateBackup(rawJson: string): GitWanBackupV1 {
     radarPinned: dedupeStringsCI(parsed.radarPinned),
     radarMuted: dedupeStringsCI(parsed.radarMuted, true),
     hiddenRepoIds: dedupeStringsCI(parsed.hiddenRepoIds, true),
-    blockedTopics: dedupeStringsCI(parsed.blockedTopics),
+    blockedTopics: normalizeBlockedTopics(parsed.blockedTopics),
     followedLogins: dedupeStringsCI(parsed.followedLogins, true),
+    starredIds: parsed.starredIds !== undefined ? dedupeStringsCI(parsed.starredIds, true) : undefined,
+    repoTags: parsed.repoTags !== undefined ? normalizeRepoTagsMap(parsed.repoTags) : undefined,
     settings: sanitizeSafeSettings(parsed.settings),
   };
 }
@@ -308,9 +494,11 @@ export function exportNotesAsMarkdown(
   notes: Record<string, { content: string; updatedAt: number }>,
   collections: LocalCollection[],
   repoCache: Record<string, RepoItem>,
+  repoTags?: Record<string, string[]>,
 ): string {
   const lines: string[] = [];
   const nowStr = new Date().toISOString().slice(0, 10);
+  const normalizedTags = normalizeRepoTagsMap(repoTags ?? {});
   lines.push('# GitWan 开源笔记与收藏夹');
   lines.push('');
   lines.push(`> 导出日期：${nowStr} · 由 GitWan（极玩开源）Web 版生成`);
@@ -337,6 +525,10 @@ export function exportNotesAsMarkdown(
       if (repo && repo.stars > 0) metaParts.push(`★ ${repo.stars}`);
       if (repo?.zhTitle && repo.zhTitle !== displayId) metaParts.push(repo.zhTitle);
       lines.push(`- ${metaParts.join(' · ')}`);
+      const tags = normalizedTags[rawId.toLowerCase()];
+      if (tags && tags.length > 0) {
+        lines.push(`- 自定义标签：${tags.map((t) => `#${t}`).join(' ')}`);
+      }
       lines.push('');
       lines.push(entry.content.trim());
       lines.push('');
@@ -360,11 +552,29 @@ export function exportNotesAsMarkdown(
           const displayId = repo?.id || rid;
           const url = repo?.htmlUrl && isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : `https://github.com/${displayId}`;
           const summary = repo?.zhTitle && repo.zhTitle !== displayId ? ` — ${repo.zhTitle}` : repo?.desc ? ` — ${repo.desc}` : '';
-          lines.push(`- [${displayId}](${url})${summary}`);
+          const tags = normalizedTags[rid.toLowerCase()];
+          const tagStr = tags && tags.length > 0 ? ` ${tags.map((t) => `#${t}`).join(' ')}` : '';
+          lines.push(`- [${displayId}](${url})${summary}${tagStr}`);
         }
       }
       lines.push('');
     }
+  }
+
+  const tagEntries = Object.entries(normalizedTags).filter(([, tags]) => tags.length > 0);
+  lines.push(`## 自定义标签 (${tagEntries.length})`);
+  lines.push('');
+  if (tagEntries.length === 0) {
+    lines.push('_暂无自定义标签。_');
+    lines.push('');
+  } else {
+    for (const [rid, tags] of tagEntries) {
+      const repo = repoCache[rid];
+      const displayId = repo?.id || rid;
+      const url = repo?.htmlUrl && isSafeHttpUrl(repo.htmlUrl) ? repo.htmlUrl : `https://github.com/${displayId}`;
+      lines.push(`- [${displayId}](${url}) — ${tags.map((t) => `#${t}`).join(' ')}`);
+    }
+    lines.push('');
   }
 
   return lines.join('\n').trimEnd() + '\n';

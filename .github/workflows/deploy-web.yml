@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout main repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check whether remote data branch exists
         id: check_data_branch
@@ -46,6 +48,7 @@ jobs:
         with:
           ref: data
           path: existing-data
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -75,14 +78,31 @@ jobs:
             echo "ERROR: Remote data branch exists but existing-data directory is missing; aborting to avoid wiping live feeds." >&2
             exit 1
           fi
-          # Preserve existing static data endpoints & custom domain config used by Flutter App & Web App
-          for item in manifest.json history_index.json feed.xml sitemap.xml daily channels feed CNAME robots.txt .well-known; do
-            if [ -e "existing-data/$item" ]; then
-              cp -r "existing-data/$item" "dist-site/$item"
-            fi
-          done
+          # Preserve every pipeline artifact (feeds, channels, future additions) while
+          # excluding stale root-level Web SPA build outputs that web/dist replaces.
+          if [ -d "existing-data" ]; then
+            shopt -s dotglob nullglob
+            for entry in existing-data/*; do
+              base="$(basename "$entry")"
+              case "$base" in
+                .git|index.html|assets|sw.js|manifest.webmanifest|favicon.svg|icon-192.png|icon-512.png|apple-touch-icon.png)
+                  continue
+                  ;;
+              esac
+              cp -r "$entry" "dist-site/"
+            done
+            shopt -u dotglob nullglob
+          fi
+          PRESERVE_ROBOTS=false
+          if [ -f "existing-data/robots.txt" ] && grep -q 'Sitemap:' "existing-data/robots.txt"; then
+            cp "existing-data/robots.txt" "dist-site/robots.txt"
+            PRESERVE_ROBOTS=true
+          fi
           # Overlay built Web App (index.html, favicon.svg, assets/)
           cp -r web/dist/. dist-site/
+          if [ "$PRESERVE_ROBOTS" = "true" ]; then
+            cp "existing-data/robots.txt" "dist-site/robots.txt"
+          fi
           touch dist-site/.nojekyll
           ls -la dist-site
 
@@ -103,9 +123,11 @@ jobs:
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
             push --force "https://github.com/${GITHUB_REPOSITORY}.git" data
 
-      - name: Purge jsDelivr manifest cache (best-effort)
+      - name: Purge jsDelivr cache (best-effort)
         continue-on-error: true
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/manifest.json" || true
+          for path in index.html manifest.json; do
+            curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/${path}" || true
+          done

@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  models: read
 
 concurrency:
   group: gitwan-data-branch
@@ -54,7 +55,9 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: pipeline/package-lock.json
+          cache-dependency-path: |
+            pipeline/package-lock.json
+            web/package-lock.json
 
       - name: Install pipeline dependencies
         working-directory: pipeline
@@ -81,11 +84,19 @@ jobs:
         run: |
           EXISTING_FLAG=""
           if [ "$DATA_BRANCH_EXISTS" = "true" ]; then
-            if [ ! -f "../existing-data/manifest.json" ]; then
-              echo "Remote data branch exists but ../existing-data/manifest.json is missing; aborting to avoid wiping history." >&2
+            if [ ! -d "../existing-data" ]; then
+              echo "Remote data branch exists but ../existing-data checkout is missing; aborting to avoid wiping history." >&2
               exit 1
             fi
-            EXISTING_FLAG="--existing-dir ../existing-data"
+            if [ ! -f "../existing-data/manifest.json" ]; then
+              if [ -d "../existing-data/daily" ] || [ -d "../existing-data/feed" ]; then
+                echo "Remote data branch exists without manifest.json but contains daily/ or feed/ data; aborting to avoid wiping history." >&2
+                exit 1
+              fi
+              echo "Notice: remote data branch exists without manifest.json or daily/feed data (web-only deploy); starting in initial bootstrap mode."
+            else
+              EXISTING_FLAG="--existing-dir ../existing-data"
+            fi
           fi
           npm run run-pipeline -- --out-dir ../dist-data --site-url "$PIPELINE_SITE_URL" $EXISTING_FLAG
 
@@ -97,9 +108,42 @@ jobs:
           VITE_GITHUB_OAUTH_CLIENT_ID: ${{ vars.VITE_GITHUB_OAUTH_CLIENT_ID }}
         run: |
           set -euo pipefail
-          npm ci
-          npm run build
-          cp -r dist/. ../dist-data/
+          WEB_BUILD_OK=false
+          if npm ci && npm run build && [ -d dist ]; then
+            WEB_BUILD_OK=true
+          else
+            echo "::warning::Web Edition build failed during daily pipeline; preserving existing web SPA files and continuing data publish."
+          fi
+          PRESERVE_ROBOTS=false
+          if [ -f "../dist-data/robots.txt" ]; then
+            PRESERVE_ROBOTS=true
+          elif [ -f "../existing-data/robots.txt" ] && grep -q 'Sitemap:' "../existing-data/robots.txt"; then
+            cp "../existing-data/robots.txt" "../dist-data/robots.txt"
+            PRESERVE_ROBOTS=true
+          fi
+          if [ "$WEB_BUILD_OK" = "true" ]; then
+            shopt -s dotglob nullglob
+            for entry in dist/*; do
+              base="$(basename "$entry")"
+              # Keep the pipeline-generated robots.txt with its absolute Sitemap URL.
+              if [ "$base" = "robots.txt" ] && [ "$PRESERVE_ROBOTS" = "true" ]; then
+                continue
+              fi
+              cp -r "$entry" "../dist-data/"
+            done
+            shopt -u dotglob nullglob
+          else
+            for spa in index.html assets sw.js manifest.webmanifest favicon.svg icon-192.png icon-512.png apple-touch-icon.png; do
+              if [ -e "../existing-data/$spa" ]; then
+                cp -r "../existing-data/$spa" "../dist-data/$spa"
+              fi
+            done
+            for icon in ../existing-data/icon-*.png; do
+              if [ -e "$icon" ]; then
+                cp "$icon" "../dist-data/$(basename "$icon")"
+              fi
+            done
+          fi
           for extra in CNAME robots.txt .well-known; do
             if [ -e "../existing-data/$extra" ] && [ ! -e "../dist-data/$extra" ]; then
               cp -r "../existing-data/$extra" "../dist-data/$extra"
@@ -137,5 +181,25 @@ jobs:
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/manifest.json" || true
-          curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/feed.xml" || true
+          set -euo pipefail
+          PURGE_PATHS=(
+            "manifest.json"
+            "feed.xml"
+            "feed.json"
+            "feeds.opml"
+            "sitemap.xml"
+            "feed/pool.json"
+            "feed/latest.json"
+          )
+          LATEST_WEEK=$(node -e "try { const m = JSON.parse(require('fs').readFileSync('dist-data/manifest.json','utf8')); let w = ''; if (Array.isArray(m.feedWeeks) && typeof m.feedWeeks[0] === 'string') w = m.feedWeeks[0]; else if (typeof m.latestWeek === 'string') w = m.latestWeek; if (w) console.log(w); } catch {}")
+          if [ -n "$LATEST_WEEK" ]; then
+            PURGE_PATHS+=("feed/weeks/${LATEST_WEEK}.json")
+          fi
+          shopt -s nullglob
+          for channel in dist-data/channels/*.json dist-data/channels/*.xml; do
+            PURGE_PATHS+=("channels/$(basename "$channel")")
+          done
+          shopt -u nullglob
+          for path in "${PURGE_PATHS[@]}"; do
+            curl -fsS --max-time 10 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@data/${path}" || true
+          done

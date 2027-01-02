@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -61,7 +63,7 @@ jobs:
           fi
           CLEAN_VERSION="${VERSION#v}"
           IS_PRERELEASE="false"
-          if [[ "$CLEAN_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.?([0-9]+))? ]]; then
+          if [[ "$CLEAN_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.?([0-9]+))?$ ]]; then
             BUILD_NAME="$CLEAN_VERSION"
             MAJOR="${BASH_REMATCH[1]}"
             MINOR="${BASH_REMATCH[2]}"

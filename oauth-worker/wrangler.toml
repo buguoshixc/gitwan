@@ -1,12 +1,17 @@
 name = "gitwan-oauth-worker"
 main = "src/index.js"
-compatibility_date = "2026-12-01"
+compatibility_date = "2027-01-02"
 
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
 [observability.traces]
 enabled = true
+head_sampling_rate = 0.1
 
 [vars]
 # Replace with your GitHub OAuth App Client ID if self-hosting
@@ -17,5 +22,15 @@ ALLOWED_ORIGINS = "https://buguoshixc.github.io"
 ALLOWED_REDIRECT_PATH_PREFIX = "/gitwan/"
 # Set to "true" during local Vite development (allows localhost:5173 / 127.0.0.1:5173 / localhost:4173 / 127.0.0.1:4173)
 ALLOW_LOCAL_DEV = "false"
+# Optional per-IP in-memory fallback rate limit for POST endpoints (requests per 60s; "0" disables the fallback)
+# RATE_LIMIT_PER_MINUTE = "30"
 
 # Run `npx wrangler secret put GITHUB_CLIENT_SECRET` before deploying (never commit the secret here!)
+
+# Optional Cloudflare Rate Limiting binding (requires a Workers plan that supports rate limiting bindings).
+# Leave commented out for zero-config paste/CLI deployments on free accounts; the worker falls back to a
+# bounded in-memory isolate sliding window (30 POST requests / 60s per IP) when this binding is absent.
+# [[ratelimits]]
+# name = "EXCHANGE_RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 30, period = 60 }

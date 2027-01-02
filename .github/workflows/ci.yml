@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -48,6 +50,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -64,7 +68,7 @@ jobs:
         working-directory: web
         run: |
           npm run typecheck
-          npm test --if-present
+          npm test
           npm run build
 
   oauth-worker:
@@ -74,6 +78,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -87,7 +93,7 @@ jobs:
           if [ -f package-lock.json ]; then
             npm ci
           fi
-          npm test --if-present
+          npm test
 
   flutter:
     name: Flutter App (Analyze & Test)
@@ -96,6 +102,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2

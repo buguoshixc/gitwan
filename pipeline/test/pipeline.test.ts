@@ -7,6 +7,7 @@ import {
   buildRssFeedXml,
   buildSitemapXml,
   buildStaticSite,
+  computeFeedRankScore,
   escapeXml,
   getIsoWeek,
   isValidIsoDate,
@@ -22,24 +23,38 @@ import {
   extractJsonObject,
   generateDailySummary,
   resolveLlmProvider,
+  stripMarkdownForExcerpt,
 } from '../src/enrich_ai.js';
 import {
+  computeAspectHint,
   extractCustomSocialPreview,
   extractReadmeImages,
+  isFilteredMediaUrl,
+  normalizeGitHubBlobImage,
   parseDimensionAttr,
+  resetSocialPreviewCircuitBreaker,
   resolveCoverMedia,
   resolveGitHubAssetUrl,
 } from '../src/extract_media.js';
 import {
   buildStackSearchJobs,
   classifyStack,
+  estimateStarDelta24h,
   fetchGitHubCandidates,
   isSuspiciousSpamRepo,
   mergeRepoCandidate,
   parseTrendingHtml,
+  sliceUtf16Safe,
 } from '../src/fetch_github.js';
 import { parseCliArgs } from '../src/index.js';
-import type { HistoryIndexJson, RawRepoCandidate, RepoCardItem, StackConfig } from '../src/types.js';
+import type {
+  DailyJson,
+  FeedPoolJson,
+  HistoryIndexJson,
+  RawRepoCandidate,
+  RepoCardItem,
+  StackConfig,
+} from '../src/types.js';
 
 const stacks: StackConfig[] = JSON.parse(
   fs.readFileSync(path.resolve('config/stacks.json'), 'utf8'),
@@ -615,6 +630,412 @@ test('fetchGitHubCandidates excludes hydrated archived/fork trending repos inste
   }
 });
 
+test('v1.3 media extraction handles picture/srcset, nested alt, fenced variants, refs branch, slashed branches, path normalization, deferred banners, real aspectHint, and 429 breaker', async () => {
+  assert.equal(
+    normalizeGitHubBlobImage(
+      'https://github.com/acme/app/blob/refs/heads/main/docs/ui.png',
+      'main',
+    ),
+    'https://raw.githubusercontent.com/acme/app/main/docs/ui.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl(
+      'https://github.com/acme/app/blob/refs/heads/main/docs/ui.png',
+      'acme',
+      'app',
+      'main',
+    ),
+    'https://raw.githubusercontent.com/acme/app/main/docs/ui.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl('./docs/../assets/./ui.png', 'acme', 'app', 'main'),
+    'https://raw.githubusercontent.com/acme/app/main/assets/ui.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl('./docs/ui.png', 'acme', 'app', 'feature#1%'),
+    'https://raw.githubusercontent.com/acme/app/feature%231%25/docs/ui.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl('./docs/ui.png', 'acme', 'app', 'feat/icon-fix'),
+    'https://raw.githubusercontent.com/acme/app/feat/icon-fix/docs/ui.png',
+  );
+  assert.equal(
+    resolveGitHubAssetUrl(
+      'https://github.com/acme/app/blob/feat/icon-fix/docs/ui.png',
+      'acme',
+      'app',
+      'feat/icon-fix',
+    ),
+    'https://raw.githubusercontent.com/acme/app/feat/icon-fix/docs/ui.png',
+  );
+  assert.equal(
+    isFilteredMediaUrl(
+      'https://raw.githubusercontent.com/acme/app/feat/icon-fix/docs/ui.png',
+      '',
+      800,
+      600,
+      'feat/icon-fix',
+    ),
+    false,
+  );
+
+  const pictureReadme = [
+    '````markdown',
+    '![Fake In Four Backticks](./docs/fake4.png)',
+    '````',
+    '~~~',
+    '![Fake In Tilde Fence](./docs/fake-tilde.png)',
+    '~~~',
+    'Inline `![Inline Fake](./docs/fake-inline.png)` code.',
+    '<picture>',
+    '  <source media="(prefers-color-scheme: dark)" srcset="./docs/dark.png#gh-dark-mode-only" />',
+    '  <source media="(prefers-color-scheme: light)" srcset="./docs/light.webp 1x, ./docs/light@2x.webp 2x" />',
+    '  <img src="./docs/light.webp" width="800" height="600" alt="Light screenshot" />',
+    '</picture>',
+    '![Feature [beta] shot](./docs/ui.png)',
+  ].join('\n');
+  assert.deepEqual(extractReadmeImages(pictureReadme, 'acme', 'app', 'main'), [
+    'https://raw.githubusercontent.com/acme/app/main/docs/light.webp',
+    'https://raw.githubusercontent.com/acme/app/main/docs/ui.png',
+  ]);
+
+  const media = await resolveCoverMedia(
+    mkRaw('acme/app', {
+      defaultBranch: 'feat/icon-fix',
+      readmeRaw: '<img src="./docs/shot.png" width="800" height="600" alt="App dashboard" />',
+    }),
+    { skipSocialFetch: true },
+  );
+  assert.equal(media.coverType, 'readme');
+  assert.deepEqual(media.images, [
+    'https://raw.githubusercontent.com/acme/app/feat/icon-fix/docs/shot.png',
+  ]);
+  assert.equal(media.aspectHint, 1.25);
+
+  const squareMedia = await resolveCoverMedia(
+    mkRaw('acme/square', {
+      readmeRaw: '<img src="./docs/shot.png" width="600" height="600" alt="App dashboard" />',
+    }),
+    { skipSocialFetch: true },
+  );
+  assert.equal(squareMedia.aspectHint, 1);
+
+  const pictureMedia = await resolveCoverMedia(
+    mkRaw('acme/picture-aspect', {
+      readmeRaw:
+        '<picture><source srcset="./docs/light.webp" type="image/webp" /><img src="./docs/fallback.png" width="800" height="600" alt="App dashboard" /></picture>',
+    }),
+    { skipSocialFetch: true },
+  );
+  assert.equal(pictureMedia.aspectHint, 1.25);
+  assert.ok(pictureMedia.images[0].endsWith('/docs/light.webp'));
+
+  const fallbackMedia = await resolveCoverMedia(
+    mkRaw('acme/tiny-dims', {
+      readmeRaw: '<img src="./docs/shot.png" width="150" height="100" alt="App preview" />',
+    }),
+    { skipSocialFetch: true },
+  );
+  assert.equal(fallbackMedia.aspectHint, computeAspectHint('acme/tiny-dims', 'readme'));
+
+  const bannerReadme = [
+    ...Array.from(
+      { length: 14 },
+      (_, i) => `![Header Banner ${i}](./assets/banner-${i}.png)`,
+    ),
+    '![App Dashboard Screenshot](./docs/dashboard.png)',
+  ].join('\n');
+  const bannerImages = extractReadmeImages(bannerReadme, 'acme', 'app', 'main', 5);
+  assert.equal(
+    bannerImages[0],
+    'https://raw.githubusercontent.com/acme/app/main/docs/dashboard.png',
+  );
+  assert.equal(bannerImages.length, 5);
+
+  resetSocialPreviewCircuitBreaker();
+  const originalFetch = globalThis.fetch;
+  let socialCalls = 0;
+  globalThis.fetch = (async () => {
+    socialCalls++;
+    return new Response('Too Many Requests', { status: 429 });
+  }) as typeof fetch;
+  try {
+    const firstMedia = await resolveCoverMedia(
+      mkRaw('acme/social-one', {
+        readmeRaw: '',
+        htmlUrl: 'https://github.com/acme/social-one',
+      }),
+    );
+    const secondMedia = await resolveCoverMedia(
+      mkRaw('acme/social-two', {
+        readmeRaw: '',
+        htmlUrl: 'https://github.com/acme/social-two',
+      }),
+    );
+    assert.equal(firstMedia.coverType, 'poster');
+    assert.equal(secondMedia.coverType, 'poster');
+    assert.equal(socialCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetSocialPreviewCircuitBreaker();
+  }
+
+  assert.equal(sliceUtf16Safe('a'.repeat(29999) + '😀' + 'tail', 30000).length, 29999);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(sliceUtf16Safe('a'.repeat(29999) + '😀' + 'tail', 30000)));
+});
+
+test('v1.3 buildStaticSite emits feed/pool.json, feed.json, feeds.opml, channel RSS feeds, content:encoded, deterministic sitemap/RSS, and validates them', () => {
+  const tmpDirs: string[] = [];
+  const makeTmp = (prefix: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tmpDirs.push(dir);
+    return dir;
+  };
+  try {
+    const day1Item = makeCardItem('acme/shared', {
+      stars: 1000,
+      starsDelta24h: 100,
+      category: 'ai',
+      topics: ['ai', 'llm'],
+      license: 'MIT',
+      language: 'TypeScript',
+      coverType: 'readme',
+      images: ['https://cdn.example.com/shared.webp'],
+      zhTitle: 'AI 精选标题',
+      painPoint: '解决痛点',
+      highlights: ['亮点一', '亮点二'],
+      aiEnriched: true,
+      createdAt: '2026-12-01T00:00:00Z',
+      homepage: 'https://example.com/shared',
+      openIssues: 12,
+      ownerType: 'Organization',
+    });
+    const day2Item = makeCardItem('acme/day2', {
+      category: 'web',
+      topics: ['web'],
+      starsDelta24h: 80,
+    });
+    const day3Primary = makeCardItem('acme/day3', {
+      category: 'backend',
+      topics: ['backend', 'go'],
+      stars: 1500,
+      starsDelta24h: 120,
+      license: 'Apache-2.0',
+      language: 'Go',
+      coverType: 'readme',
+      images: ['https://cdn.example.com/day3.png'],
+    });
+    const sharedIncoming = makeCardItem('acme/shared', {
+      stars: 1400,
+      starsDelta24h: 150,
+      category: 'ai',
+      topics: ['ai', 'llm'],
+      zhTitle: 'Fallback Title',
+      aiEnriched: false,
+      coverType: 'poster',
+      images: [],
+      createdAt: '2026-12-01T00:00:00Z',
+    });
+    const bulkAiItems = Array.from({ length: 30 }, (_, i) =>
+      makeCardItem(`bulk/ai-${i}`, {
+        category: 'ai',
+        stars: 500 + i * 10,
+        starsDelta24h: 30 + i,
+        topics: ['ai'],
+      }),
+    );
+
+    const dir1 = makeTmp('gitwan-v13-d1-');
+    const manifest1 = buildStaticSite({
+      date: '2026-12-20',
+      outDir: dir1,
+      stacks,
+      allItems: [day1Item],
+      dailyItems: [day1Item],
+      dailyHeadline: 'Day 1 Headline',
+      dailySummary: 'Day 1 Summary',
+      updatedHistory: { updatedAt: '2026-12-20T00:00:00Z', entries: {} },
+    });
+    assert.equal(manifest1.poolPath, 'feed/pool.json');
+    validateStaticBundle(dir1, '2026-12-20');
+
+    const dir2 = makeTmp('gitwan-v13-d2-');
+    buildStaticSite({
+      date: '2026-12-29',
+      outDir: dir2,
+      existingDir: dir1,
+      stacks,
+      allItems: [day2Item, sharedIncoming],
+      dailyItems: [day2Item],
+      dailyHeadline: 'Day 2 Headline',
+      dailySummary: 'Day 2 Summary',
+      updatedHistory: { updatedAt: '2026-12-29T00:00:00Z', entries: {} },
+    });
+
+    const dir3 = makeTmp('gitwan-v13-d3-');
+    const manifest = buildStaticSite({
+      date: '2026-12-30',
+      outDir: dir3,
+      existingDir: dir2,
+      siteUrl: 'https://gitwan.example.com/',
+      stacks,
+      allItems: [day3Primary, sharedIncoming, ...bulkAiItems],
+      dailyItems: [day3Primary],
+      dailyHeadline: 'Day 3 Headline',
+      dailySummary: 'Day 3 Summary',
+      updatedHistory: { updatedAt: '2026-12-30T00:00:00Z', entries: {} },
+    });
+    assert.equal(manifest.poolPath, 'feed/pool.json');
+    assert.equal(manifest.latestDaily, '2026-12-30');
+
+    const pool = JSON.parse(
+      fs.readFileSync(path.join(dir3, 'feed', 'pool.json'), 'utf8'),
+    ) as FeedPoolJson;
+    assert.equal(pool.schemaVersion, 1);
+    assert.equal(pool.count, pool.items.length);
+    assert.ok(pool.items.length >= 30);
+    assert.equal(new Set(pool.items.map((i) => i.id.toLowerCase())).size, pool.items.length);
+    const pooledShared = pool.items.find((i) => i.id === 'acme/shared');
+    assert.equal(pooledShared?.stars, 1400);
+    assert.equal(pooledShared?.starsDelta24h, 150);
+    assert.equal(pooledShared?.aiEnriched, true);
+    assert.equal(pooledShared?.zhTitle, 'AI 精选标题');
+    assert.equal(pooledShared?.coverType, 'readme');
+    assert.equal(pooledShared?.homepage, 'https://example.com/shared');
+    assert.equal(pooledShared?.openIssues, 12);
+    assert.equal(pooledShared?.ownerType, 'Organization');
+    const poolScores = pool.items.map((i) => computeFeedRankScore(i, '2026-12-30'));
+    for (let i = 1; i < poolScores.length; i++) {
+      assert.ok(poolScores[i - 1] >= poolScores[i]);
+    }
+
+    const feedXml = fs.readFileSync(path.join(dir3, 'feed.xml'), 'utf8');
+    assert.ok(feedXml.includes('xmlns:content="http://purl.org/rss/1.0/modules/content/"'));
+    assert.ok(feedXml.includes('<content:encoded><![CDATA['));
+    assert.ok(feedXml.includes('<pubDate>Tue, 29 Dec 2026 22:30:00 GMT</pubDate>'));
+    assert.ok(feedXml.includes('<img src="https://cdn.example.com/day3.png"'));
+    assert.ok(feedXml.includes('<h3>Title acme/day3</h3>'));
+    assert.ok(feedXml.includes('<li>Fast</li>'));
+    assert.ok(feedXml.includes('★ 1500 (+120/24h)'));
+    assert.ok(feedXml.includes('Apache-2.0'));
+    assert.ok(feedXml.includes('https://github.com/acme/day3'));
+    assert.ok(feedXml.includes('https://gitwan.example.com/#/repo/acme/day3'));
+
+    const jsonFeed = JSON.parse(fs.readFileSync(path.join(dir3, 'feed.json'), 'utf8')) as {
+      version: string;
+      title: string;
+      items: Array<Record<string, any>>;
+    };
+    assert.equal(jsonFeed.version, 'https://jsonfeed.org/version/1.1');
+    assert.ok(jsonFeed.title.length > 0);
+    assert.ok(jsonFeed.items.length >= 3);
+    const jsonDay3 = jsonFeed.items.find((i) => i._gitwan?.repoId === 'acme/day3');
+    assert.ok(jsonDay3);
+    assert.equal(jsonDay3.url, 'https://gitwan.example.com/#/repo/acme/day3');
+    assert.equal(jsonDay3.external_url, 'https://github.com/acme/day3');
+    assert.equal(jsonDay3.image, 'https://cdn.example.com/day3.png');
+    assert.deepEqual(jsonDay3.authors, [{ name: 'acme' }]);
+    assert.deepEqual(jsonDay3._gitwan, {
+      repoId: 'acme/day3',
+      stars: 1500,
+      starsDelta24h: 120,
+      language: 'Go',
+      category: 'backend',
+    });
+    assert.equal(jsonDay3.date_published, '2026-12-30T06:30:00+08:00');
+    assert.ok(Array.isArray(jsonDay3.tags) && jsonDay3.tags.includes('backend'));
+    assert.ok(
+      typeof jsonDay3.content_html === 'string' &&
+        jsonDay3.content_html.includes('https://cdn.example.com/day3.png'),
+    );
+    assert.ok(
+      typeof jsonDay3.content_text === 'string' && !jsonDay3.content_text.includes('<h3>'),
+    );
+    assert.ok(jsonFeed.items.some((i) => i._gitwan?.repoId === 'acme/day2'));
+    assert.ok(jsonFeed.items.some((i) => i._gitwan?.repoId === 'acme/shared'));
+
+    for (const stack of stacks) {
+      const stackPath = path.join(dir3, 'channels', `${stack.id}.xml`);
+      assert.ok(fs.existsSync(stackPath));
+      const stackXml = fs.readFileSync(stackPath, 'utf8');
+      assert.ok(stackXml.startsWith('<?xml'));
+      assert.ok(stackXml.includes('<rss version="2.0"'));
+      assert.ok(stackXml.includes(`https://gitwan.example.com/channels/${stack.id}.xml`));
+      assert.ok(stackXml.includes(escapeXml(stack.name)));
+    }
+    const aiXml = fs.readFileSync(path.join(dir3, 'channels', 'ai.xml'), 'utf8');
+    assert.equal((aiXml.match(/<item>/g) ?? []).length, 25);
+
+    const opml = fs.readFileSync(path.join(dir3, 'feeds.opml'), 'utf8');
+    assert.ok(opml.startsWith('<?xml'));
+    assert.ok(opml.includes('<opml version="2.0">'));
+    assert.ok(opml.includes('xmlUrl="https://gitwan.example.com/feed.xml"'));
+    for (const stack of stacks) {
+      assert.ok(opml.includes(`xmlUrl="https://gitwan.example.com/channels/${stack.id}.xml"`));
+    }
+    assert.equal((opml.match(/<outline\b/g) ?? []).length, 1 + stacks.length);
+    validateStaticBundle(dir3, '2026-12-30');
+
+    const latestDailyPath = path.join(dir3, 'daily', '2026-12-30.json');
+    const latestDailyOriginal = fs.readFileSync(latestDailyPath, 'utf8');
+    const latestDaily = JSON.parse(latestDailyOriginal) as DailyJson;
+    fs.writeFileSync(
+      latestDailyPath,
+      JSON.stringify({
+        ...latestDaily,
+        items: [{ ...latestDaily.items[0], htmlUrl: 'http://insecure.example.com/repo' }],
+      }),
+    );
+    assert.throws(() => validateStaticBundle(dir3), /htmlUrl/);
+    fs.writeFileSync(
+      latestDailyPath,
+      JSON.stringify({
+        ...latestDaily,
+        items: [{ ...latestDaily.items[0], coverType: 'readme', images: [] }],
+      }),
+    );
+    assert.throws(() => validateStaticBundle(dir3), /Missing images/);
+    fs.writeFileSync(
+      latestDailyPath,
+      JSON.stringify({
+        ...latestDaily,
+        items: [
+          { ...latestDaily.items[0], coverType: 'readme', images: ['http://cdn.example.com/a.png'] },
+        ],
+      }),
+    );
+    assert.throws(() => validateStaticBundle(dir3), /image URL/);
+    fs.writeFileSync(latestDailyPath, latestDailyOriginal);
+
+    const oldDailyPath = path.join(dir3, 'daily', '2026-12-20.json');
+    const oldDailyOriginal = fs.readFileSync(oldDailyPath, 'utf8');
+    fs.writeFileSync(oldDailyPath, JSON.stringify({ ...JSON.parse(oldDailyOriginal), headline: '' }));
+    assert.throws(() => validateStaticBundle(dir3), /Invalid or empty daily/);
+    fs.writeFileSync(oldDailyPath, oldDailyOriginal);
+
+    const poolPath = path.join(dir3, 'feed', 'pool.json');
+    const poolOriginal = fs.readFileSync(poolPath, 'utf8');
+    fs.writeFileSync(poolPath, JSON.stringify({ ...JSON.parse(poolOriginal), count: 9999 }));
+    assert.throws(() => validateStaticBundle(dir3), /feed\/pool\.json/);
+    fs.writeFileSync(poolPath, poolOriginal);
+
+    const jsonFeedPath = path.join(dir3, 'feed.json');
+    const jsonFeedOriginal = fs.readFileSync(jsonFeedPath, 'utf8');
+    fs.writeFileSync(
+      jsonFeedPath,
+      JSON.stringify({ ...JSON.parse(jsonFeedOriginal), version: 'https://jsonfeed.org/version/1' }),
+    );
+    assert.throws(() => validateStaticBundle(dir3), /feed\.json/);
+    fs.writeFileSync(jsonFeedPath, jsonFeedOriginal);
+
+    const opmlPath = path.join(dir3, 'feeds.opml');
+    fs.writeFileSync(opmlPath, '<rss></rss>');
+    assert.throws(() => validateStaticBundle(dir3), /feeds\.opml/);
+  } finally {
+    for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('enrichCandidatesBatch sanitizes fields, retries 400 without response_format, and circuit-breaks on 401/404/non-JSON/ENOTFOUND', async () => {
   const originalFetch = globalThis.fetch;
   const cands: RawRepoCandidate[] = [
@@ -1160,4 +1581,562 @@ test('v1.2 partial cooldown relaxation, MRSS extensionless covers, sitemap.xml, 
     fs.rmSync(dir1, { recursive: true, force: true });
     fs.rmSync(dir2, { recursive: true, force: true });
   }
+});
+
+function mkRaw(id: string, overrides: Partial<RawRepoCandidate> = {}): RawRepoCandidate {
+  return {
+    id,
+    name: id.split('/')[1],
+    owner: id.split('/')[0],
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars: 1000,
+    starsDelta24h: 50,
+    forks: 40,
+    language: 'Rust',
+    license: 'MIT',
+    topics: ['rust'],
+    category: 'rust-sys',
+    desc: 'Test repository',
+    htmlUrl: `https://github.com/${id}`,
+    trendingSource: 'stack',
+    ...overrides,
+  };
+}
+
+function makeCardItem(id: string, overrides: Partial<RepoCardItem> = {}): RepoCardItem {
+  return {
+    id,
+    name: id.split('/')[1],
+    owner: id.split('/')[0],
+    avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+    defaultBranch: 'main',
+    stars: 1000,
+    starsDelta24h: 100,
+    language: 'Rust',
+    license: 'MIT',
+    topics: ['rust'],
+    category: 'rust-sys',
+    zhTitle: `Title ${id}`,
+    painPoint: 'Pain point',
+    highlights: ['Fast'],
+    desc: 'Desc',
+    images: [],
+    coverType: 'poster',
+    aspectHint: 1.0,
+    htmlUrl: `https://github.com/${id}`,
+    trendingSource: 'new_7d',
+    ...overrides,
+  };
+}
+
+test('v1.3 starsDelta24h normalizes multi-day growth, preserves same-day delta, and loads channel/daily snapshots', () => {
+  const repo = { full_name: 'acme/x', stargazers_count: 1250 };
+  assert.equal(
+    estimateStarDelta24h(repo, 'stack', 250, '2026-12-30', {
+      stars: 1000,
+      updatedAt: '2026-12-28T06:30:00+08:00',
+      starsDelta24h: 50,
+    }),
+    250,
+  );
+  assert.equal(
+    estimateStarDelta24h(repo, 'stack', 0, '2026-12-30', {
+      stars: 1000,
+      updatedAt: '2026-12-28T06:30:00+08:00',
+      starsDelta24h: 50,
+    }),
+    125,
+  );
+  // Reversed argument order works as well
+  assert.equal(
+    estimateStarDelta24h(
+      repo,
+      'stack',
+      0,
+      { stars: 1000, updatedAt: '2026-12-28T06:30:00+08:00', starsDelta24h: 50 },
+      '2026-12-30',
+    ),
+    125,
+  );
+  const sameDaySnapshot = {
+    stars: 1000,
+    updatedAt: '2026-12-30T06:30:00+08:00',
+    starsDelta24h: 88,
+  };
+  assert.equal(
+    estimateStarDelta24h(
+      { full_name: 'acme/x', stargazers_count: 1000 },
+      'stack',
+      0,
+      '2026-12-30',
+      sameDaySnapshot,
+    ),
+    88,
+  );
+  assert.equal(
+    estimateStarDelta24h(
+      { full_name: 'acme/x', stargazers_count: 990 },
+      'stack',
+      0,
+      '2026-12-30',
+      sameDaySnapshot,
+    ),
+    88,
+  );
+  assert.equal(
+    estimateStarDelta24h(
+      { full_name: 'acme/x', stargazers_count: 1010 },
+      'stack',
+      0,
+      '2026-12-30',
+      sameDaySnapshot,
+    ),
+    88,
+  );
+  // Snapshots older than 10 days must not treat cumulative multi-week growth as a 24h delta
+  const staleDelta = estimateStarDelta24h(
+    { full_name: 'acme/x', stargazers_count: 4000 },
+    'stack',
+    0,
+    '2026-12-30',
+    { stars: 1000, updatedAt: '2026-11-30T06:30:00+08:00', starsDelta24h: 100 },
+  );
+  assert.equal(staleDelta, 80);
+
+  const prev = makeCardItem('acme/keep', { stars: 1000, starsDelta24h: 240 });
+  const incoming = makeCardItem('acme/keep', { stars: 1000, starsDelta24h: 0 });
+  const sameDayMerged = mergeRepoLists([incoming], [prev], 5, {
+    isSameDayRerun: true,
+    referenceDate: '2026-12-30',
+  });
+  assert.equal(sameDayMerged.find((i) => i.id === 'acme/keep')?.starsDelta24h, 240);
+  const nextDayMerged = mergeRepoLists([incoming], [prev], 5, {
+    isSameDayRerun: false,
+    referenceDate: '2026-12-31',
+  });
+  assert.equal(nextDayMerged.find((i) => i.id === 'acme/keep')?.starsDelta24h, 0);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitwan-snap-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'channels'), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, 'daily'), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, 'feed', 'weeks'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'feed', 'weeks', '2026-W50.json'),
+      JSON.stringify({
+        week: '2026-W50',
+        updatedAt: '2026-12-10T00:00:00Z',
+        items: [
+          makeCardItem('acme/channel-item', {
+            stars: 2500,
+            starsDelta24h: 120,
+            aiEnriched: true,
+            zhTitle: '旧周缓存',
+          }),
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'channels', 'ai.json'),
+      JSON.stringify({
+        id: 'ai',
+        name: 'AI & Agent',
+        updatedAt: '2026-12-20T06:30:00Z',
+        items: [
+          makeCardItem('acme/channel-item', {
+            stars: 3000,
+            starsDelta24h: 77,
+            aiEnriched: true,
+            zhTitle: '渠道缓存',
+          }),
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'daily', '2026-12-19.json'),
+      JSON.stringify({
+        date: '2026-12-19',
+        headline: 'H',
+        summary: 'S',
+        items: [
+          makeCardItem('acme/daily-only', {
+            stars: 500,
+            starsDelta24h: 9,
+            aiEnriched: true,
+            zhTitle: '日报缓存',
+          }),
+        ],
+      }),
+    );
+    const snap = loadExistingRepoSnapshots(tmpDir);
+    assert.equal(snap.enrichedCache.get('acme/channel-item')?.zhTitle, '渠道缓存');
+    assert.equal(snap.enrichedCache.get('acme/daily-only')?.zhTitle, '日报缓存');
+    assert.deepEqual(snap.priorSnapshotsById.get('acme/channel-item'), {
+      stars: 3000,
+      updatedAt: '2026-12-20T06:30:00Z',
+      starsDelta24h: 77,
+    });
+    assert.equal(
+      snap.priorSnapshotsById.get('acme/daily-only')?.updatedAt,
+      '2026-12-19T06:30:00+08:00',
+    );
+    assert.equal(snap.priorStarsById.get('acme/channel-item'), 3000);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v1.3 fetchGitHubCandidates forwards health metadata, filters disabled repos, uses pushed qualifier, and reads encoded-branch surrogate-safe READMEs', async () => {
+  const jobs = buildStackSearchJobs(stacks, '2026-12-01', 15, '2026-06-01');
+  assert.ok(jobs.every((j) => j.query.includes('pushed:>2026-12-01')));
+  assert.ok(
+    jobs.some(
+      (j) =>
+        j.query.includes('topic:ai-agent') &&
+        j.query.includes('created:>2026-06-01') &&
+        j.query.includes('pushed:>2026-12-01'),
+    ),
+  );
+  assert.ok(
+    jobs.some(
+      (j) =>
+        j.query.includes('topic:llm') &&
+        !j.query.includes('created:>2026-06-01') &&
+        j.query.includes('pushed:>2026-12-01'),
+    ),
+  );
+
+  const originalFetch = globalThis.fetch;
+  const searchUrls: string[] = [];
+  const rawUrls: string[] = [];
+  const longReadme = 'a'.repeat(29999) + '😀' + 'tail-data';
+  const searchItem = (fullName: string, overrides: Record<string, unknown> = {}) => {
+    const [owner, name] = fullName.split('/');
+    return {
+      full_name: fullName,
+      name,
+      owner: {
+        login: owner,
+        avatar_url: 'https://avatars.githubusercontent.com/u/1',
+        type: 'Organization',
+      },
+      default_branch: 'main',
+      stargazers_count: 800,
+      forks_count: 40,
+      language: 'TypeScript',
+      license: { spdx_id: 'MIT' },
+      topics: ['llm', 'agent'],
+      description: 'Valid AI developer tool',
+      html_url: `https://github.com/${fullName}`,
+      homepage: `https://example.com/${name}`,
+      open_issues_count: 7,
+      ...overrides,
+    };
+  };
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('raw.githubusercontent.com')) {
+      rawUrls.push(url);
+      return new Response(longReadme, { status: 200 });
+    }
+    if (url.includes('/search/repositories')) {
+      searchUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          items: [
+            searchItem('acme/disabled', { disabled: true, stargazers_count: 999 }),
+            searchItem('acme/meta', {
+              default_branch: 'feat/icon#1',
+              stargazers_count: 1200,
+              homepage: 'https://example.com/meta',
+              open_issues_count: 42,
+            }),
+            searchItem('acme/self', {
+              homepage: 'https://github.com/acme/self/',
+              open_issues_count: 0,
+              stargazers_count: 900,
+              owner: {
+                login: 'acme',
+                avatar_url: 'https://avatars.githubusercontent.com/u/1',
+                type: 'User',
+              },
+            }),
+            searchItem('acme/unsafe', {
+              homepage: 'javascript:alert(1)',
+              open_issues_count: 3,
+              stargazers_count: 850,
+            }),
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const candidates = await fetchGitHubCandidates(stacks.slice(0, 1), {
+      token: 'test-token',
+      maxPerSearch: 5,
+      maxTotalCandidates: 10,
+      skipTrending: true,
+      referenceDate: '2026-12-30',
+      priorSnapshotsById: new Map([
+        [
+          'acme/meta',
+          { stars: 1000, updatedAt: '2026-12-28T06:30:00+08:00', starsDelta24h: 50 },
+        ],
+      ]),
+    });
+    const ids = candidates.map((c) => c.id);
+    assert.ok(!ids.includes('acme/disabled'));
+
+    const meta = candidates.find((c) => c.id === 'acme/meta');
+    assert.ok(meta);
+    assert.equal(meta.starsDelta24h, 100);
+    assert.equal(meta.homepage, 'https://example.com/meta');
+    assert.equal(meta.openIssues, 42);
+    assert.equal(meta.ownerType, 'Organization');
+    assert.equal(meta.defaultBranch, 'feat/icon#1');
+
+    const self = candidates.find((c) => c.id === 'acme/self');
+    assert.equal(self?.homepage, undefined);
+    assert.equal(self?.openIssues, 0);
+    assert.equal(self?.ownerType, 'User');
+
+    const unsafe = candidates.find((c) => c.id === 'acme/unsafe');
+    assert.equal(unsafe?.homepage, undefined);
+
+    assert.ok(
+      rawUrls.some((u) =>
+        u.startsWith('https://raw.githubusercontent.com/acme/meta/feat/icon%231/README.md'),
+      ),
+    );
+    assert.ok(meta.readmeRaw && meta.readmeRaw.length <= 30000);
+    assert.ok(meta.readmeRaw && !/[\uD800-\uDBFF]$/.test(meta.readmeRaw));
+
+    const decodedQueries = searchUrls.map(
+      (u) => new URL(u).searchParams.get('q') ?? '',
+    );
+    assert.ok(
+      decodedQueries.some(
+        (q) => q.includes('topic:ai-agent') && q.includes('created:>') && q.includes('pushed:>'),
+      ),
+    );
+    assert.ok(
+      decodedQueries.some(
+        (q) => q.includes('topic:llm') && q.includes('pushed:>') && !q.includes('created:>'),
+      ),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('v1.3 enrich resilience: excerpt cleanup, prefix/trailing think tags, max_completion_tokens, 402/model_not_found, batch size 8 & 2-way concurrency', async () => {
+  const rawMd = [
+    '<!-- hidden comment -->',
+    '[![Build](https://img.shields.io/badge/build-passing-green)](https://github.com/acme/x/actions)',
+    '<p align="center">',
+    '  <a href="https://github.com/acme/x"><img src="https://img.shields.io/badge/a-b-red" alt="badge"></a>',
+    '</p>',
+    '[English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)',
+    '',
+    '# Cool Tool',
+    'A **fast** CLI that turns `<img src="x">` into clean output.',
+    '```js',
+    'console.log("hidden");',
+    '```',
+  ].join('\n');
+  const excerpt = stripMarkdownForExcerpt(rawMd, 400);
+  assert.ok(!excerpt.includes('shields.io'));
+  assert.ok(!excerpt.includes('English'));
+  assert.ok(!excerpt.includes('简体中文'));
+  assert.ok(!excerpt.includes('hidden comment'));
+  assert.ok(!excerpt.includes('console.log'));
+  assert.ok(!excerpt.includes('<img'));
+  assert.ok(excerpt.includes('Cool Tool'));
+  assert.ok(excerpt.includes('fast'));
+  assert.ok(excerpt.includes('clean output'));
+
+  const surrogateExcerpt = stripMarkdownForExcerpt('a'.repeat(399) + '😀' + 'zzz', 400);
+  assert.ok(surrogateExcerpt.length <= 400);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(surrogateExcerpt));
+
+  const prefixThought = extractJsonObject(
+    'Let me reason {bad} first. \x3c/think\x3e\n{"headline":"前缀思考","summary":"ok"}',
+  ) as Record<string, string>;
+  assert.equal(prefixThought.headline, '前缀思考');
+  const trailingThought = extractJsonObject(
+    '{"headline":"尾随思考","summary":"ok"} \x3cthink\x3e unfinished {bad}',
+  ) as Record<string, string>;
+  assert.equal(trailingThought.headline, '尾随思考');
+
+  const provider = resolveLlmProvider({
+    LLM_API_KEY: 'sk-test',
+    LLM_BASE_URL: 'https://api.example.com/v1',
+    LLM_MODEL: 'o4-mini',
+  });
+  const originalFetch = globalThis.fetch;
+  try {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(body);
+      if (body.max_tokens !== undefined) {
+        return new Response(
+          "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+          { status: 400 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  items: [
+                    {
+                      id: 'acme/tok',
+                      zhTitle: '令牌兼容工具',
+                      painPoint: '解决参数兼容',
+                      highlights: ['低成本'],
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const out = await enrichCandidatesBatch([mkRaw('acme/tok')], provider, 8, {
+      batchDelayMs: 0,
+    });
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].max_tokens, 4096);
+    assert.equal(bodies[1].max_completion_tokens, 4096);
+    assert.equal(bodies[1].max_tokens, undefined);
+    assert.equal(out.get('acme/tok')?.aiEnriched, true);
+
+    let calls402 = 0;
+    globalThis.fetch = (async () => {
+      calls402++;
+      return new Response('Payment Required', { status: 402 });
+    }) as typeof fetch;
+    await enrichCandidatesBatch([mkRaw('acme/a'), mkRaw('acme/b')], provider, 1, {
+      batchDelayMs: 0,
+    });
+    assert.equal(calls402, 1);
+
+    let modelCalls = 0;
+    globalThis.fetch = (async () => {
+      modelCalls++;
+      return new Response(
+        JSON.stringify({ error: { code: 'model_not_found', message: 'The model does not exist' } }),
+        { status: 400 },
+      );
+    }) as typeof fetch;
+    await enrichCandidatesBatch([mkRaw('acme/a'), mkRaw('acme/b')], provider, 1, {
+      batchDelayMs: 0,
+    });
+    assert.equal(modelCalls, 1);
+
+    const batchSizes: number[] = [];
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      const userPrompt = body.messages?.find((m) => m.role === 'user')?.content ?? '{}';
+      const parsedPrompt = JSON.parse(userPrompt) as { repos?: unknown[] };
+      batchSizes.push(Array.isArray(parsedPrompt.repos) ? parsedPrompt.repos.length : -1);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const nine = Array.from({ length: 9 }, (_, i) => mkRaw(`acme/many-${i}`));
+    await enrichCandidatesBatch(nine, provider, undefined, { batchDelayMs: 0 });
+    assert.deepEqual([...batchSizes].sort((a, b) => b - a), [8, 1]);
+
+    let active = 0;
+    let maxActive = 0;
+    globalThis.fetch = (async () => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      active--;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const four = Array.from({ length: 4 }, (_, i) => mkRaw(`acme/conc-${i}`));
+    await enrichCandidatesBatch(four, provider, 1, { batchDelayMs: 0 });
+    assert.equal(maxActive, 2);
+
+    let fatalCalls = 0;
+    globalThis.fetch = (async () => {
+      fatalCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return new Response('Unauthorized', { status: 401 });
+    }) as typeof fetch;
+    await enrichCandidatesBatch(four, provider, 1, { batchDelayMs: 0 });
+    assert.ok(fatalCalls >= 1 && fatalCalls <= 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('v1.3 determinism: computeFeedRankScore anchored to date, sitemap lastmod follows latestDaily, RSS pubDate stable and HTML escaped', () => {
+  const item = makeCardItem('acme/det', { createdAt: '2026-12-01T00:00:00Z' });
+  const recent = computeFeedRankScore(item, '2026-12-20');
+  const ancient = computeFeedRankScore(item, '2027-06-01');
+  assert.equal(recent - ancient, 32);
+  assert.equal(computeFeedRankScore(item, '2026-12-20'), recent);
+
+  const sitemap = buildSitemapXml({
+    siteUrl: 'https://fork.github.io/gitwan',
+    updatedAt: '2026-12-20T00:00:00Z',
+    availableDailies: ['2026-12-26', '2026-12-25'],
+    latestDaily: '2026-12-26',
+  });
+  assert.ok(
+    sitemap.includes(
+      '<loc>https://fork.github.io/gitwan/</loc>\n    <lastmod>2026-12-26</lastmod>',
+    ),
+  );
+  assert.ok(
+    sitemap.includes(
+      '<loc>https://fork.github.io/gitwan/feed.xml</loc>\n    <lastmod>2026-12-26</lastmod>',
+    ),
+  );
+
+  const xml = buildRssFeedXml({
+    date: '2026-12-30',
+    updatedAt: '2026-12-31T12:00:00Z',
+    siteUrl: 'https://gitwan.example.com',
+    dailyHeadline: 'H',
+    dailySummary: 'S',
+    stacks,
+    dailyItems: [
+      makeCardItem('acme/edge', {
+        zhTitle: 'Edge <script>alert(1)</script>',
+        painPoint: 'Fast & safe',
+        highlights: ['<b>fast</b>'],
+        license: 'MIT',
+        language: 'Go',
+        coverType: 'readme',
+        images: ['https://cdn.example.com/edge.png?a=1&b=2'],
+      }),
+    ],
+  });
+  assert.ok(xml.includes('<pubDate>Tue, 29 Dec 2026 22:30:00 GMT</pubDate>'));
+  assert.ok(xml.includes('<content:encoded><![CDATA['));
+  assert.ok(!xml.includes('<script>'));
+  assert.ok(xml.includes('&lt;script&gt;'));
+  assert.ok(xml.includes('src="https://cdn.example.com/edge.png?a=1&amp;b=2"'));
 });

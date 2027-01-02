@@ -39,6 +39,8 @@ export interface RawRepoCandidate {
   trendingSource: TrendingSource;
   readmeRaw?: string;
   homepage?: string;
+  openIssues?: number;
+  ownerType?: 'User' | 'Organization';
 }
 
 export interface RepoCardItem {
@@ -62,6 +64,9 @@ export interface RepoCardItem {
   coverType: CoverType;
   aspectHint: number;
   htmlUrl: string;
+  homepage?: string;
+  openIssues?: number;
+  ownerType?: 'User' | 'Organization';
   createdAt?: string;
   updatedAt?: string;
   pushedAt?: string;
@@ -90,6 +95,13 @@ export interface FeedWeekJson {
   items: RepoCardItem[];
 }
 
+export interface FeedPoolJson {
+  schemaVersion: 1;
+  updatedAt: string;
+  count: number;
+  items: RepoCardItem[];
+}
+
 export interface ManifestStackEntry {
   id: string;
   name: string;
@@ -103,6 +115,7 @@ export interface ManifestJson {
   availableDailies: string[];
   feedWeeks: string[];
   stacks: ManifestStackEntry[];
+  poolPath?: string;
 }
 
 export interface HistoryIndexEntry {

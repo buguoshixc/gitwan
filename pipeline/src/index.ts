@@ -77,7 +77,8 @@ async function main() {
     console.log(`[pipeline] Merging existing data from: ${existingDir}`);
   }
 
-  const { enrichedCache, priorStarsById } = loadExistingRepoSnapshots(existingDir);
+  const { enrichedCache, priorStarsById, priorSnapshotsById } =
+    loadExistingRepoSnapshots(existingDir);
 
   // 1. Hybrid candidate fetching
   const candidates = await fetchGitHubCandidates(stacks, {
@@ -85,6 +86,7 @@ async function main() {
     maxTotalCandidates: maxTotal,
     referenceDate: date,
     priorStarsById,
+    priorSnapshotsById,
   });
 
   if (candidates.length === 0) {
@@ -118,7 +120,7 @@ async function main() {
     );
   }
   let llmCircuitBroken = false;
-  const enrichedMap = await enrichCandidatesBatch(candidates, provider, 12, {
+  const enrichedMap = await enrichCandidatesBatch(candidates, provider, 8, {
     existingCache: enrichedCache,
     onCircuitBreak: () => {
       llmCircuitBroken = true;
@@ -155,6 +157,9 @@ async function main() {
       coverType: media.coverType,
       aspectHint: media.aspectHint,
       htmlUrl: c.htmlUrl,
+      homepage: c.homepage,
+      openIssues: c.openIssues,
+      ownerType: c.ownerType,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
       pushedAt: c.pushedAt,
@@ -189,7 +194,7 @@ async function main() {
     updatedHistory: history,
   });
 
-  validateStaticBundle(outDir);
+  validateStaticBundle(outDir, date);
 
   const mediaStats = allItems.reduce(
     (acc, item) => {

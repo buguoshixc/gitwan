@@ -50,17 +50,80 @@ export function resolveLlmProvider(env: NodeJS.ProcessEnv = process.env): LlmPro
   };
 }
 
+function sliceUtf16Safe(text: string, maxLen: number): string {
+  if (maxLen <= 0) return '';
+  if (text.length <= maxLen) return text;
+  let end = maxLen;
+  let code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
+function isI18nSwitcherLine(rawLine: string, isTopLine: boolean): boolean {
+  const trimmed = rawLine.trim();
+  if (!trimmed || !trimmed.includes('|')) return false;
+  const parts = trimmed
+    .split('|')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return false;
+
+  let linkCount = 0;
+  const allPartsLookLikeLinksOrLabels = parts.every((part) => {
+    if (
+      /^!?\[(?:[^\[\]]|\[[^\]]*\])*\]\([^)]*\)$/.test(part) ||
+      /^<a\b[^>]*>[\s\S]*<\/a>$/i.test(part)
+    ) {
+      linkCount++;
+      return true;
+    }
+    const label = part
+      .replace(/!?\[((?:[^\[\]]|\[[^\]]*\])*)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+    return (
+      label.length > 0 &&
+      label.length <= 24 &&
+      !/[.!?。！？:：;；]/.test(label) &&
+      /^[\p{L}\p{N}\s_-]+$/u.test(label)
+    );
+  });
+  if (!allPartsLookLikeLinksOrLabels) return false;
+  if (linkCount >= 2) return true;
+  if (!isTopLine) return false;
+  if (linkCount >= 1) return true;
+  return parts.length >= 2 && parts.every((part) => part.length <= 16);
+}
+
 export function stripMarkdownForExcerpt(md: string, maxChars = 400): string {
   if (!md) return '';
-  return md
-    .replace(/```[\s\S]*?```/g, ' ')
+  let text = md
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<picture\b[^>]*>[\s\S]*?<\/picture>/gi, ' ')
+    .replace(/<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>/gi, ' ')
+    .replace(/<p\b[^>]*>\s*(?:(?:<a\b[^>]*>)?\s*<img\b[^>]*>(?:\s*<\/a>)?\s*)+<\/p>/gi, ' ')
+    .replace(
+      /\[!\[(?:[^\[\]]|\[[^\]]*\])*\]\((?:[^()\n]|\([^()\n]*\))*\)\]\((?:[^()\n]|\([^()\n]*\))*\)/g,
+      ' ',
+    );
+
+  text = text
+    .split(/\r?\n/)
+    .map((line, index) => (isI18nSwitcherLine(line, index < 25) ? '' : line))
+    .join('\n');
+
+  text = text
+    .replace(/(?:`{3,}|~{3,})[\s\S]*?(?:`{3,}|~{3,})/g, ' ')
+    .replace(/(`+)([^`\n]*?)\1/g, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/!\[(?:[^\[\]]|\[[^\]]*\])*\]\([^)]*\)/g, ' ')
+    .replace(/\[((?:[^\[\]]|\[[^\]]*\])*)\]\([^)]*\)/g, '$1')
     .replace(/[#>*_`~|-]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxChars);
+    .trim();
+  return sliceUtf16Safe(text, maxChars);
 }
 
 export function chunkArray<T>(items: T[], chunkSize: number): T[][] {
@@ -158,7 +221,11 @@ function parseRetryAfterMs(header: string | null): number | null {
 
 export function extractJsonObject(text: string): unknown {
   // Strip reasoning model <think>...</think> blocks so braces inside thoughts don't break JSON parsing
-  const withoutThink = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const withoutThink = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[\s\S]*?<\/think>/i, '')
+    .replace(/<think>[\s\S]*$/i, '')
+    .trim();
   const fenced = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : withoutThink;
   const firstBrace = candidate.indexOf('{');
@@ -224,6 +291,7 @@ async function callChatCompletion(
 
   let useJsonFormat = true;
   let useTemperature = true;
+  let useMaxCompletionTokens = false;
   let compatRetries = 0;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const controller = new AbortController();
@@ -231,12 +299,16 @@ async function callChatCompletion(
     try {
       const bodyPayload: Record<string, unknown> = {
         model: provider.model,
-        max_tokens: 4096,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
       };
+      if (useMaxCompletionTokens) {
+        bodyPayload.max_completion_tokens = 4096;
+      } else {
+        bodyPayload.max_tokens = 4096;
+      }
       if (useTemperature) {
         bodyPayload.temperature = 0.3;
       }
@@ -259,6 +331,14 @@ async function callChatCompletion(
         return { content: null, fatalAuth: true, fatalProvider: true };
       }
 
+      if (res.status === 402) {
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[enrich_ai] Payment required HTTP 402 from ${provider.name} (${provider.endpoint}): ${errBody.slice(0, 160)}`,
+        );
+        return { content: null, fatalAuth: false, fatalProvider: true };
+      }
+
       if (res.status === 404) {
         const errBody = await res.text().catch(() => '');
         console.warn(
@@ -267,22 +347,45 @@ async function callChatCompletion(
         return { content: null, fatalAuth: false, fatalProvider: true };
       }
 
-      if (res.status === 400 && (useJsonFormat || useTemperature) && compatRetries < 2) {
+      if (res.status === 400) {
         const errBody = await res.text().catch(() => '');
-        if (useJsonFormat) {
+        if (/model[_ ]?not[_ ]?found|does not exist/i.test(errBody)) {
+          console.warn(
+            `[enrich_ai] Model not found HTTP 400 from ${provider.name} (${provider.model}); tripping circuit-breaker: ${errBody.slice(0, 160)}`,
+          );
+          return { content: null, fatalAuth: false, fatalProvider: true };
+        }
+        if (/max_tokens|max_completion_tokens/i.test(errBody) && !useMaxCompletionTokens) {
+          console.warn(
+            `[enrich_ai] HTTP 400 max_tokens incompatibility from ${provider.endpoint}, retrying with max_completion_tokens: ${errBody.slice(0, 120)}`,
+          );
+          useMaxCompletionTokens = true;
+          compatRetries++;
+          attempt--; // Do not consume transient retry budget for parameter compatibility
+          continue;
+        }
+        if (useJsonFormat && compatRetries < 4) {
           console.warn(
             `[enrich_ai] HTTP 400 with response_format from ${provider.endpoint}, retrying without response_format: ${errBody.slice(0, 120)}`,
           );
           useJsonFormat = false;
-        } else if (useTemperature) {
+          compatRetries++;
+          attempt--;
+          continue;
+        }
+        if (useTemperature && compatRetries < 4) {
           console.warn(
             `[enrich_ai] HTTP 400 with temperature from ${provider.endpoint}, retrying without temperature: ${errBody.slice(0, 120)}`,
           );
           useTemperature = false;
+          compatRetries++;
+          attempt--;
+          continue;
         }
-        compatRetries++;
-        attempt--; // Do not consume transient retry budget for parameter compatibility
-        continue;
+        console.warn(
+          `[enrich_ai] Provider ${provider.name} (${provider.endpoint}) returned HTTP 400: ${errBody.slice(0, 160)}`,
+        );
+        break;
       }
 
       if (res.status === 429 || res.status >= 500) {
@@ -365,7 +468,7 @@ export interface EnrichBatchOptions {
 export async function enrichCandidatesBatch(
   candidates: RawRepoCandidate[],
   provider: LlmProviderConfig = resolveLlmProvider(),
-  batchSize = 12,
+  batchSize = 8,
   options: EnrichBatchOptions = {},
 ): Promise<Map<string, EnrichedFields>> {
   const result = new Map<string, EnrichedFields>();
@@ -419,77 +522,102 @@ export async function enrichCandidatesBatch(
   const batchDelayMs =
     options.batchDelayMs ?? (provider.name === 'github-models' ? 1000 : 400);
   const batches = chunkArray(toEnrich, batchSize);
-  for (let i = 0; i < batches.length; i++) {
-    if (i > 0 && batchDelayMs > 0) {
-      await new Promise((r) => setTimeout(r, batchDelayMs));
+  const concurrency = 2;
+  let nextBatchIndex = 0;
+  let circuitBroken = false;
+
+  const runWorker = async (workerIndex: number): Promise<void> => {
+    if (workerIndex > 0) {
+      // Briefly yield so an immediately fatal response from the first worker can trip
+      // the circuit breaker before sibling workers dispatch additional requests.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
-
-    const batch = batches[i];
-    const payload = batch.map((c) => ({
-      id: c.id,
-      language: c.language,
-      stars: c.stars,
-      topics: c.topics.slice(0, 6),
-      desc: (c.desc || '').slice(0, 220),
-      readmeExcerpt: stripMarkdownForExcerpt(c.readmeRaw ?? '', 400),
-    }));
-
-    const { content, fatalAuth, fatalProvider } = await callChatCompletion(
-      provider,
-      systemPrompt,
-      JSON.stringify({ repos: payload }),
-    );
-    if (fatalAuth || fatalProvider) {
-      const reason = fatalAuth ? 'Auth' : 'Provider';
-      console.warn(
-        `[enrich_ai] ${reason} circuit-breaker tripped for ${provider.name}; aborting remaining ${batches.length - i - 1} batches and keeping fallback.`,
-      );
-      options.onCircuitBreak?.();
-      break;
-    }
-    if (!content) continue;
-
-    try {
-      const parsed = extractJsonObject(content) as
-        | { items?: unknown }
-        | unknown[];
-      const rawItems = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray(parsed.items)
-          ? parsed.items
-          : null;
-      if (!rawItems) continue;
-
-      for (const rawItem of rawItems) {
-        if (!rawItem || typeof rawItem !== 'object') continue;
-        const item = rawItem as Record<string, unknown>;
-        const id = typeof item.id === 'string' ? item.id.trim() : '';
-        const zhTitle = typeof item.zhTitle === 'string' ? item.zhTitle.trim().slice(0, 64) : '';
-        if (!id || !zhTitle) continue;
-        const key = normalizeLlmRepoId(id);
-        const fallback = result.get(key);
-        if (!fallback) continue;
-
-        const rawPainPoint =
-          typeof item.painPoint === 'string' ? item.painPoint.trim().slice(0, 90) : '';
-        const highlights = Array.isArray(item.highlights)
-          ? item.highlights
-              .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
-              .map((h) => h.trim().slice(0, 24))
-              .slice(0, 3)
-          : [];
-
-        result.set(key, {
-          zhTitle,
-          painPoint: rawPainPoint || fallback.painPoint,
-          highlights: highlights.length > 0 ? highlights : fallback.highlights,
-          aiEnriched: true,
-        });
+    let hasRunBatch = false;
+    while (!circuitBroken) {
+      const batchIndex = nextBatchIndex++;
+      if (batchIndex >= batches.length) return;
+      if (hasRunBatch && batchDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
+        if (circuitBroken) return;
       }
-    } catch (err) {
-      console.warn('[enrich_ai] Failed to parse batch JSON, keeping fallback:', err);
+      hasRunBatch = true;
+
+      const batch = batches[batchIndex];
+      const payload = batch.map((c) => ({
+        id: c.id,
+        language: c.language,
+        stars: c.stars,
+        topics: c.topics.slice(0, 6),
+        desc: (c.desc || '').slice(0, 220),
+        readmeExcerpt: stripMarkdownForExcerpt(c.readmeRaw ?? '', 400),
+      }));
+
+      const { content, fatalAuth, fatalProvider } = await callChatCompletion(
+        provider,
+        systemPrompt,
+        JSON.stringify({ repos: payload }),
+      );
+      if (fatalAuth || fatalProvider) {
+        if (!circuitBroken) {
+          circuitBroken = true;
+          const reason = fatalAuth ? 'Auth' : 'Provider';
+          console.warn(
+            `[enrich_ai] ${reason} circuit-breaker tripped for ${provider.name}; aborting remaining ${Math.max(0, batches.length - batchIndex - 1)} batches and keeping fallback.`,
+          );
+          options.onCircuitBreak?.();
+        }
+        return;
+      }
+      if (!content) continue;
+
+      try {
+        const parsed = extractJsonObject(content) as
+          | { items?: unknown }
+          | unknown[];
+        const rawItems = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === 'object' && Array.isArray(parsed.items)
+            ? parsed.items
+            : null;
+        if (!rawItems) continue;
+
+        for (const rawItem of rawItems) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
+          const item = rawItem as Record<string, unknown>;
+          const id = typeof item.id === 'string' ? item.id.trim() : '';
+          const zhTitle = typeof item.zhTitle === 'string' ? item.zhTitle.trim().slice(0, 64) : '';
+          if (!id || !zhTitle) continue;
+          const key = normalizeLlmRepoId(id);
+          const fallback = result.get(key);
+          if (!fallback) continue;
+
+          const rawPainPoint =
+            typeof item.painPoint === 'string' ? item.painPoint.trim().slice(0, 90) : '';
+          const highlights = Array.isArray(item.highlights)
+            ? item.highlights
+                .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+                .map((h) => h.trim().slice(0, 24))
+                .slice(0, 3)
+            : [];
+
+          result.set(key, {
+            zhTitle,
+            painPoint: rawPainPoint || fallback.painPoint,
+            highlights: highlights.length > 0 ? highlights : fallback.highlights,
+            aiEnriched: true,
+          });
+        }
+      } catch (err) {
+        console.warn('[enrich_ai] Failed to parse batch JSON, keeping fallback:', err);
+      }
     }
-  }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, batches.length) }, (_, workerIndex) =>
+      runWorker(workerIndex),
+    ),
+  );
 
   return result;
 }

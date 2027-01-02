@@ -4,10 +4,11 @@ import type { RawRepoCandidate, StackConfig, TrendingSource } from './types.js';
 interface GitHubSearchRepo {
   full_name: string;
   name: string;
-  owner: { login: string; avatar_url: string };
+  owner: { login: string; avatar_url: string; type?: string };
   default_branch?: string;
   stargazers_count: number;
   forks_count?: number;
+  open_issues_count?: number;
   language: string | null;
   license?: { spdx_id?: string | null; name?: string | null } | null;
   topics?: string[];
@@ -19,6 +20,7 @@ interface GitHubSearchRepo {
   homepage?: string | null;
   fork?: boolean;
   archived?: boolean;
+  disabled?: boolean;
 }
 
 export interface TrendingScrapedItem {
@@ -49,6 +51,46 @@ const SOURCE_PRIORITY: Record<TrendingSource, number> = {
 
 export function sourcePriority(source: TrendingSource): number {
   return SOURCE_PRIORITY[source] ?? 0;
+}
+
+export function sanitizeHomepage(
+  rawHomepage: string | null | undefined,
+  owner: string,
+  name: string,
+): string | undefined {
+  let value = (rawHomepage ?? '').trim();
+  if (!value) return undefined;
+  if (value.startsWith('//')) {
+    value = `https:${value}`;
+  } else if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+    // GitHub often stores bare domains like "example.com/app"; accept those as https.
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(value)) {
+      return undefined;
+    }
+    value = `https://${value}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+  if (!parsed.hostname) return undefined;
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'github.com' || host === 'www.github.com') {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (
+      segments.length >= 2 &&
+      segments[0].toLowerCase() === owner.toLowerCase() &&
+      segments[1].replace(/\.git$/i, '').toLowerCase() === name.toLowerCase()
+    ) {
+      return undefined;
+    }
+  }
+  return value;
 }
 
 function escapeRegExp(str: string): string {
@@ -95,7 +137,11 @@ export function mergeRepoCandidate(
     createdAt: incoming.createdAt ?? existing.createdAt,
     updatedAt: incoming.updatedAt ?? existing.updatedAt,
     pushedAt: incoming.pushedAt ?? existing.pushedAt,
-    homepage: incoming.homepage ?? existing.homepage,
+    homepage:
+      sanitizeHomepage(incoming.homepage, incoming.owner, incoming.name) ??
+      sanitizeHomepage(existing.homepage, existing.owner, existing.name),
+    openIssues: incoming.openIssues ?? existing.openIssues,
+    ownerType: incoming.ownerType ?? existing.ownerType,
     trendingSource: keepExistingSource ? existing.trendingSource : incoming.trendingSource,
   };
 }
@@ -158,7 +204,9 @@ export function buildStackSearchJobs(
       // Avoid evergreen 200k-star dinosaur stagnation by bounding upper stars on stack discovery queries
       const bounded = trimmed.replace(/\bstars:>(\d+)\b/i, 'stars:$1..45000');
       const freshnessQualifier =
-        idx === 1 && createdSince ? `created:>${createdSince}` : `pushed:>${pushedSince}`;
+        idx === 1 && createdSince
+          ? `created:>${createdSince} pushed:>${pushedSince}`
+          : `pushed:>${pushedSince}`;
       jobs.push({
         query: `${bounded} ${freshnessQualifier}`,
         source: 'stack',
@@ -378,26 +426,122 @@ function isoDateDaysAgo(days: number, referenceDate?: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-function estimateStarDelta24h(
-  repo: GitHubSearchRepo,
-  source: TrendingSource,
-  explicitDelta: number,
-  priorStarsById?: Map<string, number>,
-  referenceDateMs = Date.now(),
-): number {
-  if (explicitDelta > 0) return explicitDelta;
-  const priorStars = priorStarsById?.get(repo.full_name.toLowerCase());
-  if (typeof priorStars === 'number' && repo.stargazers_count > priorStars) {
-    return repo.stargazers_count - priorStars;
+export interface StarDeltaPriorSnapshot {
+  stars: number;
+  updatedAt?: string;
+  starsDelta24h?: number;
+}
+
+function resolveDeltaReferenceMs(referenceDate: string | number | undefined): number {
+  if (typeof referenceDate === 'number' && Number.isFinite(referenceDate)) {
+    return referenceDate;
   }
+  if (typeof referenceDate === 'string') {
+    const trimmed = referenceDate.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const ms = Date.parse(`${trimmed}T06:30:00+08:00`);
+      if (Number.isFinite(ms)) return ms;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
+function estimateAgeBasedStarDelta24h(
+  repo: Pick<GitHubSearchRepo, 'stargazers_count' | 'created_at'>,
+  source: TrendingSource,
+  referenceMs: number,
+): number {
   if ((source === 'new_7d' || source === 'rising_30d') && repo.created_at) {
     const createdMs = Date.parse(repo.created_at);
     if (Number.isFinite(createdMs)) {
-      const ageDays = Math.max(1, Math.min(30, (referenceDateMs - createdMs) / 86400000));
+      const ageDays = Math.max(1, Math.min(30, (referenceMs - createdMs) / 86400000));
       return Math.max(1, Math.round(repo.stargazers_count / ageDays));
     }
   }
   return 0;
+}
+
+export function estimateStarDelta24h(
+  repo: Pick<GitHubSearchRepo, 'full_name' | 'stargazers_count' | 'created_at'>,
+  source: TrendingSource,
+  explicitDelta: number,
+  referenceDate?: string | number,
+  priorSnapshot?: StarDeltaPriorSnapshot,
+): number;
+export function estimateStarDelta24h(
+  repo: Pick<GitHubSearchRepo, 'full_name' | 'stargazers_count' | 'created_at'>,
+  source: TrendingSource,
+  explicitDelta: number,
+  priorSnapshot?: StarDeltaPriorSnapshot,
+  referenceDate?: string | number,
+): number;
+export function estimateStarDelta24h(
+  repo: Pick<GitHubSearchRepo, 'full_name' | 'stargazers_count' | 'created_at'>,
+  source: TrendingSource,
+  explicitDelta: number,
+  referenceOrSnapshot?: string | number | StarDeltaPriorSnapshot,
+  snapshotOrReference?: StarDeltaPriorSnapshot | string | number,
+): number {
+  if (explicitDelta > 0) return explicitDelta;
+
+  let referenceDate: string | number | undefined;
+  let priorSnapshot: StarDeltaPriorSnapshot | undefined;
+  if (referenceOrSnapshot && typeof referenceOrSnapshot === 'object') {
+    priorSnapshot = referenceOrSnapshot;
+    if (typeof snapshotOrReference === 'string' || typeof snapshotOrReference === 'number') {
+      referenceDate = snapshotOrReference;
+    }
+  } else {
+    referenceDate = referenceOrSnapshot;
+    if (snapshotOrReference && typeof snapshotOrReference === 'object') {
+      priorSnapshot = snapshotOrReference;
+    }
+  }
+
+  const currentStars = repo.stargazers_count;
+  const targetMs = resolveDeltaReferenceMs(referenceDate);
+
+  if (priorSnapshot) {
+    const priorUpdatedMs =
+      typeof priorSnapshot.updatedAt === 'string'
+        ? Date.parse(priorSnapshot.updatedAt)
+        : Number.NaN;
+    if (!Number.isFinite(priorUpdatedMs)) {
+      if (currentStars > priorSnapshot.stars) return currentStars - priorSnapshot.stars;
+      return estimateAgeBasedStarDelta24h(repo, source, targetMs);
+    }
+
+    const elapsedDays = (targetMs - priorUpdatedMs) / 86400000;
+    const priorDelta = Math.max(0, priorSnapshot.starsDelta24h ?? 0);
+
+    if (elapsedDays < 0.5) {
+      if (currentStars <= priorSnapshot.stars) {
+        if (priorDelta > 0) return priorDelta;
+        return estimateAgeBasedStarDelta24h(repo, source, targetMs);
+      }
+      return Math.max(priorDelta, currentStars - priorSnapshot.stars);
+    }
+
+    if (elapsedDays > 10) {
+      const ageEstimate = estimateAgeBasedStarDelta24h(repo, source, targetMs);
+      if (ageEstimate > 0) return ageEstimate;
+      if (currentStars > priorSnapshot.stars) {
+        const avgDaily = Math.round((currentStars - priorSnapshot.stars) / elapsedDays);
+        const conservativeCap = Math.max(1, Math.min(200, Math.round(currentStars * 0.02)));
+        return Math.max(0, Math.min(avgDaily, conservativeCap));
+      }
+      return 0;
+    }
+
+    return Math.max(
+      0,
+      Math.round((currentStars - priorSnapshot.stars) / Math.max(1, elapsedDays)),
+    );
+  }
+
+  return estimateAgeBasedStarDelta24h(repo, source, targetMs);
 }
 
 function mapApiRepo(
@@ -437,7 +581,12 @@ function mapApiRepo(
     createdAt: repo.created_at,
     updatedAt: repo.updated_at,
     pushedAt: repo.pushed_at,
-    homepage: repo.homepage ?? undefined,
+    homepage: sanitizeHomepage(repo.homepage, repo.owner.login, repo.name),
+    openIssues:
+      typeof repo.open_issues_count === 'number' && Number.isFinite(repo.open_issues_count)
+        ? Math.max(0, Math.round(repo.open_issues_count))
+        : undefined,
+    ownerType: repo.owner?.type === 'Organization' ? 'Organization' : 'User',
     trendingSource,
   };
 }
@@ -474,8 +623,27 @@ async function fetchTrendingWithTolerance(
   }
 }
 
+function encodeBranchPath(branch: string): string {
+  const cleaned = branch.trim() || 'main';
+  return cleaned
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
+export function sliceUtf16Safe(text: string, maxLen: number): string {
+  if (maxLen <= 0) return '';
+  if (text.length <= maxLen) return text;
+  let end = maxLen;
+  const lastCode = text.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 async function fetchReadmeRaw(candidate: RawRepoCandidate, token?: string): Promise<string> {
-  const branch = candidate.defaultBranch || 'main';
+  const branch = encodeBranchPath(candidate.defaultBranch || 'main');
   const rawCandidates = [
     `https://raw.githubusercontent.com/${candidate.owner}/${candidate.name}/${branch}/README.md`,
     `https://raw.githubusercontent.com/${candidate.owner}/${candidate.name}/${branch}/readme.md`,
@@ -492,7 +660,7 @@ async function fetchReadmeRaw(candidate: RawRepoCandidate, token?: string): Prom
       });
       if (res.ok) {
         const text = await res.text();
-        if (text.length > 20) return text.slice(0, 30000);
+        if (text.length > 20) return sliceUtf16Safe(text, 30000);
       }
     } catch {
       // try next
@@ -508,9 +676,10 @@ async function fetchReadmeRaw(candidate: RawRepoCandidate, token?: string): Prom
     token ? 1 : 0,
   );
   if (apiData?.content && apiData.encoding === 'base64') {
-    return Buffer.from(apiData.content.replace(/\n/g, ''), 'base64')
-      .toString('utf8')
-      .slice(0, 30000);
+    return sliceUtf16Safe(
+      Buffer.from(apiData.content.replace(/\n/g, ''), 'base64').toString('utf8'),
+      30000,
+    );
   }
 
   return '';
@@ -539,6 +708,7 @@ export interface FetchOptions {
   skipTrending?: boolean;
   referenceDate?: string;
   priorStarsById?: Map<string, number>;
+  priorSnapshotsById?: ReadonlyMap<string, StarDeltaPriorSnapshot>;
 }
 
 export async function fetchGitHubCandidates(
@@ -608,7 +778,7 @@ export async function fetchGitHubCandidates(
         1,
       );
       if (hydrated) {
-        if (hydrated.archived || hydrated.fork) return;
+        if (hydrated.archived || hydrated.fork || hydrated.disabled) return;
         if (
           isSuspiciousSpamRepo(
             {
@@ -679,7 +849,7 @@ export async function fetchGitHubCandidates(
     const data = await fetchJsonWithRetry<{ items?: GitHubSearchRepo[] }>(url, headers, 1);
     if (data?.items) {
       for (const repo of data.items) {
-        if (repo.archived || repo.fork) continue;
+        if (repo.archived || repo.fork || repo.disabled) continue;
         if (typeof job.minStars === 'number' && repo.stargazers_count < job.minStars) continue;
         if (!repo.description && repo.stargazers_count < 100) continue;
         if (
@@ -697,12 +867,18 @@ export async function fetchGitHubCandidates(
         ) {
           continue;
         }
+        const key = repo.full_name.toLowerCase();
+        const priorSnapshot: StarDeltaPriorSnapshot | undefined =
+          options.priorSnapshotsById?.get(key) ??
+          (typeof options.priorStarsById?.get(key) === 'number'
+            ? { stars: options.priorStarsById.get(key) as number }
+            : undefined);
         const delta = estimateStarDelta24h(
           repo,
           job.source,
           0,
-          options.priorStarsById,
-          referenceDateMs,
+          referenceDate ?? referenceDateMs,
+          priorSnapshot,
         );
         upsert(mapApiRepo(repo, stacks, job.source, delta, job.hintStack));
       }

@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）游戏 &amp; 创意频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>游戏 &amp; 创意 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/fun-game.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>react-bits · The largest open-source library of animated…</title>
+      <link>https://github.com/DavidHDev/react-bits</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:DavidHDev/react-bits</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>DavidHDev/react-bits: The largest open-source library of animated, interactive, and customizable React &amp; Next.js components for building standout web products and experiences.…
+★ 56777 (+397/24h) | JavaScript | 今日 +397 ★ · JavaScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/DavidHDev/react-bits</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" alt="react-bits · The largest open-source library of animated…" /></p>
+<h3>react-bits · The largest open-source library of animated…</h3>
+<p>The largest open-source library of animated, interactive, and customizable React &amp; Next.js components for building standout web products and experiences.…</p>
+<ul><li>今日 +397 ★</li><li>JavaScript</li><li>Other 协议</li></ul>
+<p>★ 56777 (+397/24h) · JavaScript · Other · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/DavidHDev/react-bits">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/DavidHDev/react-bits">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>ACE-Music-V1-Flash · ACE Music V1 Flash: text to whole songs…</title>
+      <link>https://github.com/ACE-Music/ACE-Music-V1-Flash</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ACE-Music/ACE-Music-V1-Flash</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>ACE-Music/ACE-Music-V1-Flash: ACE Music V1 Flash: text to whole songs on your own computer, streamed faster than they play. A looped 2B language model, a DiT and an audio decoder for MLX…
+★ 9212 (+343/24h) | JavaScript | 今日 +343 ★ · JavaScript · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ACE-Music/ACE-Music-V1-Flash</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/ACE-Music/ACE-Music-V1-Flash/main/docs/images/overview.png" alt="ACE-Music-V1-Flash · ACE Music V1 Flash: text to whole songs…" /></p>
+<h3>ACE-Music-V1-Flash · ACE Music V1 Flash: text to whole songs…</h3>
+<p>ACE Music V1 Flash: text to whole songs on your own computer, streamed faster than they play. A looped 2B language model, a DiT and an audio decoder for MLX…</p>
+<ul><li>今日 +343 ★</li><li>JavaScript</li><li>Apache-2.0 协议</li></ul>
+<p>★ 9212 (+343/24h) · JavaScript · Apache-2.0 · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/ACE-Music/ACE-Music-V1-Flash">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ACE-Music/ACE-Music-V1-Flash">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/ACE-Music/ACE-Music-V1-Flash/main/docs/images/overview.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/ACE-Music/ACE-Music-V1-Flash/main/docs/images/overview.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>wet-pixels · Pixel art, solved. With dynamic lighting. An AI…</title>
+      <link>https://github.com/DeadInternetStudios/wet-pixels</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:DeadInternetStudios/wet-pixels</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>DeadInternetStudios/wet-pixels: Pixel art, solved. With dynamic lighting. An AI agent skill and Python toolkit for any game engine, with real-time 3D lighting and weather in Godot.
+★ 5347 (+1342/24h) | Python | 今日 +1342 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/DeadInternetStudios/wet-pixels</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" alt="wet-pixels · Pixel art, solved. With dynamic lighting. An AI…" /></p>
+<h3>wet-pixels · Pixel art, solved. With dynamic lighting. An AI…</h3>
+<p>Pixel art, solved. With dynamic lighting. An AI agent skill and Python toolkit for any game engine, with real-time 3D lighting and weather in Godot.</p>
+<ul><li>今日 +1342 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 5347 (+1342/24h) · Python · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/DeadInternetStudios/wet-pixels">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/DeadInternetStudios/wet-pixels">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>VoxCPM · VoxCPM2: Tokenizer-Free TTS for Multilingual Speech…</title>
+      <link>https://github.com/OpenBMB/VoxCPM</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:OpenBMB/VoxCPM</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>OpenBMB/VoxCPM: VoxCPM2: Tokenizer-Free TTS for Multilingual Speech Generation, Creative Voice Design, and True-to-Life Cloning
+★ 46800 (+123/24h) | Python | 今日 +495 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/VoxCPM</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/OpenBMB/VoxCPM/main/assets/voxcpm2_model.png" alt="VoxCPM · VoxCPM2: Tokenizer-Free TTS for Multilingual Speech…" /></p>
+<h3>VoxCPM · VoxCPM2: Tokenizer-Free TTS for Multilingual Speech…</h3>
+<p>VoxCPM2: Tokenizer-Free TTS for Multilingual Speech Generation, Creative Voice Design, and True-to-Life Cloning</p>
+<ul><li>今日 +495 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 46800 (+123/24h) · Python · Apache-2.0 · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/OpenBMB/VoxCPM">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/VoxCPM">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/OpenBMB/VoxCPM/main/assets/voxcpm2_model.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/OpenBMB/VoxCPM/main/assets/voxcpm2_model.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>raea · Render Anything Engine: tell your AI what to make.…</title>
+      <link>https://github.com/shinyobjectz/raea</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:shinyobjectz/raea</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>shinyobjectz/raea: Render Anything Engine: tell your AI what to make. Videos, motion graphics, 3D and games in TypeScript, with Solid and Three.js, rendered on your own GPU.…
+★ 10349 (+508/24h) | TypeScript | 今日 +508 ★ · TypeScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/shinyobjectz/raea</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" alt="raea · Render Anything Engine: tell your AI what to make.…" /></p>
+<h3>raea · Render Anything Engine: tell your AI what to make.…</h3>
+<p>Render Anything Engine: tell your AI what to make. Videos, motion graphics, 3D and games in TypeScript, with Solid and Three.js, rendered on your own GPU.…</p>
+<ul><li>今日 +508 ★</li><li>TypeScript</li><li>Other 协议</li></ul>
+<p>★ 10349 (+508/24h) · TypeScript · Other · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/shinyobjectz/raea">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/shinyobjectz/raea">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>agent-sprite-forge · Agent skills that make 2D game assets…</title>
+      <link>https://github.com/0x0funky/agent-sprite-forge</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:0x0funky/agent-sprite-forge</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>0x0funky/agent-sprite-forge: Agent skills that make 2D game assets: pixel art characters, spritesheets, character animation, tilemaps, effects and whole games you can play in the browser.…
+★ 16751 (+1325/24h) | Python | 今日 +1325 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/0x0funky/agent-sprite-forge</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" alt="agent-sprite-forge · Agent skills that make 2D game assets…" /></p>
+<h3>agent-sprite-forge · Agent skills that make 2D game assets…</h3>
+<p>Agent skills that make 2D game assets: pixel art characters, spritesheets, character animation, tilemaps, effects and whole games you can play in the browser.…</p>
+<ul><li>今日 +1325 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 16751 (+1325/24h) · Python · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/0x0funky/agent-sprite-forge">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/0x0funky/agent-sprite-forge">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…</title>
+      <link>https://github.com/wrong-nebula/sculta</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:wrong-nebula/sculta</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>wrong-nebula/sculta: A 1.2 MB pure-Rust 3D modeling engine for AI agents, an independent alternative to headless Blender: B-rep modeling, CLI, and MCP server
+★ 42607 (+87/24h) | Rust | 今日 +351 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/wrong-nebula/sculta</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" alt="sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…" /></p>
+<h3>sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…</h3>
+<p>A 1.2 MB pure-Rust 3D modeling engine for AI agents, an independent alternative to headless Blender: B-rep modeling, CLI, and MCP server</p>
+<ul><li>今日 +351 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 42607 (+87/24h) · Rust · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/wrong-nebula/sculta">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/wrong-nebula/sculta">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>GDevelop · 🎮 Open-source, cross-platform 2D/3D/multiplayer…</title>
+      <link>https://github.com/4ian/GDevelop</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:4ian/GDevelop</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>4ian/GDevelop: 🎮 Open-source, cross-platform 2D/3D/multiplayer game engine designed for everyone.
+★ 30888 (+50/24h) | JavaScript | 今日 +50 ★ · JavaScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/4ian/GDevelop</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/4ian/GDevelop/master/newIDE/GDevelop%20screenshot.png" alt="GDevelop · 🎮 Open-source, cross-platform 2D/3D/multiplayer…" /></p>
+<h3>GDevelop · 🎮 Open-source, cross-platform 2D/3D/multiplayer…</h3>
+<p>🎮 Open-source, cross-platform 2D/3D/multiplayer game engine designed for everyone.</p>
+<ul><li>今日 +50 ★</li><li>JavaScript</li><li>Other 协议</li></ul>
+<p>★ 30888 (+50/24h) · JavaScript · Other · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/4ian/GDevelop">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/4ian/GDevelop">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/4ian/GDevelop/master/newIDE/GDevelop%20screenshot.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/4ian/GDevelop/master/newIDE/GDevelop%20screenshot.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>anime-pilot · An anime character built from code in Clay Engine</title>
+      <link>https://github.com/andrewtdiz/anime-pilot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:andrewtdiz/anime-pilot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>andrewtdiz/anime-pilot: An anime character built from code in Clay Engine
+★ 1369 (+50/24h) | TypeScript | 今日 +100 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/andrewtdiz/anime-pilot</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" alt="anime-pilot · An anime character built from code in Clay Engine" /></p>
+<h3>anime-pilot · An anime character built from code in Clay Engine</h3>
+<p>An anime character built from code in Clay Engine</p>
+<ul><li>今日 +100 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 1369 (+50/24h) · TypeScript · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/andrewtdiz/anime-pilot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/andrewtdiz/anime-pilot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>nobody · A man who does not exist, drawn live in your browser.…</title>
+      <link>https://github.com/EddizEge/nobody</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:EddizEge/nobody</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>EddizEge/nobody: A man who does not exist, drawn live in your browser. Pull his cheek, splash him, make it snow, or drag him from 8 to 90. TypeScript, WebGPU and Web Audio: no…
+★ 1303 (+51/24h) | TypeScript | 今日 +51 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/EddizEge/nobody</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" alt="nobody · A man who does not exist, drawn live in your browser.…" /></p>
+<h3>nobody · A man who does not exist, drawn live in your browser.…</h3>
+<p>A man who does not exist, drawn live in your browser. Pull his cheek, splash him, make it snow, or drag him from 8 to 90. TypeScript, WebGPU and Web Audio: no…</p>
+<ul><li>今日 +51 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 1303 (+51/24h) · TypeScript · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/EddizEge/nobody">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/EddizEge/nobody">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>raylib · A simple and easy-to-use library to enjoy videogames…</title>
+      <link>https://github.com/raysan5/raylib</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:raysan5/raylib</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>raysan5/raylib: A simple and easy-to-use library to enjoy videogames programming
+★ 36231 (+28/24h) | C | 今日 +28 ★ · C · Zlib 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/raysan5/raylib</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/13836499/1dc18e80-7656-11e9-8af8-6f2d727fc792" alt="raylib · A simple and easy-to-use library to enjoy videogames…" /></p>
+<h3>raylib · A simple and easy-to-use library to enjoy videogames…</h3>
+<p>A simple and easy-to-use library to enjoy videogames programming</p>
+<ul><li>今日 +28 ★</li><li>C</li><li>Zlib 协议</li></ul>
+<p>★ 36231 (+28/24h) · C · Zlib · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/raysan5/raylib">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/raysan5/raylib">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/13836499/1dc18e80-7656-11e9-8af8-6f2d727fc792" medium="image" />
+    </item>
+    <item>
+      <title>linkedin-skills: Claude skills for LinkedIn. 12 Claude Code and Codex ski…</title>
+      <link>https://github.com/sergebulaev/linkedin-skills</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:sergebulaev/linkedin-skills</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>sergebulaev/linkedin-skills: Claude skills for LinkedIn. 12 Claude Code and Codex skills that write human-sounding LinkedIn posts, craft comments that get noticed, analyze your feed, and build a publishing cadence, all from your terminal. Content engineering by Creative Content Crafts. MIT.
+★ 8127 (+10/24h) | Python | Python 实现 · 今日新增 675 Stars · #agent-skill
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/sergebulaev/linkedin-skills</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" alt="linkedin-skills: Claude skills for LinkedIn. 12 Claude Code and Codex ski…" /></p>
+<h3>linkedin-skills: Claude skills for LinkedIn. 12 Claude Code and Codex ski…</h3>
+<p>Claude skills for LinkedIn. 12 Claude Code and Codex skills that write human-sounding LinkedIn posts, craft comments that get noticed, analyze your feed, and build a publishing cadence, all from your terminal. Content engineering by Creative Content Crafts. MIT.</p>
+<ul><li>Python 实现</li><li>今日新增 675 Stars</li><li>#agent-skill</li></ul>
+<p>★ 8127 (+10/24h) · Python · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/sergebulaev/linkedin-skills">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/sergebulaev/linkedin-skills">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>Babylon.js · Babylon.js is a powerful, beautiful, simple, and…</title>
+      <link>https://github.com/BabylonJS/Babylon.js</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:BabylonJS/Babylon.js</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>BabylonJS/Babylon.js: Babylon.js is a powerful, beautiful, simple, and open game and rendering engine packed into a friendly JavaScript framework.
+★ 26938 (+22/24h) | TypeScript | 今日 +22 ★ · TypeScript · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/BabylonJS/Babylon.js</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/11007313/03147e80-4379-11ea-80b8-58c66da0bf29" alt="Babylon.js · Babylon.js is a powerful, beautiful, simple, and…" /></p>
+<h3>Babylon.js · Babylon.js is a powerful, beautiful, simple, and…</h3>
+<p>Babylon.js is a powerful, beautiful, simple, and open game and rendering engine packed into a friendly JavaScript framework.</p>
+<ul><li>今日 +22 ★</li><li>TypeScript</li><li>Apache-2.0 协议</li></ul>
+<p>★ 26938 (+22/24h) · TypeScript · Apache-2.0 · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/BabylonJS/Babylon.js">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/BabylonJS/Babylon.js">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/11007313/03147e80-4379-11ea-80b8-58c66da0bf29" medium="image" />
+    </item>
+    <item>
+      <title>libgdx · Desktop/Android/HTML5/iOS Java game development…</title>
+      <link>https://github.com/libgdx/libgdx</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:libgdx/libgdx</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>libgdx/libgdx: Desktop/Android/HTML5/iOS Java game development framework
+★ 25714 (+7/24h) | Java | 今日 +7 ★ · Java · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/libgdx/libgdx</description>
+      <content:encoded><![CDATA[<p><img src="https://libgdx.com/assets/images/index_showcase/game0.png" alt="libgdx · Desktop/Android/HTML5/iOS Java game development…" /></p>
+<h3>libgdx · Desktop/Android/HTML5/iOS Java game development…</h3>
+<p>Desktop/Android/HTML5/iOS Java game development framework</p>
+<ul><li>今日 +7 ★</li><li>Java</li><li>Apache-2.0 协议</li></ul>
+<p>★ 25714 (+7/24h) · Java · Apache-2.0 · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/libgdx/libgdx">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/libgdx/libgdx">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://libgdx.com/assets/images/index_showcase/game0.png" medium="image" />
+      <enclosure url="https://libgdx.com/assets/images/index_showcase/game0.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>godot · Godot Engine – Multi-platform 2D and 3D game engine</title>
+      <link>https://github.com/godotengine/godot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:godotengine/godot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>godotengine/godot: Godot Engine – Multi-platform 2D and 3D game engine
+★ 123182 | C++ | C++ · MIT 协议 · #game-development
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/godotengine/godot</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/godotengine/godot-design/master/screenshots/editor_tps_demo_1920x1080.jpg" alt="godot · Godot Engine – Multi-platform 2D and 3D game engine" /></p>
+<h3>godot · Godot Engine – Multi-platform 2D and 3D game engine</h3>
+<p>Godot Engine – Multi-platform 2D and 3D game engine</p>
+<ul><li>C++</li><li>MIT 协议</li><li>#game-development</li></ul>
+<p>★ 123182 · C++ · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/godotengine/godot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/godotengine/godot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/godotengine/godot-design/master/screenshots/editor_tps_demo_1920x1080.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/godotengine/godot-design/master/screenshots/editor_tps_demo_1920x1080.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>imgui · Dear ImGui: Bloat-free Graphical User interface for…</title>
+      <link>https://github.com/ocornut/imgui</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ocornut/imgui</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>ocornut/imgui: Dear ImGui: Bloat-free Graphical User interface for C++ with minimal dependencies
+★ 77682 | C++ | C++ · MIT 协议 · #api
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ocornut/imgui</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/6c76658c-302f-403b-af26-d517e2bfb0d4" alt="imgui · Dear ImGui: Bloat-free Graphical User interface for…" /></p>
+<h3>imgui · Dear ImGui: Bloat-free Graphical User interface for…</h3>
+<p>Dear ImGui: Bloat-free Graphical User interface for C++ with minimal dependencies</p>
+<ul><li>C++</li><li>MIT 协议</li><li>#api</li></ul>
+<p>★ 77682 · C++ · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/ocornut/imgui">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ocornut/imgui">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/6c76658c-302f-403b-af26-d517e2bfb0d4" medium="image" />
+    </item>
+    <item>
+      <title>pixijs · The HTML5 Creation Engine: Create beautiful games…</title>
+      <link>https://github.com/pixijs/pixijs</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:pixijs/pixijs</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>pixijs/pixijs: The HTML5 Creation Engine: Create beautiful games, apps and interactive digital content with the fastest WebGPU/WebGL engine.
+★ 49392 | TypeScript | TypeScript · MIT 协议 · #canvas
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/pixijs/pixijs</description>
+      <content:encoded><![CDATA[<p><img src="https://pixijs.io/create-pixi/img/demo.gif" alt="pixijs · The HTML5 Creation Engine: Create beautiful games…" /></p>
+<h3>pixijs · The HTML5 Creation Engine: Create beautiful games…</h3>
+<p>The HTML5 Creation Engine: Create beautiful games, apps and interactive digital content with the fastest WebGPU/WebGL engine.</p>
+<ul><li>TypeScript</li><li>MIT 协议</li><li>#canvas</li></ul>
+<p>★ 49392 · TypeScript · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/pixijs/pixijs">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/pixijs/pixijs">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://pixijs.io/create-pixi/img/demo.gif" medium="image" />
+      <enclosure url="https://pixijs.io/create-pixi/img/demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>bevy · A refreshingly simple data-driven game engine built in…</title>
+      <link>https://github.com/bevyengine/bevy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:bevyengine/bevy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>bevyengine/bevy: A refreshingly simple data-driven game engine built in Rust
+★ 50998 | Rust | Rust · Apache-2.0 协议 · #bevy
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/bevyengine/bevy</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/234798675/18016580-dab2-11ea-9864-452f7149499c" alt="bevy · A refreshingly simple data-driven game engine built in…" /></p>
+<h3>bevy · A refreshingly simple data-driven game engine built in…</h3>
+<p>A refreshingly simple data-driven game engine built in Rust</p>
+<ul><li>Rust</li><li>Apache-2.0 协议</li><li>#bevy</li></ul>
+<p>★ 50998 · Rust · Apache-2.0 · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/bevyengine/bevy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/bevyengine/bevy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/234798675/18016580-dab2-11ea-9864-452f7149499c" medium="image" />
+    </item>
+  </channel>
+</rss>

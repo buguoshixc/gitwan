@@ -1,0 +1,400 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）Rust / 系统频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>Rust / 系统 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/rust-sys.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>blood · A stupidly fast language for building anything.</title>
+      <link>https://github.com/anomalyco/blood</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anomalyco/blood</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/blood: A stupidly fast language for building anything.
+★ 36005 (+3224/24h) | C | 今日 +3224 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/blood</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" alt="blood · A stupidly fast language for building anything." /></p>
+<h3>blood · A stupidly fast language for building anything.</h3>
+<p>A stupidly fast language for building anything.</p>
+<ul><li>今日 +3224 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 36005 (+3224/24h) · C · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/blood">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/blood">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>smooth · A bar, home panel, Start and window switcher for…</title>
+      <link>https://github.com/fursonek/smooth</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:fursonek/smooth</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>fursonek/smooth: A bar, home panel, Start and window switcher for Windows 11, written in Rust
+★ 15530 (+1244/24h) | Rust | 今日 +1244 ★ · Rust · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/fursonek/smooth</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/fursonek/smooth/main/docs/images/dark.jpg" alt="smooth · A bar, home panel, Start and window switcher for…" /></p>
+<h3>smooth · A bar, home panel, Start and window switcher for…</h3>
+<p>A bar, home panel, Start and window switcher for Windows 11, written in Rust</p>
+<ul><li>今日 +1244 ★</li><li>Rust</li><li>GPL-3.0 协议</li></ul>
+<p>★ 15530 (+1244/24h) · Rust · GPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/fursonek/smooth">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/fursonek/smooth">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/fursonek/smooth/main/docs/images/dark.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/fursonek/smooth/main/docs/images/dark.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>nv-uefi-unlocker · UEFI pre-driver NVIDIA GPU unlocker…</title>
+      <link>https://github.com/physicsdolphin/nv-uefi-unlocker</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:physicsdolphin/nv-uefi-unlocker</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>physicsdolphin/nv-uefi-unlocker: UEFI pre-driver NVIDIA GPU unlocker ( SS+rebar+GPC/TPC etc.) for Windows Linux Hackintosh and all EFI-bootable system (Rust): SEC2 scrubber - FWSEC/WPR2…
+★ 9735 (+1564/24h) | Rust | 今日 +1564 ★ · Rust · GPL-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/physicsdolphin/nv-uefi-unlocker</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/physicsdolphin/nv-uefi-unlocker/main/docs/tools/unlock-capability.png" alt="nv-uefi-unlocker · UEFI pre-driver NVIDIA GPU unlocker…" /></p>
+<h3>nv-uefi-unlocker · UEFI pre-driver NVIDIA GPU unlocker…</h3>
+<p>UEFI pre-driver NVIDIA GPU unlocker ( SS+rebar+GPC/TPC etc.) for Windows Linux Hackintosh and all EFI-bootable system (Rust): SEC2 scrubber - FWSEC/WPR2…</p>
+<ul><li>今日 +1564 ★</li><li>Rust</li><li>GPL-2.0 协议</li></ul>
+<p>★ 9735 (+1564/24h) · Rust · GPL-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/physicsdolphin/nv-uefi-unlocker">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/physicsdolphin/nv-uefi-unlocker">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/physicsdolphin/nv-uefi-unlocker/main/docs/tools/unlock-capability.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/physicsdolphin/nv-uefi-unlocker/main/docs/tools/unlock-capability.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…</title>
+      <link>https://github.com/wrong-nebula/sculta</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:wrong-nebula/sculta</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>wrong-nebula/sculta: A 1.2 MB pure-Rust 3D modeling engine for AI agents, an independent alternative to headless Blender: B-rep modeling, CLI, and MCP server
+★ 43716 (+577/24h) | Rust | 今日 +577 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/wrong-nebula/sculta</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" alt="sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…" /></p>
+<h3>sculta · A 1.2 MB pure-Rust 3D modeling engine for AI agents…</h3>
+<p>A 1.2 MB pure-Rust 3D modeling engine for AI agents, an independent alternative to headless Blender: B-rep modeling, CLI, and MCP server</p>
+<ul><li>今日 +577 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 43716 (+577/24h) · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/wrong-nebula/sculta">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/wrong-nebula/sculta">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/wrong-nebula/sculta/main/assets/readme_quad_views.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>PocketNT · Run Windows programs on Android without a virtual…</title>
+      <link>https://github.com/everettjf/PocketNT</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:everettjf/PocketNT</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>everettjf/PocketNT: Run Windows programs on Android without a virtual machine: ARM64 natively, x64 and 32-bit x86 with Windows&apos; own translator. A user-mode NT kernel.
+★ 4423 (+488/24h) | C++ | 今日 +977 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" alt="PocketNT · Run Windows programs on Android without a virtual…" /></p>
+<h3>PocketNT · Run Windows programs on Android without a virtual…</h3>
+<p>Run Windows programs on Android without a virtual machine: ARM64 natively, x64 and 32-bit x86 with Windows&apos; own translator. A user-mode NT kernel.</p>
+<ul><li>今日 +977 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 4423 (+488/24h) · C++ · GPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/everettjf/PocketNT">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>switchblade · A native keyboard launcher for macOS, Windows…</title>
+      <link>https://github.com/anomalyco/switchblade</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anomalyco/switchblade</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/switchblade: A native keyboard launcher for macOS, Windows, and Linux, written in Blood.
+★ 1429 (+307/24h) | C | 今日 +307 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/switchblade</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" alt="switchblade · A native keyboard launcher for macOS, Windows…" /></p>
+<h3>switchblade · A native keyboard launcher for macOS, Windows…</h3>
+<p>A native keyboard launcher for macOS, Windows, and Linux, written in Blood.</p>
+<ul><li>今日 +307 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 1429 (+307/24h) · C · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/switchblade">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/switchblade">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>bloodshot · A code-first film studio written in Blood</title>
+      <link>https://github.com/anomalyco/bloodshot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anomalyco/bloodshot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/bloodshot: A code-first film studio written in Blood
+★ 9193 (+664/24h) | C | 今日 +664 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/bloodshot</description>
+      <content:encoded><![CDATA[<h3>bloodshot · A code-first film studio written in Blood</h3>
+<p>A code-first film studio written in Blood</p>
+<ul><li>今日 +664 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 9193 (+664/24h) · C · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/bloodshot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/bloodshot">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>rattle · Rust 开源项目</title>
+      <link>https://github.com/anthropics/rattle</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anthropics/rattle</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anthropics/rattle: rattle · Rust 开源项目
+★ 34868 (+121/24h) | Rust | 今日 +121 ★ · Rust · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anthropics/rattle</description>
+      <content:encoded><![CDATA[<h3>rattle · Rust 开源项目</h3>
+<p>rattle · Rust 开源项目</p>
+<ul><li>今日 +121 ★</li><li>Rust</li><li>Apache-2.0 协议</li></ul>
+<p>★ 34868 (+121/24h) · Rust · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/anthropics/rattle">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anthropics/rattle">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>or-tools · Google&apos;s Operations Research tools:</title>
+      <link>https://github.com/google/or-tools</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:google/or-tools</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>google/or-tools: Google&apos;s Operations Research tools:
+★ 17049 (+164/24h) | C++ | 今日 +328 ★ · C++ · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/google/or-tools</description>
+      <content:encoded><![CDATA[<h3>or-tools · Google&apos;s Operations Research tools:</h3>
+<p>Google&apos;s Operations Research tools:</p>
+<ul><li>今日 +328 ★</li><li>C++</li><li>Apache-2.0 协议</li></ul>
+<p>★ 17049 (+164/24h) · C++ · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/google/or-tools">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/google/or-tools">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>tailremote · The fastest remote desktop. 0.5 MB native host…</title>
+      <link>https://github.com/LewisOrton/tailremote</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:LewisOrton/tailremote</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>LewisOrton/tailremote: The fastest remote desktop. 0.5 MB native host (macOS · Windows · Linux), ultra-low-latency, butter smooth, over Tailscale &amp; LAN.
+★ 20556 (+56/24h) | C | 今日 +224 ★ · C · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/LewisOrton/tailremote</description>
+      <content:encoded><![CDATA[<h3>tailremote · The fastest remote desktop. 0.5 MB native host…</h3>
+<p>The fastest remote desktop. 0.5 MB native host (macOS · Windows · Linux), ultra-low-latency, butter smooth, over Tailscale &amp; LAN.</p>
+<ul><li>今日 +224 ★</li><li>C</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 20556 (+56/24h) · C · AGPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/LewisOrton/tailremote">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/LewisOrton/tailremote">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…</title>
+      <link>https://github.com/AliSharjeell/BUADive</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AliSharjeell/BUADive</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>AliSharjeell/BUADive: Ultra Fast Computer Use Agent Built in Rust. Speak while it works. Change your mind mid task
+★ 1319 (+51/24h) | Rust | 今日 +207 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AliSharjeell/BUADive</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" alt="BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…" /></p>
+<h3>BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…</h3>
+<p>Ultra Fast Computer Use Agent Built in Rust. Speak while it works. Change your mind mid task</p>
+<ul><li>今日 +207 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 1319 (+51/24h) · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/AliSharjeell/BUADive">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AliSharjeell/BUADive">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>sniffnet · Comfortably monitor your network traffic 🕵️‍♂️</title>
+      <link>https://github.com/GyulyVGC/sniffnet</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:GyulyVGC/sniffnet</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>GyulyVGC/sniffnet: Comfortably monitor your network traffic 🕵️‍♂️
+★ 44556 (+34/24h) | Rust | 今日 +34 ★ · Rust · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/GyulyVGC/sniffnet</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/GyulyVGC/sniffnet/main/resources/repository/hr.png" alt="sniffnet · Comfortably monitor your network traffic 🕵️‍♂️" /></p>
+<h3>sniffnet · Comfortably monitor your network traffic 🕵️‍♂️</h3>
+<p>Comfortably monitor your network traffic 🕵️‍♂️</p>
+<ul><li>今日 +34 ★</li><li>Rust</li><li>Apache-2.0 协议</li></ul>
+<p>★ 44556 (+34/24h) · Rust · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/GyulyVGC/sniffnet">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/GyulyVGC/sniffnet">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/GyulyVGC/sniffnet/main/resources/repository/hr.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/GyulyVGC/sniffnet/main/resources/repository/hr.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>opencode · The open source coding agent.</title>
+      <link>https://github.com/anomalyco/opencode</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anomalyco/opencode</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/opencode: The open source coding agent.
+★ 237678 | Rust | Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/opencode</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/public/v1/docs/assets/lander/screenshot.png" alt="opencode · The open source coding agent." /></p>
+<h3>opencode · The open source coding agent.</h3>
+<p>The open source coding agent.</p>
+<ul><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 237678 · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/opencode">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/opencode">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/public/v1/docs/assets/lander/screenshot.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/public/v1/docs/assets/lander/screenshot.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>claw-code · An agent-managed museum exhibit, built in Rust…</title>
+      <link>https://github.com/ultraworkers/claw-code</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ultraworkers/claw-code</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>ultraworkers/claw-code: An agent-managed museum exhibit, built in Rust with Gajae-Code / LazyCodex — developed and maintained with no human intervention.
+★ 194016 | Rust | Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ultraworkers/claw-code</description>
+      <content:encoded><![CDATA[<p><img src="https://star-history.dera.page/svg?repos=ultraworkers/claw-code&amp;type=Date" alt="claw-code · An agent-managed museum exhibit, built in Rust…" /></p>
+<h3>claw-code · An agent-managed museum exhibit, built in Rust…</h3>
+<p>An agent-managed museum exhibit, built in Rust with Gajae-Code / LazyCodex — developed and maintained with no human intervention.</p>
+<ul><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 194016 · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/ultraworkers/claw-code">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ultraworkers/claw-code">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://star-history.dera.page/svg?repos=ultraworkers/claw-code&amp;type=Date" medium="image" />
+    </item>
+    <item>
+      <title>clash-verge-rev · A modern GUI client based on Tauri, designed…</title>
+      <link>https://github.com/clash-verge-rev/clash-verge-rev</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:clash-verge-rev/clash-verge-rev</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>clash-verge-rev/clash-verge-rev: A modern GUI client based on Tauri, designed to run in Windows, macOS and Linux for tailored proxy experience
+★ 168797 | Rust | Rust · GPL-3.0 协议 · #clash
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/clash-verge-rev/clash-verge-rev</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/clash-verge-rev/clash-verge-rev/dev/docs/preview_dark.png" alt="clash-verge-rev · A modern GUI client based on Tauri, designed…" /></p>
+<h3>clash-verge-rev · A modern GUI client based on Tauri, designed…</h3>
+<p>A modern GUI client based on Tauri, designed to run in Windows, macOS and Linux for tailored proxy experience</p>
+<ul><li>Rust</li><li>GPL-3.0 协议</li><li>#clash</li></ul>
+<p>★ 168797 · Rust · GPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/clash-verge-rev/clash-verge-rev">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/clash-verge-rev/clash-verge-rev">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/clash-verge-rev/clash-verge-rev/dev/docs/preview_dark.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/clash-verge-rev/clash-verge-rev/dev/docs/preview_dark.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>codex · Coding agent that runs in your terminal</title>
+      <link>https://github.com/openai/codex</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:openai/codex</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>openai/codex: Coding agent that runs in your terminal
+★ 140614 | Rust | Rust · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/openai/codex</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/openai/codex/main/.github/codex-cli-splash.png" alt="codex · Coding agent that runs in your terminal" /></p>
+<h3>codex · Coding agent that runs in your terminal</h3>
+<p>Coding agent that runs in your terminal</p>
+<ul><li>Rust</li><li>Apache-2.0 协议</li></ul>
+<p>★ 140614 · Rust · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/openai/codex">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/openai/codex">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/openai/codex/main/.github/codex-cli-splash.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/openai/codex/main/.github/codex-cli-splash.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>zed: Code at the speed of thought – Zed is a high-performance…</title>
+      <link>https://github.com/zed-industries/zed</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:zed-industries/zed</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>zed-industries/zed: Code at the speed of thought – Zed is a high-performance, multiplayer code editor from the creators of Atom and Tree-sitter.
+★ 97719 | Rust | Rust 实现 · #gpui · #rust-lang
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/zed-industries/zed</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png" alt="zed: Code at the speed of thought – Zed is a high-performance…" /></p>
+<h3>zed: Code at the speed of thought – Zed is a high-performance…</h3>
+<p>Code at the speed of thought – Zed is a high-performance, multiplayer code editor from the creators of Atom and Tree-sitter.</p>
+<ul><li>Rust 实现</li><li>#gpui</li><li>#rust-lang</li></ul>
+<p>★ 97719 · Rust · Other · Rust / 系统</p>
+<p><a href="https://github.com/zed-industries/zed">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/zed-industries/zed">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>Argus · 现代 Windows 任务管理器 · A modern task manager for Windows…</title>
+      <link>https://github.com/Ray-lea/Argus</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:Ray-lea/Argus</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>Ray-lea/Argus: 现代 Windows 任务管理器 · A modern task manager for Windows, built with Rust and GPUI Kit.
+★ 44770 | Rust | Rust · AGPL-3.0 协议 · #gpui
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/Ray-lea/Argus</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/Ray-lea/Argus/main/docs/images/screenshot-light.png" alt="Argus · 现代 Windows 任务管理器 · A modern task manager for Windows…" /></p>
+<h3>Argus · 现代 Windows 任务管理器 · A modern task manager for Windows…</h3>
+<p>现代 Windows 任务管理器 · A modern task manager for Windows, built with Rust and GPUI Kit.</p>
+<ul><li>Rust</li><li>AGPL-3.0 协议</li><li>#gpui</li></ul>
+<p>★ 44770 · Rust · AGPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/Ray-lea/Argus">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/Ray-lea/Argus">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/Ray-lea/Argus/main/docs/images/screenshot-light.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/Ray-lea/Argus/main/docs/images/screenshot-light.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>ftlc · FTLC is a C and C++ compiler</title>
+      <link>https://github.com/rysana-os/ftlc</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:rysana-os/ftlc</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>rysana-os/ftlc: FTLC is a C and C++ compiler
+★ 2171 (+14/24h) | C++ | 今日 +59 ★ · C++ · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/rysana-os/ftlc</description>
+      <content:encoded><![CDATA[<h3>ftlc · FTLC is a C and C++ compiler</h3>
+<p>FTLC is a C and C++ compiler</p>
+<ul><li>今日 +59 ★</li><li>C++</li><li>Other 协议</li></ul>
+<p>★ 2171 (+14/24h) · C++ · Other · Rust / 系统</p>
+<p><a href="https://github.com/rysana-os/ftlc">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/rysana-os/ftlc">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>parcel · The batteries-included build tool for the web. 📦🚀</title>
+      <link>https://github.com/parcel-bundler/parcel</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:parcel-bundler/parcel</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>parcel-bundler/parcel: The batteries-included build tool for the web. 📦🚀
+★ 44036 | Rust | Rust · MIT 协议 · #assets
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/parcel-bundler/parcel</description>
+      <content:encoded><![CDATA[<p><img src="https://user-images.githubusercontent.com/19409/135924939-03845d0b-e7bb-414b-89b6-e627dfa9f614.png" alt="parcel · The batteries-included build tool for the web. 📦🚀" /></p>
+<h3>parcel · The batteries-included build tool for the web. 📦🚀</h3>
+<p>The batteries-included build tool for the web. 📦🚀</p>
+<ul><li>Rust</li><li>MIT 协议</li><li>#assets</li></ul>
+<p>★ 44036 · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/parcel-bundler/parcel">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/parcel-bundler/parcel">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://user-images.githubusercontent.com/19409/135924939-03845d0b-e7bb-414b-89b6-e627dfa9f614.png" medium="image" />
+      <enclosure url="https://user-images.githubusercontent.com/19409/135924939-03845d0b-e7bb-414b-89b6-e627dfa9f614.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>rust · Empowering everyone to build reliable and efficient…</title>
+      <link>https://github.com/rust-lang/rust</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:rust-lang/rust</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>rust-lang/rust: Empowering everyone to build reliable and efficient software.
+★ 122475 | Rust | Rust · Apache-2.0 协议 · #compiler
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/rust-lang/rust</description>
+      <content:encoded><![CDATA[<h3>rust · Empowering everyone to build reliable and efficient…</h3>
+<p>Empowering everyone to build reliable and efficient software.</p>
+<ul><li>Rust</li><li>Apache-2.0 协议</li><li>#compiler</li></ul>
+<p>★ 122475 · Rust · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/rust-lang/rust">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/rust-lang/rust">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>deno — A modern runtime for JavaScript and TypeScript.</title>
+      <link>https://github.com/denoland/deno</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:denoland/deno</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>denoland/deno: A modern runtime for JavaScript and TypeScript.
+★ 109110 | Rust | Rust 实现 · #deno · #javascript
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/denoland/deno</description>
+      <content:encoded><![CDATA[<h3>deno — A modern runtime for JavaScript and TypeScript.</h3>
+<p>A modern runtime for JavaScript and TypeScript.</p>
+<ul><li>Rust 实现</li><li>#deno</li><li>#javascript</li></ul>
+<p>★ 109110 · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/denoland/deno">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/denoland/deno">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>fuels-rs · Fuel Network Rust SDK</title>
+      <link>https://github.com/FuelLabs/fuels-rs</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:FuelLabs/fuels-rs</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>FuelLabs/fuels-rs: Fuel Network Rust SDK
+★ 42867 | Rust | Rust · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/FuelLabs/fuels-rs</description>
+      <content:encoded><![CDATA[<h3>fuels-rs · Fuel Network Rust SDK</h3>
+<p>Fuel Network Rust SDK</p>
+<ul><li>Rust</li><li>Apache-2.0 协议</li></ul>
+<p>★ 42867 · Rust · Apache-2.0 · Rust / 系统</p>
+<p><a href="https://github.com/FuelLabs/fuels-rs">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/FuelLabs/fuels-rs">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

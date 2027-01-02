@@ -1,0 +1,401 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）Flutter / 跨端频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>Flutter / 跨端 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/cross-platform.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>iDroid · Run unmodified iOS natively on Android, in an…</title>
+      <link>https://github.com/tiann/iDroid</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:tiann/iDroid</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>tiann/iDroid: Run unmodified iOS natively on Android, in an ordinary app. Also iPadOS, macOS, watchOS and tvOS. No root, no emulation.
+★ 25633 (+690/24h) | C++ | 今日 +690 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/tiann/iDroid</description>
+      <content:encoded><![CDATA[<p><img src="https://img.youtube.com/vi/Af5EwiU-crM/maxresdefault.jpg" alt="iDroid · Run unmodified iOS natively on Android, in an…" /></p>
+<h3>iDroid · Run unmodified iOS natively on Android, in an…</h3>
+<p>Run unmodified iOS natively on Android, in an ordinary app. Also iPadOS, macOS, watchOS and tvOS. No root, no emulation.</p>
+<ul><li>今日 +690 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 25633 (+690/24h) · C++ · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/tiann/iDroid">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/tiann/iDroid">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://img.youtube.com/vi/Af5EwiU-crM/maxresdefault.jpg" medium="image" />
+      <enclosure url="https://img.youtube.com/vi/Af5EwiU-crM/maxresdefault.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>tinydroid · An entire Android emulator in 50 MB of RAM. Runs…</title>
+      <link>https://github.com/zhinea/tinydroid</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:zhinea/tinydroid</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>zhinea/tinydroid: An entire Android emulator in 50 MB of RAM. Runs Android 11 apps in one process, without a virtual machine, on Windows, Linux and in the browser.
+★ 5472 (+1004/24h) | Rust | 今日 +1004 ★ · Rust · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/zhinea/tinydroid</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/1514605974/b9e1f55d-9206-46ee-a8dc-e9619262f5f4" alt="tinydroid · An entire Android emulator in 50 MB of RAM. Runs…" /></p>
+<h3>tinydroid · An entire Android emulator in 50 MB of RAM. Runs…</h3>
+<p>An entire Android emulator in 50 MB of RAM. Runs Android 11 apps in one process, without a virtual machine, on Windows, Linux and in the browser.</p>
+<ul><li>今日 +1004 ★</li><li>Rust</li><li>Other 协议</li></ul>
+<p>★ 5472 (+1004/24h) · Rust · Other · Flutter / 跨端</p>
+<p><a href="https://github.com/zhinea/tinydroid">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/zhinea/tinydroid">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/1514605974/b9e1f55d-9206-46ee-a8dc-e9619262f5f4" medium="image" />
+    </item>
+    <item>
+      <title>Droidmony · HarmonyOS as an ordinary app on arm64 Android…</title>
+      <link>https://github.com/NarYuki/Droidmony</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:NarYuki/Droidmony</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>NarYuki/Droidmony: HarmonyOS as an ordinary app on arm64 Android phones: no VM, no root
+★ 3657 (+346/24h) | Kotlin | 今日 +346 ★ · Kotlin · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NarYuki/Droidmony</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/1514814516/fbaace49-a1ca-45da-b2c4-624f87df5d69" alt="Droidmony · HarmonyOS as an ordinary app on arm64 Android…" /></p>
+<h3>Droidmony · HarmonyOS as an ordinary app on arm64 Android…</h3>
+<p>HarmonyOS as an ordinary app on arm64 Android phones: no VM, no root</p>
+<ul><li>今日 +346 ★</li><li>Kotlin</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 3657 (+346/24h) · Kotlin · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/NarYuki/Droidmony">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NarYuki/Droidmony">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/1514814516/fbaace49-a1ca-45da-b2c4-624f87df5d69" medium="image" />
+    </item>
+    <item>
+      <title>WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…</title>
+      <link>https://github.com/WindySha/WinDroid</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:WindySha/WinDroid</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>WindySha/WinDroid: Run unmodified Windows 10 Mobile (ARM64) natively on Android, inside an ordinary app. No root, no virtual machine.
+★ 1490 (+165/24h) | C++ | 今日 +165 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/WindySha/WinDroid</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" alt="WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…" /></p>
+<h3>WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…</h3>
+<p>Run unmodified Windows 10 Mobile (ARM64) natively on Android, inside an ordinary app. No root, no virtual machine.</p>
+<ul><li>今日 +165 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 1490 (+165/24h) · C++ · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/WindySha/WinDroid">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/WindySha/WinDroid">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>openGym · Open-source gym &amp; body-weight tracker, now in the…</title>
+      <link>https://github.com/DuarteSantos8/openGym</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:DuarteSantos8/openGym</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>DuarteSantos8/openGym: Open-source gym &amp; body-weight tracker, now in the App Store (iPhone + Apple Watch) and as an Android APK. Plan routines, log workouts, see which muscles are…
+★ 28523 (+149/24h) | JavaScript | 今日 +149 ★ · JavaScript · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/DuarteSantos8/openGym</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/DuarteSantos8/openGym/main/assets/readme/hero-light.png" alt="openGym · Open-source gym &amp; body-weight tracker, now in the…" /></p>
+<h3>openGym · Open-source gym &amp; body-weight tracker, now in the…</h3>
+<p>Open-source gym &amp; body-weight tracker, now in the App Store (iPhone + Apple Watch) and as an Android APK. Plan routines, log workouts, see which muscles are…</p>
+<ul><li>今日 +149 ★</li><li>JavaScript</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 28523 (+149/24h) · JavaScript · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/DuarteSantos8/openGym">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/DuarteSantos8/openGym">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/DuarteSantos8/openGym/main/assets/readme/hero-light.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/DuarteSantos8/openGym/main/assets/readme/hero-light.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>Handy · A free, open source, and extensible speech-to-text…</title>
+      <link>https://github.com/cjpais/Handy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:cjpais/Handy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>cjpais/Handy: A free, open source, and extensible speech-to-text application that works completely offline.
+★ 44569 (+91/24h) | Rust | 今日 +91 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/cjpais/Handy</description>
+      <content:encoded><![CDATA[<p><img src="https://www.raycast.com/mattiacolombomc/handy/install_button@2x.png?v=1.1" alt="Handy · A free, open source, and extensible speech-to-text…" /></p>
+<h3>Handy · A free, open source, and extensible speech-to-text…</h3>
+<p>A free, open source, and extensible speech-to-text application that works completely offline.</p>
+<ul><li>今日 +91 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 44569 (+91/24h) · Rust · MIT · Flutter / 跨端</p>
+<p><a href="https://github.com/cjpais/Handy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/cjpais/Handy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://www.raycast.com/mattiacolombomc/handy/install_button@2x.png?v=1.1" medium="image" />
+      <enclosure url="https://www.raycast.com/mattiacolombomc/handy/install_button@2x.png?v=1.1" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>gopeed · A fast, modern download manager for HTTP, BitTorrent…</title>
+      <link>https://github.com/GopeedLab/gopeed</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:GopeedLab/gopeed</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>GopeedLab/gopeed: A fast, modern download manager for HTTP, BitTorrent, Magnet, HlS(m3u8), FTP and ed2k. Cross-platform, built with Golang and Flutter.
+★ 30808 (+62/24h) | Go | 今日 +62 ★ · Go · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/GopeedLab/gopeed</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/GopeedLab/gopeed/main/_docs/img/ui-concept-en.webp" alt="gopeed · A fast, modern download manager for HTTP, BitTorrent…" /></p>
+<h3>gopeed · A fast, modern download manager for HTTP, BitTorrent…</h3>
+<p>A fast, modern download manager for HTTP, BitTorrent, Magnet, HlS(m3u8), FTP and ed2k. Cross-platform, built with Golang and Flutter.</p>
+<ul><li>今日 +62 ★</li><li>Go</li><li>GPL-3.0 协议</li></ul>
+<p>★ 30808 (+62/24h) · Go · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/GopeedLab/gopeed">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/GopeedLab/gopeed">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/GopeedLab/gopeed/main/_docs/img/ui-concept-en.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/GopeedLab/gopeed/main/_docs/img/ui-concept-en.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>lusor · Bring agents to mobile. Deploy real iPhones and…</title>
+      <link>https://github.com/lusor-ai/lusor</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:lusor-ai/lusor</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>lusor-ai/lusor: Bring agents to mobile. Deploy real iPhones and Android devices in the cloud at scale.
+★ 2736 (+57/24h) | TypeScript | 今日 +920 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/lusor-ai/lusor</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/lusor-ai/lusor/main/.github/assets/lusor-readme-header.png" alt="lusor · Bring agents to mobile. Deploy real iPhones and…" /></p>
+<h3>lusor · Bring agents to mobile. Deploy real iPhones and…</h3>
+<p>Bring agents to mobile. Deploy real iPhones and Android devices in the cloud at scale.</p>
+<ul><li>今日 +920 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 2736 (+57/24h) · TypeScript · MIT · Flutter / 跨端</p>
+<p><a href="https://github.com/lusor-ai/lusor">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/lusor-ai/lusor">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/lusor-ai/lusor/main/.github/assets/lusor-readme-header.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/lusor-ai/lusor/main/.github/assets/lusor-readme-header.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>super-productivity · A to-do list, time tracker and daily…</title>
+      <link>https://github.com/super-productivity/super-productivity</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:super-productivity/super-productivity</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>super-productivity/super-productivity: A to-do list, time tracker and daily planner for focused personal work. Private, offline-first and open source.
+★ 25111 (+31/24h) | TypeScript | 今日 +31 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/super-productivity/super-productivity</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/super-productivity/super-productivity/master/docs/screens/reel.gif" alt="super-productivity · A to-do list, time tracker and daily…" /></p>
+<h3>super-productivity · A to-do list, time tracker and daily…</h3>
+<p>A to-do list, time tracker and daily planner for focused personal work. Private, offline-first and open source.</p>
+<ul><li>今日 +31 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 25111 (+31/24h) · TypeScript · MIT · Flutter / 跨端</p>
+<p><a href="https://github.com/super-productivity/super-productivity">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/super-productivity/super-productivity">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/super-productivity/super-productivity/master/docs/screens/reel.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/super-productivity/super-productivity/master/docs/screens/reel.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>ente · 💚 End-to-end encrypted cloud for everything.</title>
+      <link>https://github.com/ente/ente</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ente/ente</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>ente/ente: 💚 End-to-end encrypted cloud for everything.
+★ 31534 (+19/24h) | Dart | 今日 +19 ★ · Dart · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ente/ente</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/ente/ente/main/.github/assets/ente-rocketship.png" alt="ente · 💚 End-to-end encrypted cloud for everything." /></p>
+<h3>ente · 💚 End-to-end encrypted cloud for everything.</h3>
+<p>💚 End-to-end encrypted cloud for everything.</p>
+<ul><li>今日 +19 ★</li><li>Dart</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 31534 (+19/24h) · Dart · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/ente/ente">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ente/ente">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/ente/ente/main/.github/assets/ente-rocketship.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/ente/ente/main/.github/assets/ente-rocketship.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>flutter · Flutter makes it easy and fast to build beautiful…</title>
+      <link>https://github.com/flutter/flutter</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:flutter/flutter</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>flutter/flutter: Flutter makes it easy and fast to build beautiful apps for mobile and beyond
+★ 181910 | Dart | Dart · BSD-3-Clause 协议 · #android
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/flutter/flutter</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/flutter/website/main/sites/docs/web/assets/images/docs/tools/android-studio/hot-reload.gif" alt="flutter · Flutter makes it easy and fast to build beautiful…" /></p>
+<h3>flutter · Flutter makes it easy and fast to build beautiful…</h3>
+<p>Flutter makes it easy and fast to build beautiful apps for mobile and beyond</p>
+<ul><li>Dart</li><li>BSD-3-Clause 协议</li><li>#android</li></ul>
+<p>★ 181910 · Dart · BSD-3-Clause · Flutter / 跨端</p>
+<p><a href="https://github.com/flutter/flutter">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/flutter/flutter">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/flutter/website/main/sites/docs/web/assets/images/docs/tools/android-studio/hot-reload.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/flutter/website/main/sites/docs/web/assets/images/docs/tools/android-studio/hot-reload.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>cat-cursor · Your Mac&apos;s pointer, replaced by an animated cat…</title>
+      <link>https://github.com/brocketdesign/cat-cursor</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:brocketdesign/cat-cursor</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>brocketdesign/cat-cursor: Your Mac&apos;s pointer, replaced by an animated cat (or fox, or bunny). Make your own style.
+★ 1747 (+8/24h) | Swift | 今日 +33 ★ · Swift · #cat
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/brocketdesign/cat-cursor</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/brocketdesign/cat-cursor/main/docs/demo.gif" alt="cat-cursor · Your Mac&apos;s pointer, replaced by an animated cat…" /></p>
+<h3>cat-cursor · Your Mac&apos;s pointer, replaced by an animated cat…</h3>
+<p>Your Mac&apos;s pointer, replaced by an animated cat (or fox, or bunny). Make your own style.</p>
+<ul><li>今日 +33 ★</li><li>Swift</li><li>#cat</li></ul>
+<p>★ 1747 (+8/24h) · Swift · Flutter / 跨端</p>
+<p><a href="https://github.com/brocketdesign/cat-cursor">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/brocketdesign/cat-cursor">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/brocketdesign/cat-cursor/main/docs/demo.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/brocketdesign/cat-cursor/main/docs/demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>dsh-Go: dsh-go — DeepSeek Harness Claude Code Codex Antigravity等…</title>
+      <link>https://github.com/ccch1mneyyy/dsh-Go</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ccch1mneyyy/dsh-Go</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>ccch1mneyyy/dsh-Go: dsh-go — DeepSeek Harness Claude Code Codex Antigravity等Agent装进口袋：手机本机运行，也能遥控你的电脑。
+★ 81925 | Dart | Dart 实现 · #ai-agent · #android
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ccch1mneyyy/dsh-Go</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/pet-deepy-typing-en-light.gif" alt="dsh-Go: dsh-go — DeepSeek Harness Claude Code Codex Antigravity等…" /></p>
+<h3>dsh-Go: dsh-go — DeepSeek Harness Claude Code Codex Antigravity等…</h3>
+<p>dsh-go — DeepSeek Harness Claude Code Codex Antigravity等Agent装进口袋：手机本机运行，也能遥控你的电脑。</p>
+<ul><li>Dart 实现</li><li>#ai-agent</li><li>#android</li></ul>
+<p>★ 81925 · Dart · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/ccch1mneyyy/dsh-Go">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ccch1mneyyy/dsh-Go">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/pet-deepy-typing-en-light.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/pet-deepy-typing-en-light.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>rustdesk · An open-source remote desktop application designed…</title>
+      <link>https://github.com/rustdesk/rustdesk</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:rustdesk/rustdesk</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>rustdesk/rustdesk: An open-source remote desktop application designed for self-hosting, as an alternative to TeamViewer.
+★ 138471 | Rust | Rust · AGPL-3.0 协议 · #android
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/rustdesk/rustdesk</description>
+      <content:encoded><![CDATA[<p><img src="https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png" alt="rustdesk · An open-source remote desktop application designed…" /></p>
+<h3>rustdesk · An open-source remote desktop application designed…</h3>
+<p>An open-source remote desktop application designed for self-hosting, as an alternative to TeamViewer.</p>
+<ul><li>Rust</li><li>AGPL-3.0 协议</li><li>#android</li></ul>
+<p>★ 138471 · Rust · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/rustdesk/rustdesk">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/rustdesk/rustdesk">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png" medium="image" />
+      <enclosure url="https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>immich · High performance self-hosted photo and video…</title>
+      <link>https://github.com/immich-app/immich</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:immich-app/immich</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>immich-app/immich: High performance self-hosted photo and video management solution.
+★ 124765 | TypeScript | TypeScript · AGPL-3.0 协议 · #backup-tool
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/immich-app/immich</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/immich-app/immich/main/design/immich-screenshots.png" alt="immich · High performance self-hosted photo and video…" /></p>
+<h3>immich · High performance self-hosted photo and video…</h3>
+<p>High performance self-hosted photo and video management solution.</p>
+<ul><li>TypeScript</li><li>AGPL-3.0 协议</li><li>#backup-tool</li></ul>
+<p>★ 124765 · TypeScript · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/immich-app/immich">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/immich-app/immich">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/immich-app/immich/main/design/immich-screenshots.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/immich-app/immich/main/design/immich-screenshots.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>tauri: Build smaller, faster, and more secure desktop and mobil…</title>
+      <link>https://github.com/tauri-apps/tauri</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:tauri-apps/tauri</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>tauri-apps/tauri: Build smaller, faster, and more secure desktop and mobile applications with a web frontend.
+★ 114305 | Rust | Rust 实现 · #app-framework · #cross-platform
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/tauri-apps/tauri</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/tauri-apps/tauri/dev/.github/splash.png" alt="tauri: Build smaller, faster, and more secure desktop and mobil…" /></p>
+<h3>tauri: Build smaller, faster, and more secure desktop and mobil…</h3>
+<p>Build smaller, faster, and more secure desktop and mobile applications with a web frontend.</p>
+<ul><li>Rust 实现</li><li>#app-framework</li><li>#cross-platform</li></ul>
+<p>★ 114305 · Rust · Apache-2.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/tauri-apps/tauri">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/tauri-apps/tauri">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/tauri-apps/tauri/dev/.github/splash.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/tauri-apps/tauri/dev/.github/splash.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>localsend · An open-source cross-platform alternative to AirDrop</title>
+      <link>https://github.com/localsend/localsend</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:localsend/localsend</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>localsend/localsend: An open-source cross-platform alternative to AirDrop
+★ 107241 | Dart | Dart · Apache-2.0 协议 · #dart
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/localsend/localsend</description>
+      <content:encoded><![CDATA[<p><img src="https://localsend.org/img/screenshot-iphone.webp" alt="localsend · An open-source cross-platform alternative to AirDrop" /></p>
+<h3>localsend · An open-source cross-platform alternative to AirDrop</h3>
+<p>An open-source cross-platform alternative to AirDrop</p>
+<ul><li>Dart</li><li>Apache-2.0 协议</li><li>#dart</li></ul>
+<p>★ 107241 · Dart · Apache-2.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/localsend/localsend">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/localsend/localsend">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://localsend.org/img/screenshot-iphone.webp" medium="image" />
+      <enclosure url="https://localsend.org/img/screenshot-iphone.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>AppFlowy: Bring projects, wikis, and teams together with AI. AppFl…</title>
+      <link>https://github.com/AppFlowy-IO/AppFlowy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AppFlowy-IO/AppFlowy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>AppFlowy-IO/AppFlowy: Bring projects, wikis, and teams together with AI. AppFlowy is the AI collaborative workspace where you achieve more without losing control of your data. The leading open source Notion alternative.
+★ 81002 | Dart | Dart 实现 · #blog · #confluence-alternative
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AppFlowy-IO/AppFlowy</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/1c12d629-40a0-4f35-9451-97498cf31a25" alt="AppFlowy: Bring projects, wikis, and teams together with AI. AppFl…" /></p>
+<h3>AppFlowy: Bring projects, wikis, and teams together with AI. AppFl…</h3>
+<p>Bring projects, wikis, and teams together with AI. AppFlowy is the AI collaborative workspace where you achieve more without losing control of your data. The leading open source Notion alternative.</p>
+<ul><li>Dart 实现</li><li>#blog</li><li>#confluence-alternative</li></ul>
+<p>★ 81002 · Dart · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/AppFlowy-IO/AppFlowy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AppFlowy-IO/AppFlowy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/1c12d629-40a0-4f35-9451-97498cf31a25" medium="image" />
+    </item>
+    <item>
+      <title>NativeScript · ⚡ Write Native with TypeScript ✨</title>
+      <link>https://github.com/NativeScript/NativeScript</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:NativeScript/NativeScript</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>NativeScript/NativeScript: ⚡ Write Native with TypeScript ✨
+★ 25736 (+1/24h) | TypeScript | 今日 +2 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NativeScript/NativeScript</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/NativeScript/NativeScript/main/tools/graphics/cover.png" alt="NativeScript · ⚡ Write Native with TypeScript ✨" /></p>
+<h3>NativeScript · ⚡ Write Native with TypeScript ✨</h3>
+<p>⚡ Write Native with TypeScript ✨</p>
+<ul><li>今日 +2 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 25736 (+1/24h) · TypeScript · MIT · Flutter / 跨端</p>
+<p><a href="https://github.com/NativeScript/NativeScript">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NativeScript/NativeScript">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/NativeScript/NativeScript/main/tools/graphics/cover.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/NativeScript/NativeScript/main/tools/graphics/cover.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>talktofit-3d-exercises · 680 exercises in 3D on a male and a…</title>
+      <link>https://github.com/cihataykas/talktofit-3d-exercises</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:cihataykas/talktofit-3d-exercises</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>cihataykas/talktofit-3d-exercises: 680 exercises in 3D on a male and a female body, with players for the web, iPhone and Android.
+★ 1496 | Python | Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/cihataykas/talktofit-3d-exercises</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/cihataykas/talktofit-3d-exercises/main/docs/images/demo.gif" alt="talktofit-3d-exercises · 680 exercises in 3D on a male and a…" /></p>
+<h3>talktofit-3d-exercises · 680 exercises in 3D on a male and a…</h3>
+<p>680 exercises in 3D on a male and a female body, with players for the web, iPhone and Android.</p>
+<ul><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 1496 · Python · MIT · Flutter / 跨端</p>
+<p><a href="https://github.com/cihataykas/talktofit-3d-exercises">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/cihataykas/talktofit-3d-exercises">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/cihataykas/talktofit-3d-exercises/main/docs/images/demo.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/cihataykas/talktofit-3d-exercises/main/docs/images/demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>PocketNT: A user-mode NT kernel that runs Windows on ARM64 program…</title>
+      <link>https://github.com/everettjf/PocketNT</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:everettjf/PocketNT</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>everettjf/PocketNT: A user-mode NT kernel that runs Windows on ARM64 programs natively on Android: no VM, no translation, no JIT.
+★ 1319 | C++ | C++ 实现 · #android · #arm64
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" alt="PocketNT: A user-mode NT kernel that runs Windows on ARM64 program…" /></p>
+<h3>PocketNT: A user-mode NT kernel that runs Windows on ARM64 program…</h3>
+<p>A user-mode NT kernel that runs Windows on ARM64 programs natively on Android: no VM, no translation, no JIT.</p>
+<ul><li>C++ 实现</li><li>#android</li><li>#arm64</li></ul>
+<p>★ 1319 · C++ · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/everettjf/PocketNT">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>FlClash: A multi-platform proxy client based on ClashMeta,simple …</title>
+      <link>https://github.com/concord-net/FlClash</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:concord-net/FlClash</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>concord-net/FlClash: A multi-platform proxy client based on ClashMeta,simple and easy to use, open-source and ad-free.
+★ 73716 | Dart | Dart 实现 · #clash · #clash-meta
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/concord-net/FlClash</description>
+      <content:encoded><![CDATA[<h3>FlClash: A multi-platform proxy client based on ClashMeta,simple …</h3>
+<p>A multi-platform proxy client based on ClashMeta,simple and easy to use, open-source and ad-free.</p>
+<ul><li>Dart 实现</li><li>#clash</li><li>#clash-meta</li></ul>
+<p>★ 73716 · Dart · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/concord-net/FlClash">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/concord-net/FlClash">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

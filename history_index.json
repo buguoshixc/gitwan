@@ -1,0 +1,425 @@
+{
+  "updatedAt": "2027-01-02T02:49:13.992Z",
+  "entries": {
+    "nextlevelbuilder/ui-ux-pro-max-skill": {
+      "id": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 172600
+    },
+    "alibaba/open-code-review": {
+      "id": "alibaba/open-code-review",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 61684
+    },
+    "thysrael/horizon": {
+      "id": "Thysrael/Horizon",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 19152
+    },
+    "kalil0321/reverse-api-engineer": {
+      "id": "kalil0321/reverse-api-engineer",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 12427
+    },
+    "anthropics/claude-code-action": {
+      "id": "anthropics/claude-code-action",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 10913
+    },
+    "sergebulaev/linkedin-skills": {
+      "id": "sergebulaev/linkedin-skills",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 7041
+    },
+    "rxinnotrstar/rxinns-video-museum": {
+      "id": "RxinnotRstar/Rxinns-video-museum",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 6210
+    },
+    "google/or-tools": {
+      "id": "google/or-tools",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 15102
+    },
+    "fursonek/smooth": {
+      "id": "fursonek/smooth",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 10887
+    },
+    "0x0funky/agent-sprite-forge": {
+      "id": "0x0funky/agent-sprite-forge",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 16751
+    },
+    "thesysdev/openui": {
+      "id": "thesysdev/openui",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 26833
+    },
+    "agegr/pi-web": {
+      "id": "agegr/pi-web",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 9315
+    },
+    "whstudio123/chipcell": {
+      "id": "whstudio123/ChipCell",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 1242
+    },
+    "cihataykas/talktofit-3d-exercises": {
+      "id": "cihataykas/talktofit-3d-exercises",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 1002
+    },
+    "pingdotgg/t3os": {
+      "id": "pingdotgg/t3os",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 1344
+    },
+    "jualatikah/rob": {
+      "id": "jualatikah/rob",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 1326
+    },
+    "anomalyco/bloodshot": {
+      "id": "anomalyco/bloodshot",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 6072
+    },
+    "n8n-io/n8n": {
+      "id": "n8n-io/n8n",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 215672
+    },
+    "ohmyzsh/ohmyzsh": {
+      "id": "ohmyzsh/ohmyzsh",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 191691
+    },
+    "google-gemini/demolab": {
+      "id": "google-gemini/demolab",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 10801
+    },
+    "opendatalab/mineru": {
+      "id": "opendatalab/MinerU",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 86361
+    },
+    "future-agi/future-agi": {
+      "id": "future-agi/future-agi",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 6503
+    },
+    "flutter/flutter": {
+      "id": "flutter/flutter",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 181857
+    },
+    "microsoft/vscode": {
+      "id": "microsoft/vscode",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 194749
+    },
+    "anomalyco/opencode": {
+      "id": "anomalyco/opencode",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 236638
+    },
+    "ultraworkers/claw-code": {
+      "id": "ultraworkers/claw-code",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 194056
+    },
+    "clash-verge-rev/clash-verge-rev": {
+      "id": "clash-verge-rev/clash-verge-rev",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 167851
+    },
+    "farion1231/cc-switch": {
+      "id": "farion1231/cc-switch",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 164258
+    },
+    "golang/go": {
+      "id": "golang/go",
+      "lastFeaturedAt": "2026-12-27",
+      "starsAtFeatured": 138626
+    },
+    "bittersecurity/decepticon": {
+      "id": "BitterSecurity/Decepticon",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 27179
+    },
+    "nvidia/warp": {
+      "id": "NVIDIA/warp",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 8505
+    },
+    "lusor-ai/lusor": {
+      "id": "lusor-ai/lusor",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 2328
+    },
+    "panniantong/agent-reach": {
+      "id": "Panniantong/Agent-Reach",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 128146
+    },
+    "thisnick/agent-wechat": {
+      "id": "thisnick/agent-wechat",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 3110
+    },
+    "hacksider/deep-live-cam": {
+      "id": "hacksider/Deep-Live-Cam",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 102851
+    },
+    "leonxlnx/cinetic": {
+      "id": "Leonxlnx/cinetic",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 15009
+    },
+    "context-dot-dev/blood-browser": {
+      "id": "context-dot-dev/blood-browser",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 3958
+    },
+    "liteloadercc/liteloadercc": {
+      "id": "LiteLoaderCC/LiteloaderCC",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 2209
+    },
+    "canaone-ca/canada-one": {
+      "id": "canaone-ca/canada-one",
+      "lastFeaturedAt": "2026-12-28",
+      "starsAtFeatured": 1958
+    },
+    "yushui2022/moltskin-browser": {
+      "id": "yushui2022/Moltskin-Browser",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 1802
+    },
+    "google/gnm": {
+      "id": "google/GNM",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 11126
+    },
+    "fastrepl/anarlog": {
+      "id": "fastrepl/anarlog",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 15195
+    },
+    "everettjf/pocketnt": {
+      "id": "everettjf/PocketNT",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 4423
+    },
+    "brocketdesign/cat-cursor": {
+      "id": "brocketdesign/cat-cursor",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 1519
+    },
+    "imetn/homelab-os": {
+      "id": "imetn/homelab-os",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 1150
+    },
+    "wrong-nebula/sculta": {
+      "id": "wrong-nebula/sculta",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 41326
+    },
+    "tiann/idroid": {
+      "id": "tiann/iDroid",
+      "lastFeaturedAt": "2026-12-29",
+      "starsAtFeatured": 22786
+    },
+    "mattpocock/skills": {
+      "id": "mattpocock/skills",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 361744
+    },
+    "nousresearch/hermes-agent": {
+      "id": "NousResearch/hermes-agent",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 277890
+    },
+    "pbakaus/impeccable": {
+      "id": "pbakaus/impeccable",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 133545
+    },
+    "infiniflow/ragflow": {
+      "id": "infiniflow/ragflow",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 97013
+    },
+    "openbmb/voxcpm": {
+      "id": "OpenBMB/VoxCPM",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 46370
+    },
+    "physicsdolphin/nv-uefi-unlocker": {
+      "id": "physicsdolphin/nv-uefi-unlocker",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 5149
+    },
+    "togg53192-cmd/jailbreaks": {
+      "id": "togg53192-cmd/jailbreaks",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 32307
+    },
+    "cursor/plugins": {
+      "id": "cursor/plugins",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 31686
+    },
+    "coreyhaines31/marketingskills": {
+      "id": "coreyhaines31/marketingskills",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 69615
+    },
+    "zhinea/tinydroid": {
+      "id": "zhinea/tinydroid",
+      "lastFeaturedAt": "2026-12-30",
+      "starsAtFeatured": 3169
+    },
+    "firecrawl/firecrawl": {
+      "id": "firecrawl/firecrawl",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 226500
+    },
+    "obra/superpowers": {
+      "id": "obra/superpowers",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 346186
+    },
+    "deadinternetstudios/wet-pixels": {
+      "id": "DeadInternetStudios/wet-pixels",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 5347
+    },
+    "andrew-babo/gflow4ai": {
+      "id": "andrew-babo/gflow4ai",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 2126
+    },
+    "naryuki/droidmony": {
+      "id": "NarYuki/Droidmony",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 2746
+    },
+    "eddizege/nobody": {
+      "id": "EddizEge/nobody",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 1153
+    },
+    "alisharjeell/buadive": {
+      "id": "AliSharjeell/BUADive",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 1319
+    },
+    "anomalyco/blood": {
+      "id": "anomalyco/blood",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 29199
+    },
+    "constantterm/gln": {
+      "id": "constantterm/gln",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 2563
+    },
+    "andrewtdiz/anime-pilot": {
+      "id": "andrewtdiz/anime-pilot",
+      "lastFeaturedAt": "2026-12-31",
+      "starsAtFeatured": 1269
+    },
+    "bytedance/deer-flow": {
+      "id": "bytedance/deer-flow",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 88336
+    },
+    "keygraphhq/shannon": {
+      "id": "KeygraphHQ/shannon",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 56034
+    },
+    "openbmb/minicpm-o": {
+      "id": "OpenBMB/MiniCPM-o",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 28082
+    },
+    "shinyobjectz/raea": {
+      "id": "shinyobjectz/raea",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 9658
+    },
+    "soxoj/maigret": {
+      "id": "soxoj/maigret",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 43004
+    },
+    "ccch1mneyyy/dsh-go": {
+      "id": "ccch1mneyyy/dsh-Go",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 87459
+    },
+    "mino-minomushi/natupy": {
+      "id": "mino-minomushi/NatuPy",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 1485
+    },
+    "windysha/windroid": {
+      "id": "WindySha/WinDroid",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 1325
+    },
+    "anomalyco/switchblade": {
+      "id": "anomalyco/switchblade",
+      "lastFeaturedAt": "2027-01-01",
+      "starsAtFeatured": 1122
+    },
+    "davidhdev/react-bits": {
+      "id": "DavidHDev/react-bits",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 56777
+    },
+    "unslothai/unsloth": {
+      "id": "unslothai/unsloth",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 86631
+    },
+    "huggingface/speech-to-speech": {
+      "id": "huggingface/speech-to-speech",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 14792
+    },
+    "google/osv-scanner": {
+      "id": "google/osv-scanner",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 12681
+    },
+    "t8y2/motty": {
+      "id": "t8y2/motty",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 6974
+    },
+    "alexsjones/llmfit": {
+      "id": "AlexsJones/llmfit",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 42507
+    },
+    "yasirnoori/unslop-dashboard": {
+      "id": "yasirnoori/unslop-dashboard",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 1232
+    },
+    "34306/jinsb": {
+      "id": "34306/jinsb",
+      "lastFeaturedAt": "2027-01-02",
+      "starsAtFeatured": 1324
+    }
+  }
+}

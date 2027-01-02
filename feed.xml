@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）每日开源早报</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>2027-01-02 开源早报：游戏 &amp; 创意与AI &amp; Agent领跑今日热点 — 今日共精选 10 个值得关注的开源仓库，重点覆盖游戏 &amp; 创意、AI &amp; Agent方向。其中 wet-pixels、react-bits、unsloth 在社区表现突出，支持点击卡片沉浸阅读完整 README 并一键离线缓存。</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>wet-pixels · Pixel art, solved. With dynamic lighting. An AI…</title>
+      <link>https://github.com/DeadInternetStudios/wet-pixels</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:DeadInternetStudios/wet-pixels</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>DeadInternetStudios/wet-pixels: Pixel art, solved. With dynamic lighting. An AI agent skill and Python toolkit for any game engine, with real-time 3D lighting and weather in Godot.
+★ 5347 (+1342/24h) | Python | 今日 +1342 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/DeadInternetStudios/wet-pixels</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" alt="wet-pixels · Pixel art, solved. With dynamic lighting. An AI…" /></p>
+<h3>wet-pixels · Pixel art, solved. With dynamic lighting. An AI…</h3>
+<p>Pixel art, solved. With dynamic lighting. An AI agent skill and Python toolkit for any game engine, with real-time 3D lighting and weather in Godot.</p>
+<ul><li>今日 +1342 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 5347 (+1342/24h) · Python · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/DeadInternetStudios/wet-pixels">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/DeadInternetStudios/wet-pixels">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/DeadInternetStudios/wet-pixels/main/launch/last-train.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>react-bits · The largest open-source library of animated…</title>
+      <link>https://github.com/DavidHDev/react-bits</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:DavidHDev/react-bits</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>DavidHDev/react-bits: The largest open-source library of animated, interactive, and customizable React &amp; Next.js components for building standout web products and experiences.…
+★ 56777 (+397/24h) | JavaScript | 今日 +397 ★ · JavaScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/DavidHDev/react-bits</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" alt="react-bits · The largest open-source library of animated…" /></p>
+<h3>react-bits · The largest open-source library of animated…</h3>
+<p>The largest open-source library of animated, interactive, and customizable React &amp; Next.js components for building standout web products and experiences.…</p>
+<ul><li>今日 +397 ★</li><li>JavaScript</li><li>Other 协议</li></ul>
+<p>★ 56777 (+397/24h) · JavaScript · Other · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/DavidHDev/react-bits">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/DavidHDev/react-bits">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/assets/readme/hero-light.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>unsloth · Run and train LLMs and diffusion models locally.…</title>
+      <link>https://github.com/unslothai/unsloth</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:unslothai/unsloth</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>unslothai/unsloth: Run and train LLMs and diffusion models locally. Supports GGUF, MLX, Qwen4, DeepSeek-V4.1, Gemma 4, FLUX and more.
+★ 86631 (+200/24h) | Python | 今日 +200 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/unslothai/unsloth</description>
+      <content:encoded><![CDATA[<p><img src="https://unsloth.ai/cgi/asset/unsloth_promo_rounded_DLzDCbBtPDWoZ1K2U7WZx.webp" alt="unsloth · Run and train LLMs and diffusion models locally.…" /></p>
+<h3>unsloth · Run and train LLMs and diffusion models locally.…</h3>
+<p>Run and train LLMs and diffusion models locally. Supports GGUF, MLX, Qwen4, DeepSeek-V4.1, Gemma 4, FLUX and more.</p>
+<ul><li>今日 +200 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 86631 (+200/24h) · Python · Apache-2.0 · AI &amp; Agent</p>
+<p><a href="https://github.com/unslothai/unsloth">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/unslothai/unsloth">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://unsloth.ai/cgi/asset/unsloth_promo_rounded_DLzDCbBtPDWoZ1K2U7WZx.webp" medium="image" />
+      <enclosure url="https://unsloth.ai/cgi/asset/unsloth_promo_rounded_DLzDCbBtPDWoZ1K2U7WZx.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>agent-sprite-forge · Agent skills that make 2D game assets…</title>
+      <link>https://github.com/0x0funky/agent-sprite-forge</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:0x0funky/agent-sprite-forge</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>0x0funky/agent-sprite-forge: Agent skills that make 2D game assets: pixel art characters, spritesheets, character animation, tilemaps, effects and whole games you can play in the browser.…
+★ 16751 (+1325/24h) | Python | 今日 +1325 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/0x0funky/agent-sprite-forge</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" alt="agent-sprite-forge · Agent skills that make 2D game assets…" /></p>
+<h3>agent-sprite-forge · Agent skills that make 2D game assets…</h3>
+<p>Agent skills that make 2D game assets: pixel art characters, spritesheets, character animation, tilemaps, effects and whole games you can play in the browser.…</p>
+<ul><li>今日 +1325 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 16751 (+1325/24h) · Python · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/0x0funky/agent-sprite-forge">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/0x0funky/agent-sprite-forge">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/0x0funky/agent-sprite-forge/media/src/bones/giant.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>speech-to-speech · Build voice agents with open-source models</title>
+      <link>https://github.com/huggingface/speech-to-speech</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:huggingface/speech-to-speech</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>huggingface/speech-to-speech: Build voice agents with open-source models
+★ 14792 (+195/24h) | Python | 今日 +195 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/huggingface/speech-to-speech</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/huggingface/speech-to-speech/main/docs/assets/endpoint-swap-light.gif" alt="speech-to-speech · Build voice agents with open-source models" /></p>
+<h3>speech-to-speech · Build voice agents with open-source models</h3>
+<p>Build voice agents with open-source models</p>
+<ul><li>今日 +195 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 14792 (+195/24h) · Python · Apache-2.0 · AI &amp; Agent</p>
+<p><a href="https://github.com/huggingface/speech-to-speech">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/huggingface/speech-to-speech">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/huggingface/speech-to-speech/main/docs/assets/endpoint-swap-light.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/huggingface/speech-to-speech/main/docs/assets/endpoint-swap-light.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>osv-scanner · Vulnerability scanner written in Go which uses…</title>
+      <link>https://github.com/google/osv-scanner</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:google/osv-scanner</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>google/osv-scanner: Vulnerability scanner written in Go which uses the data provided by
+★ 12681 (+144/24h) | Go | 今日 +144 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/google/osv-scanner</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/8bb95366-27ec-45d1-86ed-e42890f2fb46" alt="osv-scanner · Vulnerability scanner written in Go which uses…" /></p>
+<h3>osv-scanner · Vulnerability scanner written in Go which uses…</h3>
+<p>Vulnerability scanner written in Go which uses the data provided by</p>
+<ul><li>今日 +144 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 12681 (+144/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/google/osv-scanner">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/google/osv-scanner">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/8bb95366-27ec-45d1-86ed-e42890f2fb46" medium="image" />
+    </item>
+    <item>
+      <title>motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…</title>
+      <link>https://github.com/t8y2/motty</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:t8y2/motty</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>t8y2/motty: SSH, SFTP, port forwarding, VNC/RDP, AI assistant and MCP in one native window — Go desktop app on Viva, no webview. Also runs in a browser via Docker.
+★ 6974 (+124/24h) | Go | 今日 +124 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/t8y2/motty</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" alt="motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…" /></p>
+<h3>motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…</h3>
+<p>SSH, SFTP, port forwarding, VNC/RDP, AI assistant and MCP in one native window — Go desktop app on Viva, no webview. Also runs in a browser via Docker.</p>
+<ul><li>今日 +124 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 6974 (+124/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/t8y2/motty">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/t8y2/motty">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>llmfit · Hundreds of models &amp; providers. One command to find…</title>
+      <link>https://github.com/AlexsJones/llmfit</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AlexsJones/llmfit</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>AlexsJones/llmfit: Hundreds of models &amp; providers. One command to find what runs on your hardware.
+★ 42507 (+45/24h) | Rust | 今日 +45 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AlexsJones/llmfit</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AlexsJones/llmfit/main/assets/cluster.gif" alt="llmfit · Hundreds of models &amp; providers. One command to find…" /></p>
+<h3>llmfit · Hundreds of models &amp; providers. One command to find…</h3>
+<p>Hundreds of models &amp; providers. One command to find what runs on your hardware.</p>
+<ul><li>今日 +45 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 42507 (+45/24h) · Rust · MIT · AI &amp; Agent</p>
+<p><a href="https://github.com/AlexsJones/llmfit">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AlexsJones/llmfit">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AlexsJones/llmfit/main/assets/cluster.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AlexsJones/llmfit/main/assets/cluster.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>unslop-dashboard · A Claude skill that turns a vibecoded…</title>
+      <link>https://github.com/yasirnoori/unslop-dashboard</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:yasirnoori/unslop-dashboard</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>yasirnoori/unslop-dashboard: A Claude skill that turns a vibecoded dashboard into one that looks designed.
+★ 1232 (+749/24h) | CSS | 今日 +749 ★ · CSS · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/yasirnoori/unslop-dashboard</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" alt="unslop-dashboard · A Claude skill that turns a vibecoded…" /></p>
+<h3>unslop-dashboard · A Claude skill that turns a vibecoded…</h3>
+<p>A Claude skill that turns a vibecoded dashboard into one that looks designed.</p>
+<ul><li>今日 +749 ★</li><li>CSS</li><li>MIT 协议</li></ul>
+<p>★ 1232 (+749/24h) · CSS · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/yasirnoori/unslop-dashboard">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/yasirnoori/unslop-dashboard">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>jinsb · a random injection tool for sb and apps</title>
+      <link>https://github.com/34306/jinsb</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:34306/jinsb</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>34306/jinsb: a random injection tool for sb and apps
+★ 1324 (+566/24h) | Assembly | 今日 +566 ★ · Assembly
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/34306/jinsb</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" alt="jinsb · a random injection tool for sb and apps" /></p>
+<h3>jinsb · a random injection tool for sb and apps</h3>
+<p>a random injection tool for sb and apps</p>
+<ul><li>今日 +566 ★</li><li>Assembly</li></ul>
+<p>★ 1324 (+566/24h) · Assembly · 效率工具</p>
+<p><a href="https://github.com/34306/jinsb">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/34306/jinsb">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>PocketNT · Run Windows programs on Android without a virtual…</title>
+      <link>https://github.com/everettjf/PocketNT</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:everettjf/PocketNT</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>everettjf/PocketNT: Run Windows programs on Android without a virtual machine: ARM64 natively, x64 and 32-bit x86 with Windows&apos; own translator. A user-mode NT kernel.
+★ 4423 (+977/24h) | C++ | 今日 +977 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" alt="PocketNT · Run Windows programs on Android without a virtual…" /></p>
+<h3>PocketNT · Run Windows programs on Android without a virtual…</h3>
+<p>Run Windows programs on Android without a virtual machine: ARM64 natively, x64 and 32-bit x86 with Windows&apos; own translator. A user-mode NT kernel.</p>
+<ul><li>今日 +977 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 4423 (+977/24h) · C++ · GPL-3.0 · Rust / 系统</p>
+<p><a href="https://github.com/everettjf/PocketNT">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/everettjf/PocketNT">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/everettjf/PocketNT/main/site/static/images/video-x64.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>deer-flow · An open-source long-horizon SuperAgent harness…</title>
+      <link>https://github.com/bytedance/deer-flow</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:bytedance/deer-flow</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>bytedance/deer-flow: An open-source long-horizon SuperAgent harness that researches, codes, and creates. With the help of sandboxes, memories, tools, skill, subagents and message…
+★ 88336 (+376/24h) | Python | 今日 +376 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/bytedance/deer-flow</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/077edef4-d560-41af-bb0d-d0a5f14fcc20" alt="deer-flow · An open-source long-horizon SuperAgent harness…" /></p>
+<h3>deer-flow · An open-source long-horizon SuperAgent harness…</h3>
+<p>An open-source long-horizon SuperAgent harness that researches, codes, and creates. With the help of sandboxes, memories, tools, skill, subagents and message…</p>
+<ul><li>今日 +376 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 88336 (+376/24h) · Python · MIT · AI &amp; Agent</p>
+<p><a href="https://github.com/bytedance/deer-flow">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/bytedance/deer-flow">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/077edef4-d560-41af-bb0d-d0a5f14fcc20" medium="image" />
+    </item>
+    <item>
+      <title>shannon · Shannon is an AI pentester for web applications and…</title>
+      <link>https://github.com/KeygraphHQ/shannon</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:KeygraphHQ/shannon</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>KeygraphHQ/shannon: Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove…
+★ 56034 (+207/24h) | TypeScript | 今日 +207 ★ · TypeScript · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/KeygraphHQ/shannon</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/shannon-demo.gif" alt="shannon · Shannon is an AI pentester for web applications and…" /></p>
+<h3>shannon · Shannon is an AI pentester for web applications and…</h3>
+<p>Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove…</p>
+<ul><li>今日 +207 ★</li><li>TypeScript</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 56034 (+207/24h) · TypeScript · AGPL-3.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/KeygraphHQ/shannon">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/KeygraphHQ/shannon">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/shannon-demo.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/shannon-demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>MiniCPM-o · See, listen, and speak while thinking and acting.</title>
+      <link>https://github.com/OpenBMB/MiniCPM-o</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:OpenBMB/MiniCPM-o</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>OpenBMB/MiniCPM-o: See, listen, and speak while thinking and acting.
+★ 28082 (+213/24h) | Python | 今日 +213 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/MiniCPM-o</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" alt="MiniCPM-o · See, listen, and speak while thinking and acting." /></p>
+<h3>MiniCPM-o · See, listen, and speak while thinking and acting.</h3>
+<p>See, listen, and speak while thinking and acting.</p>
+<ul><li>今日 +213 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 28082 (+213/24h) · Python · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/OpenBMB/MiniCPM-o">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/MiniCPM-o">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>raea · Render Anything Engine: tell your AI what to make.…</title>
+      <link>https://github.com/shinyobjectz/raea</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:shinyobjectz/raea</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>shinyobjectz/raea: Render Anything Engine: tell your AI what to make. Videos, motion graphics, 3D and games in TypeScript, with Solid and Three.js, rendered on your own GPU.…
+★ 9658 (+318/24h) | TypeScript | 今日 +318 ★ · TypeScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/shinyobjectz/raea</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" alt="raea · Render Anything Engine: tell your AI what to make.…" /></p>
+<h3>raea · Render Anything Engine: tell your AI what to make.…</h3>
+<p>Render Anything Engine: tell your AI what to make. Videos, motion graphics, 3D and games in TypeScript, with Solid and Three.js, rendered on your own GPU.…</p>
+<ul><li>今日 +318 ★</li><li>TypeScript</li><li>Other 协议</li></ul>
+<p>★ 9658 (+318/24h) · TypeScript · Other · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/shinyobjectz/raea">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/shinyobjectz/raea">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/shinyobjectz/raea/main/.github/readme/app.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>maigret · 🕵️‍♂️ Collect a dossier on a person by username…</title>
+      <link>https://github.com/soxoj/maigret</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:soxoj/maigret</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>soxoj/maigret: 🕵️‍♂️ Collect a dossier on a person by username from 30K websites
+★ 43004 (+152/24h) | Python | 今日 +152 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/soxoj/maigret</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/f7f0a27f-ed81-4f86-a3af-cbea7837b4cb" alt="maigret · 🕵️‍♂️ Collect a dossier on a person by username…" /></p>
+<h3>maigret · 🕵️‍♂️ Collect a dossier on a person by username…</h3>
+<p>🕵️‍♂️ Collect a dossier on a person by username from 30K websites</p>
+<ul><li>今日 +152 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 43004 (+152/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/soxoj/maigret">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/soxoj/maigret">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/f7f0a27f-ed81-4f86-a3af-cbea7837b4cb" medium="image" />
+    </item>
+    <item>
+      <title>dsh-Go · dsh-go — DeepSeek Harness Claude Code Codex…</title>
+      <link>https://github.com/ccch1mneyyy/dsh-Go</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:ccch1mneyyy/dsh-Go</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>ccch1mneyyy/dsh-Go: dsh-go — DeepSeek Harness Claude Code Codex Antigravity等Agent装进口袋：手机本机运行，也能遥控你的电脑。
+★ 87459 (+1899/24h) | Dart | 今日 +1899 ★ · Dart · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ccch1mneyyy/dsh-Go</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/hero-en-light.webp" alt="dsh-Go · dsh-go — DeepSeek Harness Claude Code Codex…" /></p>
+<h3>dsh-Go · dsh-go — DeepSeek Harness Claude Code Codex…</h3>
+<p>dsh-go — DeepSeek Harness Claude Code Codex Antigravity等Agent装进口袋：手机本机运行，也能遥控你的电脑。</p>
+<ul><li>今日 +1899 ★</li><li>Dart</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 87459 (+1899/24h) · Dart · AGPL-3.0 · AI &amp; Agent</p>
+<p><a href="https://github.com/ccch1mneyyy/dsh-Go">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ccch1mneyyy/dsh-Go">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/hero-en-light.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/ccch1mneyyy/dsh-Go/main/docs/assets/hero-en-light.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</title>
+      <link>https://github.com/mino-minomushi/NatuPy</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:mino-minomushi/NatuPy</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>mino-minomushi/NatuPy: 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python
+★ 1485 (+402/24h) | Python | 今日 +402 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/mino-minomushi/NatuPy</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" alt="NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python" /></p>
+<h3>NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</h3>
+<p>自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</p>
+<ul><li>今日 +402 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 1485 (+402/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/mino-minomushi/NatuPy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/mino-minomushi/NatuPy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…</title>
+      <link>https://github.com/WindySha/WinDroid</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:WindySha/WinDroid</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>WindySha/WinDroid: Run unmodified Windows 10 Mobile (ARM64) natively on Android, inside an ordinary app. No root, no virtual machine.
+★ 1325 (+286/24h) | C++ | 今日 +286 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/WindySha/WinDroid</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" alt="WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…" /></p>
+<h3>WinDroid · Run unmodified Windows 10 Mobile (ARM64) natively…</h3>
+<p>Run unmodified Windows 10 Mobile (ARM64) natively on Android, inside an ordinary app. No root, no virtual machine.</p>
+<ul><li>今日 +286 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 1325 (+286/24h) · C++ · GPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/WindySha/WinDroid">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/WindySha/WinDroid">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/WindySha/WinDroid/main/assets/demo.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>switchblade · A native keyboard launcher for macOS, Windows…</title>
+      <link>https://github.com/anomalyco/switchblade</link>
+      <guid isPermaLink="false">gitwan:2027-01-01:anomalyco/switchblade</guid>
+      <pubDate>Thu, 31 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/switchblade: A native keyboard launcher for macOS, Windows, and Linux, written in Blood.
+★ 1122 (+274/24h) | C | 今日 +274 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/switchblade</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" alt="switchblade · A native keyboard launcher for macOS, Windows…" /></p>
+<h3>switchblade · A native keyboard launcher for macOS, Windows…</h3>
+<p>A native keyboard launcher for macOS, Windows, and Linux, written in Blood.</p>
+<ul><li>今日 +274 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 1122 (+274/24h) · C · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/switchblade">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/switchblade">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/anomalyco/switchblade/dev/site/og.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>firecrawl · Firecrawl is the knowledge infrastructure to make…</title>
+      <link>https://github.com/firecrawl/firecrawl</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:firecrawl/firecrawl</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>firecrawl/firecrawl: Firecrawl is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else.
+★ 226500 (+515/24h) | TypeScript | 今日 +515 ★ · TypeScript · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/firecrawl/firecrawl</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/firecrawl/firecrawl/main/img/open-source-cloud.png" alt="firecrawl · Firecrawl is the knowledge infrastructure to make…" /></p>
+<h3>firecrawl · Firecrawl is the knowledge infrastructure to make…</h3>
+<p>Firecrawl is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else.</p>
+<ul><li>今日 +515 ★</li><li>TypeScript</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 226500 (+515/24h) · TypeScript · AGPL-3.0 · AI &amp; Agent</p>
+<p><a href="https://github.com/firecrawl/firecrawl">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/firecrawl/firecrawl">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/firecrawl/firecrawl/main/img/open-source-cloud.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/firecrawl/firecrawl/main/img/open-source-cloud.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>superpowers · An agentic skills framework &amp; software…</title>
+      <link>https://github.com/obra/superpowers</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:obra/superpowers</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>obra/superpowers: An agentic skills framework &amp; software development methodology that works.
+★ 346186 (+541/24h) | Shell | 今日 +541 ★ · Shell · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/obra/superpowers</description>
+      <content:encoded><![CDATA[<h3>superpowers · An agentic skills framework &amp; software…</h3>
+<p>An agentic skills framework &amp; software development methodology that works.</p>
+<ul><li>今日 +541 ★</li><li>Shell</li><li>MIT 协议</li></ul>
+<p>★ 346186 (+541/24h) · Shell · MIT · AI &amp; Agent</p>
+<p><a href="https://github.com/obra/superpowers">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/obra/superpowers">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>gflow4ai · GFlow for AI Agents — a free, open-source Windows…</title>
+      <link>https://github.com/andrew-babo/gflow4ai</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:andrew-babo/gflow4ai</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>AI &amp; Agent</category>
+      <description>andrew-babo/gflow4ai: GFlow for AI Agents — a free, open-source Windows studio that lets Claude, ChatGPT, Cursor or any MCP/REST agent create images and videos with your own Google…
+★ 2126 (+820/24h) | TypeScript | 今日 +820 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/andrew-babo/gflow4ai</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/andrew-babo/gflow4ai/main/docs/assets/demo-create.en.gif" alt="gflow4ai · GFlow for AI Agents — a free, open-source Windows…" /></p>
+<h3>gflow4ai · GFlow for AI Agents — a free, open-source Windows…</h3>
+<p>GFlow for AI Agents — a free, open-source Windows studio that lets Claude, ChatGPT, Cursor or any MCP/REST agent create images and videos with your own Google…</p>
+<ul><li>今日 +820 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 2126 (+820/24h) · TypeScript · MIT · AI &amp; Agent</p>
+<p><a href="https://github.com/andrew-babo/gflow4ai">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/andrew-babo/gflow4ai">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/andrew-babo/gflow4ai/main/docs/assets/demo-create.en.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/andrew-babo/gflow4ai/main/docs/assets/demo-create.en.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>Droidmony · HarmonyOS as an ordinary app on arm64 Android…</title>
+      <link>https://github.com/NarYuki/Droidmony</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:NarYuki/Droidmony</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Flutter / 跨端</category>
+      <description>NarYuki/Droidmony: HarmonyOS as an ordinary app on arm64 Android phones: no VM, no root
+★ 2746 (+484/24h) | Kotlin | 今日 +484 ★ · Kotlin · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NarYuki/Droidmony</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/1514814516/fbaace49-a1ca-45da-b2c4-624f87df5d69" alt="Droidmony · HarmonyOS as an ordinary app on arm64 Android…" /></p>
+<h3>Droidmony · HarmonyOS as an ordinary app on arm64 Android…</h3>
+<p>HarmonyOS as an ordinary app on arm64 Android phones: no VM, no root</p>
+<ul><li>今日 +484 ★</li><li>Kotlin</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 2746 (+484/24h) · Kotlin · AGPL-3.0 · Flutter / 跨端</p>
+<p><a href="https://github.com/NarYuki/Droidmony">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NarYuki/Droidmony">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/1514814516/fbaace49-a1ca-45da-b2c4-624f87df5d69" medium="image" />
+    </item>
+    <item>
+      <title>nobody · A man who does not exist, drawn live in your browser.…</title>
+      <link>https://github.com/EddizEge/nobody</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:EddizEge/nobody</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>EddizEge/nobody: A man who does not exist, drawn live in your browser. Pull his cheek, splash him, make it snow, or drag him from 8 to 90. TypeScript, WebGPU and Web Audio: no…
+★ 1153 (+279/24h) | TypeScript | 今日 +279 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/EddizEge/nobody</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" alt="nobody · A man who does not exist, drawn live in your browser.…" /></p>
+<h3>nobody · A man who does not exist, drawn live in your browser.…</h3>
+<p>A man who does not exist, drawn live in your browser. Pull his cheek, splash him, make it snow, or drag him from 8 to 90. TypeScript, WebGPU and Web Audio: no…</p>
+<ul><li>今日 +279 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 1153 (+279/24h) · TypeScript · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/EddizEge/nobody">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/EddizEge/nobody">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/EddizEge/nobody/main/docs/ages.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…</title>
+      <link>https://github.com/AliSharjeell/BUADive</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:AliSharjeell/BUADive</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>AliSharjeell/BUADive: Ultra Fast Computer Use Agent Built in Rust. Speak while it works. Change your mind mid task
+★ 1319 (+207/24h) | Rust | 今日 +207 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AliSharjeell/BUADive</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" alt="BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…" /></p>
+<h3>BUADive · Ultra Fast Computer Use Agent Built in Rust. Speak…</h3>
+<p>Ultra Fast Computer Use Agent Built in Rust. Speak while it works. Change your mind mid task</p>
+<ul><li>今日 +207 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 1319 (+207/24h) · Rust · MIT · Rust / 系统</p>
+<p><a href="https://github.com/AliSharjeell/BUADive">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AliSharjeell/BUADive">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AliSharjeell/BUADive/main/assets/bua-dive-demo.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>blood · A stupidly fast language for building anything.</title>
+      <link>https://github.com/anomalyco/blood</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:anomalyco/blood</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>Rust / 系统</category>
+      <description>anomalyco/blood: A stupidly fast language for building anything.
+★ 29199 (+3036/24h) | C | 今日 +3036 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anomalyco/blood</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" alt="blood · A stupidly fast language for building anything." /></p>
+<h3>blood · A stupidly fast language for building anything.</h3>
+<p>A stupidly fast language for building anything.</p>
+<ul><li>今日 +3036 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 29199 (+3036/24h) · C · MIT · Rust / 系统</p>
+<p><a href="https://github.com/anomalyco/blood">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anomalyco/blood">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/anomalyco/blood/dev/docs/assets/ui.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>gln · Lean 开源项目</title>
+      <link>https://github.com/constantterm/gln</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:constantterm/gln</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>constantterm/gln: gln · Lean 开源项目
+★ 2563 (+542/24h) | Lean | 今日 +542 ★ · Lean · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/constantterm/gln</description>
+      <content:encoded><![CDATA[<h3>gln · Lean 开源项目</h3>
+<p>gln · Lean 开源项目</p>
+<ul><li>今日 +542 ★</li><li>Lean</li><li>Apache-2.0 协议</li></ul>
+<p>★ 2563 (+542/24h) · Lean · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/constantterm/gln">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/constantterm/gln">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>anime-pilot · An anime character built from code in Clay Engine</title>
+      <link>https://github.com/andrewtdiz/anime-pilot</link>
+      <guid isPermaLink="false">gitwan:2026-12-31:andrewtdiz/anime-pilot</guid>
+      <pubDate>Wed, 30 Dec 2026 22:30:00 GMT</pubDate>
+      <category>游戏 &amp; 创意</category>
+      <description>andrewtdiz/anime-pilot: An anime character built from code in Clay Engine
+★ 1269 (+64/24h) | TypeScript | 今日 +64 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/andrewtdiz/anime-pilot</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" alt="anime-pilot · An anime character built from code in Clay Engine" /></p>
+<h3>anime-pilot · An anime character built from code in Clay Engine</h3>
+<p>An anime character built from code in Clay Engine</p>
+<ul><li>今日 +64 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 1269 (+64/24h) · TypeScript · MIT · 游戏 &amp; 创意</p>
+<p><a href="https://github.com/andrewtdiz/anime-pilot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/andrewtdiz/anime-pilot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/andrewtdiz/anime-pilot/mainline/docs/pilot.jpg" length="0" type="image/jpeg" />
+    </item>
+  </channel>
+</rss>

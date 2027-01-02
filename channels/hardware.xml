@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）硬件 &amp; 机器人频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>硬件 &amp; 机器人 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/hardware.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>NoModem · LTE on a $5 ESP32-S3: no modem chip, no SIM card.…</title>
+      <link>https://github.com/jonathanmuller/NoModem</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:jonathanmuller/NoModem</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>jonathanmuller/NoModem: LTE on a $5 ESP32-S3: no modem chip, no SIM card. The Wi-Fi radio becomes a software-defined LTE phone with a SoftSIM, real IP, UDP and TCP sockets. Includes…
+★ 12588 (+44/24h) | C | 今日 +44 ★ · C · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/jonathanmuller/NoModem</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/jonathanmuller/NoModem/main/docs/img/devkitc-1.jpg" alt="NoModem · LTE on a $5 ESP32-S3: no modem chip, no SIM card.…" /></p>
+<h3>NoModem · LTE on a $5 ESP32-S3: no modem chip, no SIM card.…</h3>
+<p>LTE on a $5 ESP32-S3: no modem chip, no SIM card. The Wi-Fi radio becomes a software-defined LTE phone with a SoftSIM, real IP, UDP and TCP sockets. Includes…</p>
+<ul><li>今日 +44 ★</li><li>C</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 12588 (+44/24h) · C · AGPL-3.0 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/jonathanmuller/NoModem">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/jonathanmuller/NoModem">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/jonathanmuller/NoModem/main/docs/img/devkitc-1.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/jonathanmuller/NoModem/main/docs/img/devkitc-1.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>warp · A Python framework for GPU-accelerated simulation…</title>
+      <link>https://github.com/NVIDIA/warp</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:NVIDIA/warp</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>NVIDIA/warp: A Python framework for GPU-accelerated simulation, robotics, and machine learning.
+★ 8780 (+42/24h) | Python | 今日 +680 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NVIDIA/warp</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/NVIDIA/warp/main/docs/img/header.jpg" alt="warp · A Python framework for GPU-accelerated simulation…" /></p>
+<h3>warp · A Python framework for GPU-accelerated simulation…</h3>
+<p>A Python framework for GPU-accelerated simulation, robotics, and machine learning.</p>
+<ul><li>今日 +680 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 8780 (+42/24h) · Python · Apache-2.0 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/NVIDIA/warp">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NVIDIA/warp">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/NVIDIA/warp/main/docs/img/header.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/NVIDIA/warp/main/docs/img/header.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>text-to-cad · Design physical products with AI</title>
+      <link>https://github.com/earthtojake/text-to-cad</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:earthtojake/text-to-cad</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>earthtojake/text-to-cad: Design physical products with AI
+★ 29697 (+29/24h) | Python | 今日 +29 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/earthtojake/text-to-cad</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/earthtojake/text-to-cad/main/apps/docs/public/screenshots/codex-w16-engine.webp" alt="text-to-cad · Design physical products with AI" /></p>
+<h3>text-to-cad · Design physical products with AI</h3>
+<p>Design physical products with AI</p>
+<ul><li>今日 +29 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 29697 (+29/24h) · Python · MIT · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/earthtojake/text-to-cad">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/earthtojake/text-to-cad">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/earthtojake/text-to-cad/main/apps/docs/public/screenshots/codex-w16-engine.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/earthtojake/text-to-cad/main/apps/docs/public/screenshots/codex-w16-engine.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>mujoco · Multi-Joint dynamics with Contact. A general purpose…</title>
+      <link>https://github.com/google-deepmind/mujoco</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:google-deepmind/mujoco</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>google-deepmind/mujoco: Multi-Joint dynamics with Contact. A general purpose physics simulator.
+★ 19508 (+17/24h) | C++ | 今日 +17 ★ · C++ · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/google-deepmind/mujoco</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/google-deepmind/mujoco/main/banner.png" alt="mujoco · Multi-Joint dynamics with Contact. A general purpose…" /></p>
+<h3>mujoco · Multi-Joint dynamics with Contact. A general purpose…</h3>
+<p>Multi-Joint dynamics with Contact. A general purpose physics simulator.</p>
+<ul><li>今日 +17 ★</li><li>C++</li><li>Apache-2.0 协议</li></ul>
+<p>★ 19508 (+17/24h) · C++ · Apache-2.0 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/google-deepmind/mujoco">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/google-deepmind/mujoco">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/google-deepmind/mujoco/main/banner.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/google-deepmind/mujoco/main/banner.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>PythonRobotics · Python sample codes and textbook for robotics…</title>
+      <link>https://github.com/AtsushiSakai/PythonRobotics</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AtsushiSakai/PythonRobotics</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>AtsushiSakai/PythonRobotics: Python sample codes and textbook for robotics algorithms.
+★ 31296 (+10/24h) | Python | 今日 +10 ★ · Python · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AtsushiSakai/PythonRobotics</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AtsushiSakai/PythonRoboticsGifs/master/Localization/extended_kalman_filter/animation.gif" alt="PythonRobotics · Python sample codes and textbook for robotics…" /></p>
+<h3>PythonRobotics · Python sample codes and textbook for robotics…</h3>
+<p>Python sample codes and textbook for robotics algorithms.</p>
+<ul><li>今日 +10 ★</li><li>Python</li><li>Other 协议</li></ul>
+<p>★ 31296 (+10/24h) · Python · Other · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/AtsushiSakai/PythonRobotics">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AtsushiSakai/PythonRobotics">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AtsushiSakai/PythonRoboticsGifs/master/Localization/extended_kalman_filter/animation.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AtsushiSakai/PythonRoboticsGifs/master/Localization/extended_kalman_filter/animation.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>RuView · π RuView turns commodity WiFi signals into real-time…</title>
+      <link>https://github.com/ruvnet/RuView</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ruvnet/RuView</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>ruvnet/RuView: π RuView turns commodity WiFi signals into real-time spatial intelligence, vital sign monitoring, and presence detection — all without a single pixel of video.
+★ 110824 | Rust | Rust · MIT 协议 · #claude
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ruvnet/RuView</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/ruvnet/RuView/main/assets/ruview-hero-h3-v3.gif" alt="RuView · π RuView turns commodity WiFi signals into real-time…" /></p>
+<h3>RuView · π RuView turns commodity WiFi signals into real-time…</h3>
+<p>π RuView turns commodity WiFi signals into real-time spatial intelligence, vital sign monitoring, and presence detection — all without a single pixel of video.</p>
+<ul><li>Rust</li><li>MIT 协议</li><li>#claude</li></ul>
+<p>★ 110824 · Rust · MIT · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/ruvnet/RuView">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ruvnet/RuView">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/ruvnet/RuView/main/assets/ruview-hero-h3-v3.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/ruvnet/RuView/main/assets/ruview-hero-h3-v3.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>openpilot · openpilot is an operating system for robotics.…</title>
+      <link>https://github.com/commaai/openpilot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:commaai/openpilot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>commaai/openpilot: openpilot is an operating system for robotics. Currently, it upgrades the driver assistance system on 300+ supported cars.
+★ 66942 | Python | Python · MIT 协议 · #advanced-driver-assistance-systems
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/commaai/openpilot</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/927ba440-652b-4237-815d-94bccb292748" alt="openpilot · openpilot is an operating system for robotics.…" /></p>
+<h3>openpilot · openpilot is an operating system for robotics.…</h3>
+<p>openpilot is an operating system for robotics. Currently, it upgrades the driver assistance system on 300+ supported cars.</p>
+<ul><li>Python</li><li>MIT 协议</li><li>#advanced-driver-assistance-systems</li></ul>
+<p>★ 66942 · Python · MIT · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/commaai/openpilot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/commaai/openpilot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/927ba440-652b-4237-815d-94bccb292748" medium="image" />
+    </item>
+    <item>
+      <title>ardupilot · ArduPlane, ArduCopter, ArduRover, ArduSub source</title>
+      <link>https://github.com/ArduPilot/ardupilot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ArduPilot/ardupilot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>ArduPilot/ardupilot: ArduPlane, ArduCopter, ArduRover, ArduSub source
+★ 16710 (+5/24h) | C++ | 今日 +5 ★ · C++ · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ArduPilot/ardupilot</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/7512484/fb21ac00-b752-11e9-8726-b5186af26b01" alt="ardupilot · ArduPlane, ArduCopter, ArduRover, ArduSub source" /></p>
+<h3>ardupilot · ArduPlane, ArduCopter, ArduRover, ArduSub source</h3>
+<p>ArduPlane, ArduCopter, ArduRover, ArduSub source</p>
+<ul><li>今日 +5 ★</li><li>C++</li><li>GPL-3.0 协议</li></ul>
+<p>★ 16710 (+5/24h) · C++ · GPL-3.0 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/ArduPilot/ardupilot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ArduPilot/ardupilot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/7512484/fb21ac00-b752-11e9-8726-b5186af26b01" medium="image" />
+    </item>
+    <item>
+      <title>xiaozhi-esp32 · XiaoZhi AI · Real-time voice &amp; multimodal AI…</title>
+      <link>https://github.com/78/xiaozhi-esp32</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:78/xiaozhi-esp32</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>78/xiaozhi-esp32: XiaoZhi AI · Real-time voice &amp; multimodal AI interaction system for smart hardware — open-source ESP32 implementation &amp; open protocols (companions, AI toys, smart devices, MCP) 小智 AI · 面向智能硬件的实时语音与多模态 AI 交互系统（开源 ESP32 硬件端实现与通信协议，支持陪伴机器人、AI 玩具等智能设备及 MCP 控制）
+★ 35376 | C++ | C++ · MIT 协议 · #aec
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/78/xiaozhi-esp32</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/78/xiaozhi-esp32/main/docs/v1/wiring2.jpg" alt="xiaozhi-esp32 · XiaoZhi AI · Real-time voice &amp; multimodal AI…" /></p>
+<h3>xiaozhi-esp32 · XiaoZhi AI · Real-time voice &amp; multimodal AI…</h3>
+<p>XiaoZhi AI · Real-time voice &amp; multimodal AI interaction system for smart hardware — open-source ESP32 implementation &amp; open protocols (companions, AI toys, smart devices, MCP) 小智 AI · 面向智能硬件的实时语音与多模态 AI 交互系统（开源 ESP32 硬件端实现与通信协议，支持陪伴机器人、AI 玩具等智能设备及 MCP 控制）</p>
+<ul><li>C++</li><li>MIT 协议</li><li>#aec</li></ul>
+<p>★ 35376 · C++ · MIT · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/78/xiaozhi-esp32">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/78/xiaozhi-esp32">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/78/xiaozhi-esp32/main/docs/v1/wiring2.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/78/xiaozhi-esp32/main/docs/v1/wiring2.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>ChipCell: A single-chip LTE base station on ESP32-S31. One microco…</title>
+      <link>https://github.com/whstudio123/ChipCell</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:whstudio123/ChipCell</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>whstudio123/ChipCell: A single-chip LTE base station on ESP32-S31. One microcontroller authenticates a test SIM and serves a web page to a phone over 4G. Tested on iPhone 16 and vivo S17t in a shielded lab.
+★ 1243 | C | C 实现
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/whstudio123/ChipCell</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/whstudio123/ChipCell/main/docs/rf/ht20_cap_60.png" alt="ChipCell: A single-chip LTE base station on ESP32-S31. One microco…" /></p>
+<h3>ChipCell: A single-chip LTE base station on ESP32-S31. One microco…</h3>
+<p>A single-chip LTE base station on ESP32-S31. One microcontroller authenticates a test SIM and serves a web page to a phone over 4G. Tested on iPhone 16 and vivo S17t in a shielded lab.</p>
+<ul><li>C 实现</li></ul>
+<p>★ 1243 · C · GPL-3.0 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/whstudio123/ChipCell">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/whstudio123/ChipCell">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/whstudio123/ChipCell/main/docs/rf/ht20_cap_60.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/whstudio123/ChipCell/main/docs/rf/ht20_cap_60.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>cs-video-courses · List of Computer Science courses with video…</title>
+      <link>https://github.com/Developer-Y/cs-video-courses</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:Developer-Y/cs-video-courses</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>硬件 &amp; 机器人</category>
+      <description>Developer-Y/cs-video-courses: List of Computer Science courses with video lectures.
+★ 85292 | #algorithms · #bioinformatics · #computational-biology
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/Developer-Y/cs-video-courses</description>
+      <content:encoded><![CDATA[<h3>cs-video-courses · List of Computer Science courses with video…</h3>
+<p>List of Computer Science courses with video lectures.</p>
+<ul><li>#algorithms</li><li>#bioinformatics</li><li>#computational-biology</li></ul>
+<p>★ 85292 · 硬件 &amp; 机器人</p>
+<p><a href="https://github.com/Developer-Y/cs-video-courses">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/Developer-Y/cs-video-courses">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

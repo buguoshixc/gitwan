@@ -1,0 +1,441 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）效率工具频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>效率工具 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/productivity.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>skills · Skills for Real Engineers. Straight from my .agents…</title>
+      <link>https://github.com/mattpocock/skills</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:mattpocock/skills</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>mattpocock/skills: Skills for Real Engineers. Straight from my .agents directory.
+★ 364951 (+1051/24h) | Shell | 今日 +1051 ★ · Shell · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/mattpocock/skills</description>
+      <content:encoded><![CDATA[<p><img src="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skill-repo-light_2x.png" alt="skills · Skills for Real Engineers. Straight from my .agents…" /></p>
+<h3>skills · Skills for Real Engineers. Straight from my .agents…</h3>
+<p>Skills for Real Engineers. Straight from my .agents directory.</p>
+<ul><li>今日 +1051 ★</li><li>Shell</li><li>MIT 协议</li></ul>
+<p>★ 364951 (+1051/24h) · Shell · MIT · 效率工具</p>
+<p><a href="https://github.com/mattpocock/skills">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/mattpocock/skills">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skill-repo-light_2x.png" medium="image" />
+      <enclosure url="https://res.cloudinary.com/total-typescript/image/upload/v1777382277/skill-repo-light_2x.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>ui-ux-pro-max-skill · An AI skill that provides design…</title>
+      <link>https://github.com/nextlevelbuilder/ui-ux-pro-max-skill</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:nextlevelbuilder/ui-ux-pro-max-skill</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>nextlevelbuilder/ui-ux-pro-max-skill: An AI skill that provides design intelligence for building professional UI/UX across multiple platforms.
+★ 178022 (+974/24h) | Python | 今日 +974 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/nextlevelbuilder/ui-ux-pro-max-skill</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/nextlevelbuilder/ui-ux-pro-max-skill/main/screenshots/website.png" alt="ui-ux-pro-max-skill · An AI skill that provides design…" /></p>
+<h3>ui-ux-pro-max-skill · An AI skill that provides design…</h3>
+<p>An AI skill that provides design intelligence for building professional UI/UX across multiple platforms.</p>
+<ul><li>今日 +974 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 178022 (+974/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/nextlevelbuilder/ui-ux-pro-max-skill">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/nextlevelbuilder/ui-ux-pro-max-skill">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/nextlevelbuilder/ui-ux-pro-max-skill/main/screenshots/website.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/nextlevelbuilder/ui-ux-pro-max-skill/main/screenshots/website.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>maigret · 🕵️‍♂️ Collect a dossier on a person by username…</title>
+      <link>https://github.com/soxoj/maigret</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:soxoj/maigret</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>soxoj/maigret: 🕵️‍♂️ Collect a dossier on a person by username from 30K websites
+★ 43828 (+684/24h) | Python | 今日 +684 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/soxoj/maigret</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/f7f0a27f-ed81-4f86-a3af-cbea7837b4cb" alt="maigret · 🕵️‍♂️ Collect a dossier on a person by username…" /></p>
+<h3>maigret · 🕵️‍♂️ Collect a dossier on a person by username…</h3>
+<p>🕵️‍♂️ Collect a dossier on a person by username from 30K websites</p>
+<ul><li>今日 +684 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 43828 (+684/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/soxoj/maigret">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/soxoj/maigret">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/f7f0a27f-ed81-4f86-a3af-cbea7837b4cb" medium="image" />
+    </item>
+    <item>
+      <title>MiniCPM-o · See, listen, and speak while thinking and acting.</title>
+      <link>https://github.com/OpenBMB/MiniCPM-o</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:OpenBMB/MiniCPM-o</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>OpenBMB/MiniCPM-o: See, listen, and speak while thinking and acting.
+★ 28399 (+362/24h) | Python | 今日 +362 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/MiniCPM-o</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" alt="MiniCPM-o · See, listen, and speak while thinking and acting." /></p>
+<h3>MiniCPM-o · See, listen, and speak while thinking and acting.</h3>
+<p>See, listen, and speak while thinking and acting.</p>
+<ul><li>今日 +362 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 28399 (+362/24h) · Python · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/OpenBMB/MiniCPM-o">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/OpenBMB/MiniCPM-o">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/OpenBMB/MiniCPM-o/main/assets/minicpmo5dot5/minicpm-o-5_5.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>humanoit · Open-source 3D character editor for body and face…</title>
+      <link>https://github.com/azakhary/humanoit</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:azakhary/humanoit</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>azakhary/humanoit: Open-source 3D character editor for body and face sculpting, strand-based hair grooming, garment design and animation.
+★ 9469 (+175/24h) | JavaScript | 今日 +175 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/azakhary/humanoit</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/azakhary/humanoit/main/docs/images/eye-motion.webp" alt="humanoit · Open-source 3D character editor for body and face…" /></p>
+<h3>humanoit · Open-source 3D character editor for body and face…</h3>
+<p>Open-source 3D character editor for body and face sculpting, strand-based hair grooming, garment design and animation.</p>
+<ul><li>今日 +175 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 9469 (+175/24h) · JavaScript · MIT · 效率工具</p>
+<p><a href="https://github.com/azakhary/humanoit">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/azakhary/humanoit">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/azakhary/humanoit/main/docs/images/eye-motion.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/azakhary/humanoit/main/docs/images/eye-motion.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>Agent-Reach · Give your AI agent eyes to see the entire…</title>
+      <link>https://github.com/Panniantong/Agent-Reach</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:Panniantong/Agent-Reach</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>Panniantong/Agent-Reach: Give your AI agent eyes to see the entire internet. Read &amp; search Twitter, Reddit, YouTube, GitHub, Bilibili, XiaoHongShu — one CLI, zero API fees.
+★ 132238 (+1236/24h) | Python | 今日 +1236 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/Panniantong/Agent-Reach</description>
+      <content:encoded><![CDATA[<h3>Agent-Reach · Give your AI agent eyes to see the entire…</h3>
+<p>Give your AI agent eyes to see the entire internet. Read &amp; search Twitter, Reddit, YouTube, GitHub, Bilibili, XiaoHongShu — one CLI, zero API fees.</p>
+<ul><li>今日 +1236 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 132238 (+1236/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/Panniantong/Agent-Reach">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/Panniantong/Agent-Reach">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>rustyfiles · A fast file manager for Windows and macOS that…</title>
+      <link>https://github.com/gelenmedya/rustyfiles</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:gelenmedya/rustyfiles</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>gelenmedya/rustyfiles: A fast file manager for Windows and macOS that never freezes: tabs, dual panes, archives as folders, Quick Look-style previews. A File Explorer and Finder…
+★ 29082 (+684/24h) | Rust | 今日 +684 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/gelenmedya/rustyfiles</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/docs/readme/cover.png" alt="rustyfiles · A fast file manager for Windows and macOS that…" /></p>
+<h3>rustyfiles · A fast file manager for Windows and macOS that…</h3>
+<p>A fast file manager for Windows and macOS that never freezes: tabs, dual panes, archives as folders, Quick Look-style previews. A File Explorer and Finder…</p>
+<ul><li>今日 +684 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 29082 (+684/24h) · Rust · MIT · 效率工具</p>
+<p><a href="https://github.com/gelenmedya/rustyfiles">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/gelenmedya/rustyfiles">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/docs/readme/cover.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/docs/readme/cover.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>reverse-api-engineer · Reverse engineer any website into a…</title>
+      <link>https://github.com/kalil0321/reverse-api-engineer</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:kalil0321/reverse-api-engineer</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>kalil0321/reverse-api-engineer: Reverse engineer any website into a typed API client. Works with Claude Code, Codex, Cursor and OpenCode.
+★ 18450 (+1002/24h) | Python | 今日 +1002 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/kalil0321/reverse-api-engineer</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/kalil0321/reverse-api-engineer/main/assets/rae-agent-steam.gif" alt="reverse-api-engineer · Reverse engineer any website into a…" /></p>
+<h3>reverse-api-engineer · Reverse engineer any website into a…</h3>
+<p>Reverse engineer any website into a typed API client. Works with Claude Code, Codex, Cursor and OpenCode.</p>
+<ul><li>今日 +1002 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 18450 (+1002/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/kalil0321/reverse-api-engineer">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/kalil0321/reverse-api-engineer">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/kalil0321/reverse-api-engineer/main/assets/rae-agent-steam.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/kalil0321/reverse-api-engineer/main/assets/rae-agent-steam.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>jailbreaks · LIST OF ALL MY JAILBREAKS</title>
+      <link>https://github.com/togg53192-cmd/jailbreaks</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:togg53192-cmd/jailbreaks</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>togg53192-cmd/jailbreaks: LIST OF ALL MY JAILBREAKS
+★ 33092 (+291/24h) | 今日 +1164 ★
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/togg53192-cmd/jailbreaks</description>
+      <content:encoded><![CDATA[<h3>jailbreaks · LIST OF ALL MY JAILBREAKS</h3>
+<p>LIST OF ALL MY JAILBREAKS</p>
+<ul><li>今日 +1164 ★</li></ul>
+<p>★ 33092 (+291/24h) · 效率工具</p>
+<p><a href="https://github.com/togg53192-cmd/jailbreaks">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/togg53192-cmd/jailbreaks">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</title>
+      <link>https://github.com/mino-minomushi/NatuPy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:mino-minomushi/NatuPy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>mino-minomushi/NatuPy: 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python
+★ 2562 (+1077/24h) | Python | 今日 +1077 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/mino-minomushi/NatuPy</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" alt="NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python" /></p>
+<h3>NatuPy · 自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</h3>
+<p>自然な乳揺れを、科学する。Natural Breast Motion Physics in Python</p>
+<ul><li>今日 +1077 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 2562 (+1077/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/mino-minomushi/NatuPy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/mino-minomushi/NatuPy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/mino-minomushi/NatuPy/main/docs/banner.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>linkedin-skills · Claude skills for LinkedIn. 12 Claude Code…</title>
+      <link>https://github.com/sergebulaev/linkedin-skills</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:sergebulaev/linkedin-skills</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>sergebulaev/linkedin-skills: Claude skills for LinkedIn. 12 Claude Code and Codex skills that write human-sounding LinkedIn posts, craft comments that get noticed, analyze your feed, and…
+★ 9802 (+210/24h) | Python | 今日 +421 ★ · Python · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/sergebulaev/linkedin-skills</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" alt="linkedin-skills · Claude skills for LinkedIn. 12 Claude Code…" /></p>
+<h3>linkedin-skills · Claude skills for LinkedIn. 12 Claude Code…</h3>
+<p>Claude skills for LinkedIn. 12 Claude Code and Codex skills that write human-sounding LinkedIn posts, craft comments that get noticed, analyze your feed, and…</p>
+<ul><li>今日 +421 ★</li><li>Python</li><li>MIT 协议</li></ul>
+<p>★ 9802 (+210/24h) · Python · MIT · 效率工具</p>
+<p><a href="https://github.com/sergebulaev/linkedin-skills">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/sergebulaev/linkedin-skills">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/sergebulaev/linkedin-skills/main/assets/linkedin-skills-hero.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>jinsb · a random injection tool for sb and apps</title>
+      <link>https://github.com/34306/jinsb</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:34306/jinsb</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>34306/jinsb: a random injection tool for sb and apps
+★ 1324 (+566/24h) | Assembly | 今日 +566 ★ · Assembly
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/34306/jinsb</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" alt="jinsb · a random injection tool for sb and apps" /></p>
+<h3>jinsb · a random injection tool for sb and apps</h3>
+<p>a random injection tool for sb and apps</p>
+<ul><li>今日 +566 ★</li><li>Assembly</li></ul>
+<p>★ 1324 (+566/24h) · Assembly · 效率工具</p>
+<p><a href="https://github.com/34306/jinsb">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/34306/jinsb">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/34306/jinsb/main/docs/duo_home.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>mitnc · MIT + No Capture License (MITNC-1.1): MIT-style…</title>
+      <link>https://github.com/the-shop/mitnc</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:the-shop/mitnc</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>the-shop/mitnc: MIT + No Capture License (MITNC-1.1): MIT-style permissive license excluding Controlled Groups that impose asymmetric AI research restrictions or VIP gating
+★ 26808 (+129/24h) | 今日 +129 ★ · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/the-shop/mitnc</description>
+      <content:encoded><![CDATA[<h3>mitnc · MIT + No Capture License (MITNC-1.1): MIT-style…</h3>
+<p>MIT + No Capture License (MITNC-1.1): MIT-style permissive license excluding Controlled Groups that impose asymmetric AI research restrictions or VIP gating</p>
+<ul><li>今日 +129 ★</li><li>Other 协议</li></ul>
+<p>★ 26808 (+129/24h) · Other · 效率工具</p>
+<p><a href="https://github.com/the-shop/mitnc">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/the-shop/mitnc">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>agent-wechat · Open source WeChat client alternative for…</title>
+      <link>https://github.com/thisnick/agent-wechat</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:thisnick/agent-wechat</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>thisnick/agent-wechat: Open source WeChat client alternative for desktop, CLI, API &amp; AI agents (OpenClaw) · 开源微信客户端
+★ 5257 (+234/24h) | Rust | 今日 +1877 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/thisnick/agent-wechat</description>
+      <content:encoded><![CDATA[<h3>agent-wechat · Open source WeChat client alternative for…</h3>
+<p>Open source WeChat client alternative for desktop, CLI, API &amp; AI agents (OpenClaw) · 开源微信客户端</p>
+<ul><li>今日 +1877 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 5257 (+234/24h) · Rust · MIT · 效率工具</p>
+<p><a href="https://github.com/thisnick/agent-wechat">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/thisnick/agent-wechat">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>NOCA · NVIDIA Open Computer Agent (NOCA): a computer-use agent…</title>
+      <link>https://github.com/NVIDIA/NOCA</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:NVIDIA/NOCA</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>NVIDIA/NOCA: NVIDIA Open Computer Agent (NOCA): a computer-use agent and CLI for desktop, browser, and terminal workflows on isolated target machines.
+★ 15001 (+171/24h) | Python | 今日 +684 ★ · Python · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NVIDIA/NOCA</description>
+      <content:encoded><![CDATA[<h3>NOCA · NVIDIA Open Computer Agent (NOCA): a computer-use agent…</h3>
+<p>NVIDIA Open Computer Agent (NOCA): a computer-use agent and CLI for desktop, browser, and terminal workflows on isolated target machines.</p>
+<ul><li>今日 +684 ★</li><li>Python</li><li>Apache-2.0 协议</li></ul>
+<p>★ 15001 (+171/24h) · Python · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/NVIDIA/NOCA">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NVIDIA/NOCA">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>gln · Lean 开源项目</title>
+      <link>https://github.com/constantterm/gln</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:constantterm/gln</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>constantterm/gln: gln · Lean 开源项目
+★ 3151 (+150/24h) | Lean | 今日 +150 ★ · Lean · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/constantterm/gln</description>
+      <content:encoded><![CDATA[<h3>gln · Lean 开源项目</h3>
+<p>gln · Lean 开源项目</p>
+<ul><li>今日 +150 ★</li><li>Lean</li><li>Apache-2.0 协议</li></ul>
+<p>★ 3151 (+150/24h) · Lean · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/constantterm/gln">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/constantterm/gln">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>ShareX · ShareX is a free and open-source application that…</title>
+      <link>https://github.com/ShareX/ShareX</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ShareX/ShareX</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>ShareX/ShareX: ShareX is a free and open-source application that enables users to capture or record any area of their screen with a single keystroke. It also supports…
+★ 42953 (+34/24h) | C# | 今日 +34 ★ · C# · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ShareX/ShareX</description>
+      <content:encoded><![CDATA[<p><img src="https://getsharex.com/img/ShareX_Screenshot.png" alt="ShareX · ShareX is a free and open-source application that…" /></p>
+<h3>ShareX · ShareX is a free and open-source application that…</h3>
+<p>ShareX is a free and open-source application that enables users to capture or record any area of their screen with a single keystroke. It also supports…</p>
+<ul><li>今日 +34 ★</li><li>C#</li><li>GPL-3.0 协议</li></ul>
+<p>★ 42953 (+34/24h) · C# · GPL-3.0 · 效率工具</p>
+<p><a href="https://github.com/ShareX/ShareX">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ShareX/ShareX">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://getsharex.com/img/ShareX_Screenshot.png" medium="image" />
+      <enclosure url="https://getsharex.com/img/ShareX_Screenshot.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>not-just-x · Anti-slop and humanizer skill for every medium…</title>
+      <link>https://github.com/farrashaykar/not-just-x</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:farrashaykar/not-just-x</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>farrashaykar/not-just-x: Anti-slop and humanizer skill for every medium: English and Indonesian, with beta Mandarin, Japanese, Korean and French. Detects machine-made habits, keeps…
+★ 1206 (+32/24h) | JavaScript | 今日 +32 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/farrashaykar/not-just-x</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/farrashaykar/not-just-x/main/docs/assets/demo.png" alt="not-just-x · Anti-slop and humanizer skill for every medium…" /></p>
+<h3>not-just-x · Anti-slop and humanizer skill for every medium…</h3>
+<p>Anti-slop and humanizer skill for every medium: English and Indonesian, with beta Mandarin, Japanese, Korean and French. Detects machine-made habits, keeps…</p>
+<ul><li>今日 +32 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 1206 (+32/24h) · JavaScript · MIT · 效率工具</p>
+<p><a href="https://github.com/farrashaykar/not-just-x">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/farrashaykar/not-just-x">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/farrashaykar/not-just-x/main/docs/assets/demo.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/farrashaykar/not-just-x/main/docs/assets/demo.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>WSM · Run Mac apps on Windows in separate windows or use the…</title>
+      <link>https://github.com/mxhm11cr/WSM</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:mxhm11cr/WSM</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>mxhm11cr/WSM: Run Mac apps on Windows in separate windows or use the full desktop in Mac mode. Generally stable with macOS Tahoe; macOS 27 remains experimental. Download…
+★ 8976 (+8/24h) | C++ | 今日 +33 ★ · C++ · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/mxhm11cr/WSM</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/mxhm11cr/WSM/main/docs/media/logicpro.webp" alt="WSM · Run Mac apps on Windows in separate windows or use the…" /></p>
+<h3>WSM · Run Mac apps on Windows in separate windows or use the…</h3>
+<p>Run Mac apps on Windows in separate windows or use the full desktop in Mac mode. Generally stable with macOS Tahoe; macOS 27 remains experimental. Download…</p>
+<ul><li>今日 +33 ★</li><li>C++</li><li>Apache-2.0 协议</li></ul>
+<p>★ 8976 (+8/24h) · C++ · Apache-2.0 · 效率工具</p>
+<p><a href="https://github.com/mxhm11cr/WSM">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/mxhm11cr/WSM">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/mxhm11cr/WSM/main/docs/media/logicpro.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/mxhm11cr/WSM/main/docs/media/logicpro.webp" length="0" type="image/webp" />
+    </item>
+    <item>
+      <title>yazi · 💥 Blazing fast terminal file manager written in Rust…</title>
+      <link>https://github.com/sxyazi/yazi</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:sxyazi/yazi</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>sxyazi/yazi: 💥 Blazing fast terminal file manager written in Rust, based on async I/O.
+★ 44439 (+15/24h) | Rust | 今日 +15 ★ · Rust · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/sxyazi/yazi</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/663900193/c1f495b1-8d69-4dba-a7e3-dbfde3a817f6" alt="yazi · 💥 Blazing fast terminal file manager written in Rust…" /></p>
+<h3>yazi · 💥 Blazing fast terminal file manager written in Rust…</h3>
+<p>💥 Blazing fast terminal file manager written in Rust, based on async I/O.</p>
+<ul><li>今日 +15 ★</li><li>Rust</li><li>MIT 协议</li></ul>
+<p>★ 44439 (+15/24h) · Rust · MIT · 效率工具</p>
+<p><a href="https://github.com/sxyazi/yazi">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/sxyazi/yazi">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/663900193/c1f495b1-8d69-4dba-a7e3-dbfde3a817f6" medium="image" />
+    </item>
+    <item>
+      <title>n8n · Fair-code workflow automation platform with native AI…</title>
+      <link>https://github.com/n8n-io/n8n</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:n8n-io/n8n</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>n8n-io/n8n: Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.
+★ 215991 | TypeScript | TypeScript · Other 协议 · #ai
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/n8n-io/n8n</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/n8n-io/n8n/master/assets/readme-banner.jpg" alt="n8n · Fair-code workflow automation platform with native AI…" /></p>
+<h3>n8n · Fair-code workflow automation platform with native AI…</h3>
+<p>Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.</p>
+<ul><li>TypeScript</li><li>Other 协议</li><li>#ai</li></ul>
+<p>★ 215991 · TypeScript · Other · 效率工具</p>
+<p><a href="https://github.com/n8n-io/n8n">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/n8n-io/n8n">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/n8n-io/n8n/master/assets/readme-banner.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/n8n-io/n8n/master/assets/readme-banner.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>ohmyzsh · 🙃 A delightful, community-driven framework for…</title>
+      <link>https://github.com/ohmyzsh/ohmyzsh</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ohmyzsh/ohmyzsh</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>ohmyzsh/ohmyzsh: 🙃 A delightful, community-driven framework for managing your zsh configuration. Built by 2,600+ contributors, with hundreds of plugins (git, rails, laravel, node, python, docker, kubectl, aws, and more), themes to spice up your terminal, and automatic updates to keep your command line feeling like home.
+★ 191817 | Shell | Shell · MIT 协议 · #cli
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ohmyzsh/ohmyzsh</description>
+      <content:encoded><![CDATA[<p><img src="https://cloud.githubusercontent.com/assets/2618447/6316862/70f58fb6-ba03-11e4-82c9-c083bf9a6574.png" alt="ohmyzsh · 🙃 A delightful, community-driven framework for…" /></p>
+<h3>ohmyzsh · 🙃 A delightful, community-driven framework for…</h3>
+<p>🙃 A delightful, community-driven framework for managing your zsh configuration. Built by 2,600+ contributors, with hundreds of plugins (git, rails, laravel, node, python, docker, kubectl, aws, and more), themes to spice up your terminal, and automatic updates to keep your command line feeling like home.</p>
+<ul><li>Shell</li><li>MIT 协议</li><li>#cli</li></ul>
+<p>★ 191817 · Shell · MIT · 效率工具</p>
+<p><a href="https://github.com/ohmyzsh/ohmyzsh">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ohmyzsh/ohmyzsh">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://cloud.githubusercontent.com/assets/2618447/6316862/70f58fb6-ba03-11e4-82c9-c083bf9a6574.png" medium="image" />
+      <enclosure url="https://cloud.githubusercontent.com/assets/2618447/6316862/70f58fb6-ba03-11e4-82c9-c083bf9a6574.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>dashy · 🚀 A self-hostable personal dashboard built for you.…</title>
+      <link>https://github.com/lissy93/dashy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:lissy93/dashy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>lissy93/dashy: 🚀 A self-hostable personal dashboard built for you. Includes status-checking, widgets, themes, icon packs, a UI editor and tons more!
+★ 27354 (+8/24h) | Vue | 今日 +8 ★ · Vue · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/lissy93/dashy</description>
+      <content:encoded><![CDATA[<p><img src="https://i.ibb.co/yhbt6CY/dashy.png" alt="dashy · 🚀 A self-hostable personal dashboard built for you.…" /></p>
+<h3>dashy · 🚀 A self-hostable personal dashboard built for you.…</h3>
+<p>🚀 A self-hostable personal dashboard built for you. Includes status-checking, widgets, themes, icon packs, a UI editor and tons more!</p>
+<ul><li>今日 +8 ★</li><li>Vue</li><li>MIT 协议</li></ul>
+<p>★ 27354 (+8/24h) · Vue · MIT · 效率工具</p>
+<p><a href="https://github.com/lissy93/dashy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/lissy93/dashy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://i.ibb.co/yhbt6CY/dashy.png" medium="image" />
+      <enclosure url="https://i.ibb.co/yhbt6CY/dashy.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>cc-switch · A cross-platform desktop All-in-One assistant for…</title>
+      <link>https://github.com/farion1231/cc-switch</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:farion1231/cc-switch</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>farion1231/cc-switch: A cross-platform desktop All-in-One assistant for Claude Code, Codex, OpenCode,DeepSeek Harness and more. Only official website: ccswitch.io
+★ 165065 | Rust | Rust · MIT 协议 · #ai-tools
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/farion1231/cc-switch</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/farion1231/cc-switch/main/assets/partners/banners/kimi-banner-en.png" alt="cc-switch · A cross-platform desktop All-in-One assistant for…" /></p>
+<h3>cc-switch · A cross-platform desktop All-in-One assistant for…</h3>
+<p>A cross-platform desktop All-in-One assistant for Claude Code, Codex, OpenCode,DeepSeek Harness and more. Only official website: ccswitch.io</p>
+<ul><li>Rust</li><li>MIT 协议</li><li>#ai-tools</li></ul>
+<p>★ 165065 · Rust · MIT · 效率工具</p>
+<p><a href="https://github.com/farion1231/cc-switch">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/farion1231/cc-switch">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/farion1231/cc-switch/main/assets/partners/banners/kimi-banner-en.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/farion1231/cc-switch/main/assets/partners/banners/kimi-banner-en.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>OpenFactory · The open standard for AI factories, running on…</title>
+      <link>https://github.com/AgentlyLabs/OpenFactory</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AgentlyLabs/OpenFactory</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>效率工具</category>
+      <description>AgentlyLabs/OpenFactory: The open standard for AI factories, running on the AI plans you already pay for. Connect Claude Code, Codex, Grok and more in one terminal: one AI builds…
+★ 1270 (+9/24h) | JavaScript | 今日 +75 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AgentlyLabs/OpenFactory</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AgentlyLabs/OpenFactory/main/assets/film.webp" alt="OpenFactory · The open standard for AI factories, running on…" /></p>
+<h3>OpenFactory · The open standard for AI factories, running on…</h3>
+<p>The open standard for AI factories, running on the AI plans you already pay for. Connect Claude Code, Codex, Grok and more in one terminal: one AI builds…</p>
+<ul><li>今日 +75 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 1270 (+9/24h) · JavaScript · MIT · 效率工具</p>
+<p><a href="https://github.com/AgentlyLabs/OpenFactory">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AgentlyLabs/OpenFactory">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AgentlyLabs/OpenFactory/main/assets/film.webp" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AgentlyLabs/OpenFactory/main/assets/film.webp" length="0" type="image/webp" />
+    </item>
+  </channel>
+</rss>

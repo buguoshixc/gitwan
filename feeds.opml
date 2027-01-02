@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>GitWan（极玩开源）订阅源</title>
+    <dateModified>Sat, 02 Jan 2027 02:49:13 GMT</dateModified>
+  </head>
+  <body>
+    <outline text="GitWan（极玩开源）每日开源早报" title="GitWan（极玩开源）每日开源早报" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/feed.xml" htmlUrl="https://buguoshixc.github.io/gitwan/" />
+    <outline text="AI &amp; Agent" title="AI &amp; Agent" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/ai.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/ai" />
+    <outline text="效率工具" title="效率工具" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/productivity.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/productivity" />
+    <outline text="Flutter / 跨端" title="Flutter / 跨端" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/cross-platform.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/cross-platform" />
+    <outline text="前端 &amp; Web" title="前端 &amp; Web" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/web.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/web" />
+    <outline text="后端 &amp; 云原生" title="后端 &amp; 云原生" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/backend.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/backend" />
+    <outline text="Rust / 系统" title="Rust / 系统" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/rust-sys.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/rust-sys" />
+    <outline text="硬件 &amp; 机器人" title="硬件 &amp; 机器人" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/hardware.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/hardware" />
+    <outline text="游戏 &amp; 创意" title="游戏 &amp; 创意" type="rss" xmlUrl="https://buguoshixc.github.io/gitwan/channels/fun-game.xml" htmlUrl="https://buguoshixc.github.io/gitwan/#/channel/fun-game" />
+  </body>
+</opml>

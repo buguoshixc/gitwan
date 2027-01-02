@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）后端 &amp; 云原生频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>后端 &amp; 云原生 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/backend.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>osv-scanner · Vulnerability scanner written in Go which uses…</title>
+      <link>https://github.com/google/osv-scanner</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:google/osv-scanner</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>google/osv-scanner: Vulnerability scanner written in Go which uses the data provided by
+★ 12681 (+144/24h) | Go | 今日 +144 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/google/osv-scanner</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/8bb95366-27ec-45d1-86ed-e42890f2fb46" alt="osv-scanner · Vulnerability scanner written in Go which uses…" /></p>
+<h3>osv-scanner · Vulnerability scanner written in Go which uses…</h3>
+<p>Vulnerability scanner written in Go which uses the data provided by</p>
+<ul><li>今日 +144 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 12681 (+144/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/google/osv-scanner">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/google/osv-scanner">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/8bb95366-27ec-45d1-86ed-e42890f2fb46" medium="image" />
+    </item>
+    <item>
+      <title>motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…</title>
+      <link>https://github.com/t8y2/motty</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:t8y2/motty</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>t8y2/motty: SSH, SFTP, port forwarding, VNC/RDP, AI assistant and MCP in one native window — Go desktop app on Viva, no webview. Also runs in a browser via Docker.
+★ 6974 (+124/24h) | Go | 今日 +124 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/t8y2/motty</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" alt="motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…" /></p>
+<h3>motty · SSH, SFTP, port forwarding, VNC/RDP, AI assistant and…</h3>
+<p>SSH, SFTP, port forwarding, VNC/RDP, AI assistant and MCP in one native window — Go desktop app on Viva, no webview. Also runs in a browser via Docker.</p>
+<ul><li>今日 +124 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 6974 (+124/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/t8y2/motty">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/t8y2/motty">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/t8y2/motty/main/assets/readme-hero.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>hatchet · 🪓 An orchestration engine for background tasks, AI…</title>
+      <link>https://github.com/hatchet-dev/hatchet</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:hatchet-dev/hatchet</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>hatchet-dev/hatchet: 🪓 An orchestration engine for background tasks, AI agents, and durable workflows
+★ 9168 (+309/24h) | Go | 今日 +309 ★ · Go · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/hatchet-dev/hatchet</description>
+      <content:encoded><![CDATA[<h3>hatchet · 🪓 An orchestration engine for background tasks, AI…</h3>
+<p>🪓 An orchestration engine for background tasks, AI agents, and durable workflows</p>
+<ul><li>今日 +309 ★</li><li>Go</li><li>MIT 协议</li></ul>
+<p>★ 9168 (+309/24h) · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/hatchet-dev/hatchet">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/hatchet-dev/hatchet">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>OpenMausBot · Open-source Grok Bot alternative with a virtual…</title>
+      <link>https://github.com/milind-soni/OpenMausBot</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:milind-soni/OpenMausBot</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>milind-soni/OpenMausBot: Open-source Grok Bot alternative with a virtual machine that bots can use
+★ 33898 (+104/24h) | TypeScript | 今日 +104 ★ · TypeScript · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/milind-soni/OpenMausBot</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/docs/screenshots/hero.png" alt="OpenMausBot · Open-source Grok Bot alternative with a virtual…" /></p>
+<h3>OpenMausBot · Open-source Grok Bot alternative with a virtual…</h3>
+<p>Open-source Grok Bot alternative with a virtual machine that bots can use</p>
+<ul><li>今日 +104 ★</li><li>TypeScript</li><li>Apache-2.0 协议</li></ul>
+<p>★ 33898 (+104/24h) · TypeScript · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/milind-soni/OpenMausBot">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/milind-soni/OpenMausBot">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/docs/screenshots/hero.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/docs/screenshots/hero.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>echo-dot-assist · Turn Amazon Echos (Echo Dot 3, Echo Dot 2…</title>
+      <link>https://github.com/Gamer92000/echo-dot-assist</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:Gamer92000/echo-dot-assist</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>Gamer92000/echo-dot-assist: Turn Amazon Echos (Echo Dot 3, Echo Dot 2, Echo 2) into local Home Assistant voice satellites. Keeps Amazon&apos;s mic processing and wake word engine, replaces…
+★ 4842 (+109/24h) | C | 今日 +219 ★ · C · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/Gamer92000/echo-dot-assist</description>
+      <content:encoded><![CDATA[<h3>echo-dot-assist · Turn Amazon Echos (Echo Dot 3, Echo Dot 2…</h3>
+<p>Turn Amazon Echos (Echo Dot 3, Echo Dot 2, Echo 2) into local Home Assistant voice satellites. Keeps Amazon&apos;s mic processing and wake word engine, replaces…</p>
+<ul><li>今日 +219 ★</li><li>C</li><li>MIT 协议</li></ul>
+<p>★ 4842 (+109/24h) · C · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/Gamer92000/echo-dot-assist">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/Gamer92000/echo-dot-assist">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>trivy · Find vulnerabilities, misconfigurations, secrets, SBOM…</title>
+      <link>https://github.com/aquasecurity/trivy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:aquasecurity/trivy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>aquasecurity/trivy: Find vulnerabilities, misconfigurations, secrets, SBOM in containers, Kubernetes, code repositories, clouds and more
+★ 41551 (+17/24h) | Go | 今日 +17 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/aquasecurity/trivy</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/aquasecurity/trivy/main/docs/imgs/trivy-k8s.png" alt="trivy · Find vulnerabilities, misconfigurations, secrets, SBOM…" /></p>
+<h3>trivy · Find vulnerabilities, misconfigurations, secrets, SBOM…</h3>
+<p>Find vulnerabilities, misconfigurations, secrets, SBOM in containers, Kubernetes, code repositories, clouds and more</p>
+<ul><li>今日 +17 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 41551 (+17/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/aquasecurity/trivy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/aquasecurity/trivy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/aquasecurity/trivy/main/docs/imgs/trivy-k8s.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/aquasecurity/trivy/main/docs/imgs/trivy-k8s.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>AdGuardHome · Network-wide ads &amp; trackers blocking DNS server</title>
+      <link>https://github.com/AdguardTeam/AdGuardHome</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:AdguardTeam/AdGuardHome</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>AdguardTeam/AdGuardHome: Network-wide ads &amp; trackers blocking DNS server
+★ 39700 (+10/24h) | Go | 今日 +20 ★ · Go · GPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/AdguardTeam/AdGuardHome</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/AdguardTeam/AdGuardHome/master/doc/adguard_home_demo_v1_lightmode.gif" alt="AdGuardHome · Network-wide ads &amp; trackers blocking DNS server" /></p>
+<h3>AdGuardHome · Network-wide ads &amp; trackers blocking DNS server</h3>
+<p>Network-wide ads &amp; trackers blocking DNS server</p>
+<ul><li>今日 +20 ★</li><li>Go</li><li>GPL-3.0 协议</li></ul>
+<p>★ 39700 (+10/24h) · Go · GPL-3.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/AdguardTeam/AdGuardHome">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/AdguardTeam/AdGuardHome">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/AdguardTeam/AdGuardHome/master/doc/adguard_home_demo_v1_lightmode.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/AdguardTeam/AdGuardHome/master/doc/adguard_home_demo_v1_lightmode.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>fiber · ⚡️ Express inspired web framework written in Go</title>
+      <link>https://github.com/gofiber/fiber</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:gofiber/fiber</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>gofiber/fiber: ⚡️ Express inspired web framework written in Go
+★ 41265 (+7/24h) | Go | 今日 +7 ★ · Go · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/gofiber/fiber</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/gofiber/docs/master/static/img/v3/plaintext.png" alt="fiber · ⚡️ Express inspired web framework written in Go" /></p>
+<h3>fiber · ⚡️ Express inspired web framework written in Go</h3>
+<p>⚡️ Express inspired web framework written in Go</p>
+<ul><li>今日 +7 ★</li><li>Go</li><li>MIT 协议</li></ul>
+<p>★ 41265 (+7/24h) · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/gofiber/fiber">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/gofiber/fiber">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/gofiber/docs/master/static/img/v3/plaintext.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/gofiber/docs/master/static/img/v3/plaintext.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>compose · Define and run multi-container applications with…</title>
+      <link>https://github.com/docker/compose</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:docker/compose</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>docker/compose: Define and run multi-container applications with Docker
+★ 39752 (+27/24h) | Go | 今日 +27 ★ · Go · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/docker/compose</description>
+      <content:encoded><![CDATA[<h3>compose · Define and run multi-container applications with…</h3>
+<p>Define and run multi-container applications with Docker</p>
+<ul><li>今日 +27 ★</li><li>Go</li><li>Apache-2.0 协议</li></ul>
+<p>★ 39752 (+27/24h) · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/docker/compose">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/docker/compose">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>ollama · Get up and running with Inkling, Kimi, GLM, MiniMax…</title>
+      <link>https://github.com/ollama/ollama</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ollama/ollama</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>ollama/ollama: Get up and running with Inkling, Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.
+★ 191884 | Go | Go · MIT 协议 · #deepseek
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ollama/ollama</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/ollama/ollama/assets/3325447/0d0b44e2-8f4a-4e99-9b52-a5c1c741c8f7" alt="ollama · Get up and running with Inkling, Kimi, GLM, MiniMax…" /></p>
+<h3>ollama · Get up and running with Inkling, Kimi, GLM, MiniMax…</h3>
+<p>Get up and running with Inkling, Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.</p>
+<ul><li>Go</li><li>MIT 协议</li><li>#deepseek</li></ul>
+<p>★ 191884 · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/ollama/ollama">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ollama/ollama">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/ollama/ollama/assets/3325447/0d0b44e2-8f4a-4e99-9b52-a5c1c741c8f7" medium="image" />
+    </item>
+    <item>
+      <title>croc · Easily and securely send things from one computer to…</title>
+      <link>https://github.com/schollz/croc</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:schollz/croc</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>schollz/croc: Easily and securely send things from one computer to another :crocodile: :package:
+★ 41315 (+4/24h) | Go | 今日 +4 ★ · Go · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/schollz/croc</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/schollz/croc/main/web/src/assets/croc.jpg" alt="croc · Easily and securely send things from one computer to…" /></p>
+<h3>croc · Easily and securely send things from one computer to…</h3>
+<p>Easily and securely send things from one computer to another :crocodile: :package:</p>
+<ul><li>今日 +4 ★</li><li>Go</li><li>MIT 协议</li></ul>
+<p>★ 41315 (+4/24h) · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/schollz/croc">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/schollz/croc">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/schollz/croc/main/web/src/assets/croc.jpg" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/schollz/croc/main/web/src/assets/croc.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>go · The Go programming language</title>
+      <link>https://github.com/golang/go</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:golang/go</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>golang/go: The Go programming language
+★ 138727 | Go | Go · BSD-3-Clause 协议 · #go
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/golang/go</description>
+      <content:encoded><![CDATA[<p><img src="https://golang.org/doc/gopher/fiveyears.jpg" alt="go · The Go programming language" /></p>
+<h3>go · The Go programming language</h3>
+<p>The Go programming language</p>
+<ul><li>Go</li><li>BSD-3-Clause 协议</li><li>#go</li></ul>
+<p>★ 138727 · Go · BSD-3-Clause · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/golang/go">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/golang/go">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://golang.org/doc/gopher/fiveyears.jpg" medium="image" />
+      <enclosure url="https://golang.org/doc/gopher/fiveyears.jpg" length="0" type="image/jpeg" />
+    </item>
+    <item>
+      <title>supabase · The Postgres development platform. Supabase gives…</title>
+      <link>https://github.com/supabase/supabase</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:supabase/supabase</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>supabase/supabase: The Postgres development platform. Supabase gives you a dedicated Postgres database to build your web, mobile, and AI applications.
+★ 116606 | TypeScript | TypeScript · Apache-2.0 协议 · #ai
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/supabase/supabase</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/supabase/supabase/master/apps/www/public/images/github/supabase-dashboard.png" alt="supabase · The Postgres development platform. Supabase gives…" /></p>
+<h3>supabase · The Postgres development platform. Supabase gives…</h3>
+<p>The Postgres development platform. Supabase gives you a dedicated Postgres database to build your web, mobile, and AI applications.</p>
+<ul><li>TypeScript</li><li>Apache-2.0 协议</li><li>#ai</li></ul>
+<p>★ 116606 · TypeScript · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/supabase/supabase">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/supabase/supabase">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/supabase/supabase/master/apps/www/public/images/github/supabase-dashboard.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/supabase/supabase/master/apps/www/public/images/github/supabase-dashboard.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>caddy: Fast and extensible multi-platform HTTP/1-2-3 web server…</title>
+      <link>https://github.com/caddyserver/caddy</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:caddyserver/caddy</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>caddyserver/caddy: Fast and extensible multi-platform HTTP/1-2-3 web server with automatic HTTPS
+★ 80537 | Go | Go 实现 · #acme · #automatic-https
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/caddyserver/caddy</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/3a5b7419-6925-48f6-ae75-d231f4a4f0c2" alt="caddy: Fast and extensible multi-platform HTTP/1-2-3 web server…" /></p>
+<h3>caddy: Fast and extensible multi-platform HTTP/1-2-3 web server…</h3>
+<p>Fast and extensible multi-platform HTTP/1-2-3 web server with automatic HTTPS</p>
+<ul><li>Go 实现</li><li>#acme</li><li>#automatic-https</li></ul>
+<p>★ 80537 · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/caddyserver/caddy">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/caddyserver/caddy">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/3a5b7419-6925-48f6-ae75-d231f4a4f0c2" medium="image" />
+    </item>
+    <item>
+      <title>mattermost · Mattermost is an open source platform for secure…</title>
+      <link>https://github.com/mattermost/mattermost</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:mattermost/mattermost</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>mattermost/mattermost: Mattermost is an open source platform for secure collaboration across the entire software development lifecycle..
+★ 40001 (+1/24h) | TypeScript | 今日 +1 ★ · TypeScript · Other 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/mattermost/mattermost</description>
+      <content:encoded><![CDATA[<p><img src="https://user-images.githubusercontent.com/7205829/136107976-7a894c9e-290a-490d-8501-e5fdbfc3785a.png" alt="mattermost · Mattermost is an open source platform for secure…" /></p>
+<h3>mattermost · Mattermost is an open source platform for secure…</h3>
+<p>Mattermost is an open source platform for secure collaboration across the entire software development lifecycle..</p>
+<ul><li>今日 +1 ★</li><li>TypeScript</li><li>Other 协议</li></ul>
+<p>★ 40001 (+1/24h) · TypeScript · Other · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/mattermost/mattermost">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/mattermost/mattermost">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://user-images.githubusercontent.com/7205829/136107976-7a894c9e-290a-490d-8501-e5fdbfc3785a.png" medium="image" />
+      <enclosure url="https://user-images.githubusercontent.com/7205829/136107976-7a894c9e-290a-490d-8501-e5fdbfc3785a.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>act — Run your GitHub Actions locally 🚀</title>
+      <link>https://github.com/nektos/act</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:nektos/act</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>nektos/act: Run your GitHub Actions locally 🚀
+★ 73039 | Go | Go 实现 · #ci · #devops
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/nektos/act</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/nektos/act/main/docs/img/act-quickstart.gif" alt="act — Run your GitHub Actions locally 🚀" /></p>
+<h3>act — Run your GitHub Actions locally 🚀</h3>
+<p>Run your GitHub Actions locally 🚀</p>
+<ul><li>Go 实现</li><li>#ci</li><li>#devops</li></ul>
+<p>★ 73039 · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/nektos/act">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/nektos/act">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/nektos/act/main/docs/img/act-quickstart.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/nektos/act/main/docs/img/act-quickstart.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>traefik — The Cloud Native Application Proxy</title>
+      <link>https://github.com/traefik/traefik</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:traefik/traefik</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>traefik/traefik: The Cloud Native Application Proxy
+★ 66214 | Go | Go 实现 · #consul · #docker
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/traefik/traefik</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/traefik/traefik/master/docs/content/assets/img/traefik-architecture.png" alt="traefik — The Cloud Native Application Proxy" /></p>
+<h3>traefik — The Cloud Native Application Proxy</h3>
+<p>The Cloud Native Application Proxy</p>
+<ul><li>Go 实现</li><li>#consul</li><li>#docker</li></ul>
+<p>★ 66214 · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/traefik/traefik">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/traefik/traefik">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/traefik/traefik/master/docs/content/assets/img/traefik-architecture.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/traefik/traefik/master/docs/content/assets/img/traefik-architecture.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>project-based-learning · Curated list of project-based tutorials</title>
+      <link>https://github.com/practical-tutorials/project-based-learning</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:practical-tutorials/project-based-learning</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>practical-tutorials/project-based-learning: Curated list of project-based tutorials
+★ 292616 | Python | Python · MIT 协议 · #beginner-project
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/practical-tutorials/project-based-learning</description>
+      <content:encoded><![CDATA[<h3>project-based-learning · Curated list of project-based tutorials</h3>
+<p>Curated list of project-based tutorials</p>
+<ul><li>Python</li><li>MIT 协议</li><li>#beginner-project</li></ul>
+<p>★ 292616 · Python · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/practical-tutorials/project-based-learning">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/practical-tutorials/project-based-learning">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>awesome-go · A curated list of awesome Go frameworks…</title>
+      <link>https://github.com/avelino/awesome-go</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:avelino/awesome-go</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>avelino/awesome-go: A curated list of awesome Go frameworks, libraries and software
+★ 202761 | Go | Go · MIT 协议 · #awesome
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/avelino/awesome-go</description>
+      <content:encoded><![CDATA[<h3>awesome-go · A curated list of awesome Go frameworks…</h3>
+<p>A curated list of awesome Go frameworks, libraries and software</p>
+<ul><li>Go</li><li>MIT 协议</li><li>#awesome</li></ul>
+<p>★ 202761 · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/avelino/awesome-go">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/avelino/awesome-go">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>rclone: &quot;rsync for cloud storage&quot; - Google Drive, S3, Dropbox, B…</title>
+      <link>https://github.com/rclone/rclone</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:rclone/rclone</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>rclone/rclone: &quot;rsync for cloud storage&quot; - Google Drive, S3, Dropbox, Backblaze B2, One Drive, Swift, Hubic, Wasabi, Google Cloud Storage, Azure Blob, Azure Files, Yandex Files
+★ 61998 | Go | Go 实现 · #azure-blob · #azure-blob-storage
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/rclone/rclone</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/17803236/0c6a8d5e-79e7-4940-8786-3a84961c4a3c" alt="rclone: &quot;rsync for cloud storage&quot; - Google Drive, S3, Dropbox, B…" /></p>
+<h3>rclone: &quot;rsync for cloud storage&quot; - Google Drive, S3, Dropbox, B…</h3>
+<p>&quot;rsync for cloud storage&quot; - Google Drive, S3, Dropbox, Backblaze B2, One Drive, Swift, Hubic, Wasabi, Google Cloud Storage, Azure Blob, Azure Files, Yandex Files</p>
+<ul><li>Go 实现</li><li>#azure-blob</li><li>#azure-blob-storage</li></ul>
+<p>★ 61998 · Go · MIT · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/rclone/rclone">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/rclone/rclone">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/17803236/0c6a8d5e-79e7-4940-8786-3a84961c4a3c" medium="image" />
+    </item>
+    <item>
+      <title>moby: The Moby Project - a collaborative project for the conta…</title>
+      <link>https://github.com/moby/moby</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:moby/moby</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>后端 &amp; 云原生</category>
+      <description>moby/moby: The Moby Project - a collaborative project for the container ecosystem to assemble container-based systems
+★ 72528 | Go | Go 实现 · #containers · #docker
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/moby/moby</description>
+      <content:encoded><![CDATA[<h3>moby: The Moby Project - a collaborative project for the conta…</h3>
+<p>The Moby Project - a collaborative project for the container ecosystem to assemble container-based systems</p>
+<ul><li>Go 实现</li><li>#containers</li><li>#docker</li></ul>
+<p>★ 72528 · Go · Apache-2.0 · 后端 &amp; 云原生</p>
+<p><a href="https://github.com/moby/moby">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/moby/moby">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="GitWan（极玩开源）— 现代极客卡片风的开源项目发现、每日开源早报、Release 雷达与沉浸式 README 阅读平台"
+    />
+    <meta name="theme-color" content="#0D1117" />
+    <meta property="og:site_name" content="GitWan · 极玩开源" />
+    <meta property="og:title" content="GitWan · 极玩开源 — 开源发现与沉浸阅读" />
+    <meta
+      property="og:description"
+      content="现代极客卡片风的开源项目发现、每日开源早报、Release 雷达与沉浸式 README 阅读平台"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="GitWan · 极玩开源 — 开源发现与沉浸阅读" />
+    <meta
+      name="twitter:description"
+      content="现代极客卡片风的开源项目发现、每日开源早报、Release 雷达与沉浸式 README 阅读平台"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="alternate" type="application/rss+xml" title="GitWan 每日开源早报 (RSS 2.0)" href="./feed.xml" />
+    <link rel="alternate" type="application/feed+json" title="GitWan 每日开源早报 (JSON Feed 1.1)" href="./feed.json" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <title>GitWan · 极玩开源 — 开源发现与沉浸阅读</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('gitwan_web_v1_settings');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var theme = parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'sepia')
+            ? parsed.theme
+            : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', theme === 'dark' ? '#0D1117' : theme === 'sepia' ? '#F5EFE6' : '#F6F7F9');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index--bvQ6XKi.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/react-BrgJxFZf.js">
+    <link rel="modulepreload" crossorigin href="./assets/icons-Bd_gT4Km.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-Beyquwn2.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

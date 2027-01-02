@@ -1,0 +1,432 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>GitWan（极玩开源）前端 &amp; Web频道</title>
+    <link>https://buguoshixc.github.io/gitwan/</link>
+    <description>前端 &amp; Web 技术栈每日精选开源项目（2027-01-02）</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Sat, 02 Jan 2027 02:49:13 GMT</lastBuildDate>
+    <atom:link href="https://buguoshixc.github.io/gitwan/channels/web.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>shannon · Shannon is an AI pentester for web applications and…</title>
+      <link>https://github.com/KeygraphHQ/shannon</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:KeygraphHQ/shannon</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>KeygraphHQ/shannon: Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove…
+★ 56508 (+444/24h) | TypeScript | 今日 +444 ★ · TypeScript · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/KeygraphHQ/shannon</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/discord_button_light.png" alt="shannon · Shannon is an AI pentester for web applications and…" /></p>
+<h3>shannon · Shannon is an AI pentester for web applications and…</h3>
+<p>Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove…</p>
+<ul><li>今日 +444 ★</li><li>TypeScript</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 56508 (+444/24h) · TypeScript · AGPL-3.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/KeygraphHQ/shannon">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/KeygraphHQ/shannon">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/discord_button_light.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/KeygraphHQ/shannon/main/assets/discord_button_light.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>ladybird · Truly independent web browser</title>
+      <link>https://github.com/LadybirdBrowser/ladybird</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:LadybirdBrowser/ladybird</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>LadybirdBrowser/ladybird: Truly independent web browser
+★ 73651 (+161/24h) | Rust | 今日 +161 ★ · Rust · BSD-2-Clause 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/LadybirdBrowser/ladybird</description>
+      <content:encoded><![CDATA[<h3>ladybird · Truly independent web browser</h3>
+<p>Truly independent web browser</p>
+<ul><li>今日 +161 ★</li><li>Rust</li><li>BSD-2-Clause 协议</li></ul>
+<p>★ 73651 (+161/24h) · Rust · BSD-2-Clause · 前端 &amp; Web</p>
+<p><a href="https://github.com/LadybirdBrowser/ladybird">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/LadybirdBrowser/ladybird">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>plugins · Cursor plugin specification and official plugins</title>
+      <link>https://github.com/cursor/plugins</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:cursor/plugins</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>cursor/plugins: Cursor plugin specification and official plugins
+★ 32903 (+643/24h) | TypeScript | 今日 +2574 ★ · TypeScript
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/cursor/plugins</description>
+      <content:encoded><![CDATA[<h3>plugins · Cursor plugin specification and official plugins</h3>
+<p>Cursor plugin specification and official plugins</p>
+<ul><li>今日 +2574 ★</li><li>TypeScript</li></ul>
+<p>★ 32903 (+643/24h) · TypeScript · 前端 &amp; Web</p>
+<p><a href="https://github.com/cursor/plugins">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/cursor/plugins">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Trapman · Endless honeypot maze for AI attack agents</title>
+      <link>https://github.com/colombo-77/Trapman</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:colombo-77/Trapman</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>colombo-77/Trapman: Endless honeypot maze for AI attack agents
+★ 2516 (+1115/24h) | JavaScript | 今日 +1115 ★ · JavaScript · Apache-2.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/colombo-77/Trapman</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/1515697284/34155312-20af-481f-8d07-46d66aea11bd" alt="Trapman · Endless honeypot maze for AI attack agents" /></p>
+<h3>Trapman · Endless honeypot maze for AI attack agents</h3>
+<p>Endless honeypot maze for AI attack agents</p>
+<ul><li>今日 +1115 ★</li><li>JavaScript</li><li>Apache-2.0 协议</li></ul>
+<p>★ 2516 (+1115/24h) · JavaScript · Apache-2.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/colombo-77/Trapman">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/colombo-77/Trapman">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/1515697284/34155312-20af-481f-8d07-46d66aea11bd" medium="image" />
+    </item>
+    <item>
+      <title>unslop-dashboard · A Claude skill that turns a vibecoded…</title>
+      <link>https://github.com/yasirnoori/unslop-dashboard</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:yasirnoori/unslop-dashboard</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>yasirnoori/unslop-dashboard: A Claude skill that turns a vibecoded dashboard into one that looks designed.
+★ 1232 (+749/24h) | CSS | 今日 +749 ★ · CSS · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/yasirnoori/unslop-dashboard</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" alt="unslop-dashboard · A Claude skill that turns a vibecoded…" /></p>
+<h3>unslop-dashboard · A Claude skill that turns a vibecoded…</h3>
+<p>A Claude skill that turns a vibecoded dashboard into one that looks designed.</p>
+<ul><li>今日 +749 ★</li><li>CSS</li><li>MIT 协议</li></ul>
+<p>★ 1232 (+749/24h) · CSS · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/yasirnoori/unslop-dashboard">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/yasirnoori/unslop-dashboard">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/yasirnoori/unslop-dashboard/main/images/fintrack.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>everything · We&apos;re rebuilding and open-sourcing the world’s…</title>
+      <link>https://github.com/HeyPuter/everything</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:HeyPuter/everything</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>HeyPuter/everything: We&apos;re rebuilding and open-sourcing the world’s software from scratch.
+★ 17703 (+86/24h) | JavaScript | 今日 +692 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/HeyPuter/everything</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/HeyPuter/everything/main/assets/everything.png" alt="everything · We&apos;re rebuilding and open-sourcing the world’s…" /></p>
+<h3>everything · We&apos;re rebuilding and open-sourcing the world’s…</h3>
+<p>We&apos;re rebuilding and open-sourcing the world’s software from scratch.</p>
+<ul><li>今日 +692 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 17703 (+86/24h) · JavaScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/HeyPuter/everything">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/HeyPuter/everything">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/HeyPuter/everything/main/assets/everything.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/HeyPuter/everything/main/assets/everything.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>blood-browser · A headless browser written from scratch in…</title>
+      <link>https://github.com/context-dot-dev/blood-browser</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:context-dot-dev/blood-browser</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>context-dot-dev/blood-browser: A headless browser written from scratch in Blood: HTML, Markdown, screenshots, Playwright, Puppeteer, Selenium and MCP in one file
+★ 5559 (+81/24h) | JavaScript | 今日 +327 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/context-dot-dev/blood-browser</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/context-dot-dev/blood-browser/main/docs/assets/banner.png" alt="blood-browser · A headless browser written from scratch in…" /></p>
+<h3>blood-browser · A headless browser written from scratch in…</h3>
+<p>A headless browser written from scratch in Blood: HTML, Markdown, screenshots, Playwright, Puppeteer, Selenium and MCP in one file</p>
+<ul><li>今日 +327 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 5559 (+81/24h) · JavaScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/context-dot-dev/blood-browser">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/context-dot-dev/blood-browser">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/context-dot-dev/blood-browser/main/docs/assets/banner.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/context-dot-dev/blood-browser/main/docs/assets/banner.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>marketingskills · Marketing skills for Claude Code and AI…</title>
+      <link>https://github.com/coreyhaines31/marketingskills</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:coreyhaines31/marketingskills</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>coreyhaines31/marketingskills: Marketing skills for Claude Code and AI agents. CRO, copywriting, SEO, analytics, and growth engineering.
+★ 70014 (+78/24h) | JavaScript | 今日 +313 ★ · JavaScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/coreyhaines31/marketingskills</description>
+      <content:encoded><![CDATA[<h3>marketingskills · Marketing skills for Claude Code and AI…</h3>
+<p>Marketing skills for Claude Code and AI agents. CRO, copywriting, SEO, analytics, and growth engineering.</p>
+<ul><li>今日 +313 ★</li><li>JavaScript</li><li>MIT 协议</li></ul>
+<p>★ 70014 (+78/24h) · JavaScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/coreyhaines31/marketingskills">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/coreyhaines31/marketingskills">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>postiz-app · 📨 The ultimate agentic social media scheduling…</title>
+      <link>https://github.com/gitroomhq/postiz-app</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:gitroomhq/postiz-app</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>gitroomhq/postiz-app: 📨 The ultimate agentic social media scheduling tool 🤖
+★ 44938 (+34/24h) | TypeScript | 今日 +68 ★ · TypeScript · AGPL-3.0 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/gitroomhq/postiz-app</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/8b9b7939-da1a-4be5-95be-42c6fce772de" alt="postiz-app · 📨 The ultimate agentic social media scheduling…" /></p>
+<h3>postiz-app · 📨 The ultimate agentic social media scheduling…</h3>
+<p>📨 The ultimate agentic social media scheduling tool 🤖</p>
+<ul><li>今日 +68 ★</li><li>TypeScript</li><li>AGPL-3.0 协议</li></ul>
+<p>★ 44938 (+34/24h) · TypeScript · AGPL-3.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/gitroomhq/postiz-app">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/gitroomhq/postiz-app">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/8b9b7939-da1a-4be5-95be-42c6fce772de" medium="image" />
+    </item>
+    <item>
+      <title>claude-code-action — claude-code-action open-source repository</title>
+      <link>https://github.com/anthropics/claude-code-action</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:anthropics/claude-code-action</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>anthropics/claude-code-action: claude-code-action open-source repository
+★ 11031 (+3/24h) | TypeScript | TypeScript 实现 · 今日新增 253 Stars
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/anthropics/claude-code-action</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/1d60c2e9-82ed-4ee5-b749-f9e021c85f4d" alt="claude-code-action — claude-code-action open-source repository" /></p>
+<h3>claude-code-action — claude-code-action open-source repository</h3>
+<p>claude-code-action open-source repository</p>
+<ul><li>TypeScript 实现</li><li>今日新增 253 Stars</li></ul>
+<p>★ 11031 (+3/24h) · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/anthropics/claude-code-action">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/anthropics/claude-code-action">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/1d60c2e9-82ed-4ee5-b749-f9e021c85f4d" medium="image" />
+    </item>
+    <item>
+      <title>zod · TypeScript-first schema validation with static type…</title>
+      <link>https://github.com/colinhacks/zod</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:colinhacks/zod</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>colinhacks/zod: TypeScript-first schema validation with static type inference
+★ 44816 (+25/24h) | TypeScript | 今日 +25 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/colinhacks/zod</description>
+      <content:encoded><![CDATA[<h3>zod · TypeScript-first schema validation with static type…</h3>
+<p>TypeScript-first schema validation with static type inference</p>
+<ul><li>今日 +25 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 44816 (+25/24h) · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/colinhacks/zod">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/colinhacks/zod">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>react-hook-form · 📋 React Hooks for form state management and…</title>
+      <link>https://github.com/react-hook-form/react-hook-form</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:react-hook-form/react-hook-form</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>react-hook-form/react-hook-form: 📋 React Hooks for form state management and validation (Web + React Native)
+★ 44977 (+6/24h) | TypeScript | 今日 +6 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/react-hook-form/react-hook-form</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/elevenlabs.png" alt="react-hook-form · 📋 React Hooks for form state management and…" /></p>
+<h3>react-hook-form · 📋 React Hooks for form state management and…</h3>
+<p>📋 React Hooks for form state management and validation (Web + React Native)</p>
+<ul><li>今日 +6 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 44977 (+6/24h) · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/react-hook-form/react-hook-form">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/react-hook-form/react-hook-form">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/elevenlabs.png" medium="image" />
+      <enclosure url="https://github.com/elevenlabs.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>vscode · Visual Studio Code</title>
+      <link>https://github.com/microsoft/vscode</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:microsoft/vscode</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>microsoft/vscode: Visual Studio Code
+★ 194861 | TypeScript | TypeScript · MIT 协议 · #editor
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/microsoft/vscode</description>
+      <content:encoded><![CDATA[<p><img src="https://github.com/user-attachments/assets/56af271c-949d-454c-a3ea-16188c063414" alt="vscode · Visual Studio Code" /></p>
+<h3>vscode · Visual Studio Code</h3>
+<p>Visual Studio Code</p>
+<ul><li>TypeScript</li><li>MIT 协议</li><li>#editor</li></ul>
+<p>★ 194861 · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/microsoft/vscode">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/microsoft/vscode">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://github.com/user-attachments/assets/56af271c-949d-454c-a3ea-16188c063414" medium="image" />
+    </item>
+    <item>
+      <title>ui · Composable, accessible components with thoughtful…</title>
+      <link>https://github.com/shadcn-ui/ui</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:shadcn-ui/ui</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>shadcn-ui/ui: Composable, accessible components with thoughtful defaults. Build your own component library with code you can customize, extend, and make your own.
+★ 131996 | TypeScript | TypeScript · MIT 协议 · #ai
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/shadcn-ui/ui</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/public/opengraph-image.png" alt="ui · Composable, accessible components with thoughtful…" /></p>
+<h3>ui · Composable, accessible components with thoughtful…</h3>
+<p>Composable, accessible components with thoughtful defaults. Build your own component library with code you can customize, extend, and make your own.</p>
+<ul><li>TypeScript</li><li>MIT 协议</li><li>#ai</li></ul>
+<p>★ 131996 · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/shadcn-ui/ui">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/shadcn-ui/ui">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/public/opengraph-image.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/public/opengraph-image.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>ant-design — An enterprise-class UI design language and React UI library</title>
+      <link>https://github.com/ant-design/ant-design</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:ant-design/ant-design</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>ant-design/ant-design: An enterprise-class UI design language and React UI library
+★ 100806 | TypeScript | TypeScript 实现 · #ant-design · #antd
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/ant-design/ant-design</description>
+      <content:encoded><![CDATA[<p><img src="https://user-images.githubusercontent.com/507615/209472919-6f7e8561-be8c-4b0b-9976-eb3c692aa20a.png" alt="ant-design — An enterprise-class UI design language and React UI library" /></p>
+<h3>ant-design — An enterprise-class UI design language and React UI library</h3>
+<p>An enterprise-class UI design language and React UI library</p>
+<ul><li>TypeScript 实现</li><li>#ant-design</li><li>#antd</li></ul>
+<p>★ 100806 · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/ant-design/ant-design">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/ant-design/ant-design">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://user-images.githubusercontent.com/507615/209472919-6f7e8561-be8c-4b0b-9976-eb3c692aa20a.png" medium="image" />
+      <enclosure url="https://user-images.githubusercontent.com/507615/209472919-6f7e8561-be8c-4b0b-9976-eb3c692aa20a.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>Rxinns-video-museum — 收录某些奇怪的视频。</title>
+      <link>https://github.com/RxinnotRstar/Rxinns-video-museum</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:RxinnotRstar/Rxinns-video-museum</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>RxinnotRstar/Rxinns-video-museum: 收录某些奇怪的视频。
+★ 6334 (+14/24h) | JavaScript | JavaScript 实现 · 今日新增 930 Stars · #bilibili
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/RxinnotRstar/Rxinns-video-museum</description>
+      <content:encoded><![CDATA[<h3>Rxinns-video-museum — 收录某些奇怪的视频。</h3>
+<p>收录某些奇怪的视频。</p>
+<ul><li>JavaScript 实现</li><li>今日新增 930 Stars</li><li>#bilibili</li></ul>
+<p>★ 6334 (+14/24h) · JavaScript · 前端 &amp; Web</p>
+<p><a href="https://github.com/RxinnotRstar/Rxinns-video-museum">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/RxinnotRstar/Rxinns-video-museum">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>next.js · The React Framework</title>
+      <link>https://github.com/vercel/next.js</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:vercel/next.js</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>vercel/next.js: The React Framework
+★ 144191 | JavaScript | JavaScript · MIT 协议 · #blog
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/vercel/next.js</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/70107786/4602445c-10a2-4903-a360-c96d70531f67" alt="next.js · The React Framework" /></p>
+<h3>next.js · The React Framework</h3>
+<p>The React Framework</p>
+<ul><li>JavaScript</li><li>MIT 协议</li><li>#blog</li></ul>
+<p>★ 144191 · JavaScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/vercel/next.js">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/vercel/next.js">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/70107786/4602445c-10a2-4903-a360-c96d70531f67" medium="image" />
+    </item>
+    <item>
+      <title>angular — Deliver web apps with confidence 🚀</title>
+      <link>https://github.com/angular/angular</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:angular/angular</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>angular/angular: Deliver web apps with confidence 🚀
+★ 101644 | TypeScript | TypeScript 实现 · #angular · #javascript
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/angular/angular</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/24195339/d4194dc2-d880-43f7-960c-ea30e05c6531" alt="angular — Deliver web apps with confidence 🚀" /></p>
+<h3>angular — Deliver web apps with confidence 🚀</h3>
+<p>Deliver web apps with confidence 🚀</p>
+<ul><li>TypeScript 实现</li><li>#angular</li><li>#javascript</li></ul>
+<p>★ 101644 · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/angular/angular">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/angular/angular">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/24195339/d4194dc2-d880-43f7-960c-ea30e05c6531" medium="image" />
+    </item>
+    <item>
+      <title>EasySpider · A visual no-code/code-free web…</title>
+      <link>https://github.com/NaiboWang/EasySpider</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:NaiboWang/EasySpider</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>NaiboWang/EasySpider: A visual no-code/code-free web crawler/spider易采集：一个可视化浏览器自动化测试/数据采集/网页爬虫软件，可以无代码图形化的设计和执行爬虫任务。别名：ServiceWrapper面向Web应用的智能化服务封装系统。
+★ 44871 | JavaScript | JavaScript · AGPL-3.0 协议 · #batch-processing
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/NaiboWang/EasySpider</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/NaiboWang/EasySpider/master/media/animation_zh.gif" alt="EasySpider · A visual no-code/code-free web…" /></p>
+<h3>EasySpider · A visual no-code/code-free web…</h3>
+<p>A visual no-code/code-free web crawler/spider易采集：一个可视化浏览器自动化测试/数据采集/网页爬虫软件，可以无代码图形化的设计和执行爬虫任务。别名：ServiceWrapper面向Web应用的智能化服务封装系统。</p>
+<ul><li>JavaScript</li><li>AGPL-3.0 协议</li><li>#batch-processing</li></ul>
+<p>★ 44871 · JavaScript · AGPL-3.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/NaiboWang/EasySpider">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/NaiboWang/EasySpider">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/NaiboWang/EasySpider/master/media/animation_zh.gif" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/NaiboWang/EasySpider/master/media/animation_zh.gif" length="0" type="image/gif" />
+    </item>
+    <item>
+      <title>LiteloaderCC · 轻量简洁的Claude Code桌面端插件框架，内置反检测插件。Fuck Claude!…</title>
+      <link>https://github.com/LiteLoaderCC/LiteloaderCC</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:LiteLoaderCC/LiteloaderCC</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>LiteLoaderCC/LiteloaderCC: 轻量简洁的Claude Code桌面端插件框架，内置反检测插件。Fuck Claude! (╬▔皿▔)╯
+★ 2603 | JavaScript | JavaScript · Other 协议 · #anthropic
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/LiteLoaderCC/LiteloaderCC</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/LiteLoaderCC/LiteloaderCC/main/docs/images/panel.png" alt="LiteloaderCC · 轻量简洁的Claude Code桌面端插件框架，内置反检测插件。Fuck Claude!…" /></p>
+<h3>LiteloaderCC · 轻量简洁的Claude Code桌面端插件框架，内置反检测插件。Fuck Claude!…</h3>
+<p>轻量简洁的Claude Code桌面端插件框架，内置反检测插件。Fuck Claude! (╬▔皿▔)╯</p>
+<ul><li>JavaScript</li><li>Other 协议</li><li>#anthropic</li></ul>
+<p>★ 2603 · JavaScript · Other · 前端 &amp; Web</p>
+<p><a href="https://github.com/LiteLoaderCC/LiteloaderCC">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/LiteLoaderCC/LiteloaderCC">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/LiteLoaderCC/LiteloaderCC/main/docs/images/panel.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/LiteLoaderCC/LiteloaderCC/main/docs/images/panel.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>canada-one · Explore nine mini apps for life in Canada, with…</title>
+      <link>https://github.com/canaone-ca/canada-one</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:canaone-ca/canada-one</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>canaone-ca/canada-one: Explore nine mini apps for life in Canada, with English and Russian guides to transit, weather and local services.
+★ 1956 | JavaScript | JavaScript · CC-BY-4.0 协议 · #accessibility
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/canaone-ca/canada-one</description>
+      <content:encoded><![CDATA[<p><img src="https://raw.githubusercontent.com/canaone-ca/canada-one/main/assets/banner.png" alt="canada-one · Explore nine mini apps for life in Canada, with…" /></p>
+<h3>canada-one · Explore nine mini apps for life in Canada, with…</h3>
+<p>Explore nine mini apps for life in Canada, with English and Russian guides to transit, weather and local services.</p>
+<ul><li>JavaScript</li><li>CC-BY-4.0 协议</li><li>#accessibility</li></ul>
+<p>★ 1956 · JavaScript · CC-BY-4.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/canaone-ca/canada-one">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/canaone-ca/canada-one">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://raw.githubusercontent.com/canaone-ca/canada-one/main/assets/banner.png" medium="image" />
+      <enclosure url="https://raw.githubusercontent.com/canaone-ca/canada-one/main/assets/banner.png" length="0" type="image/png" />
+    </item>
+    <item>
+      <title>rob — rob open-source repository</title>
+      <link>https://github.com/jualatikah/rob</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:jualatikah/rob</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>jualatikah/rob: rob open-source repository
+★ 2487 | CSS | CSS 实现 · #rob-run-cheat-overlay
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/jualatikah/rob</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/1508749659/ce8b9d22-1410-43d8-b278-abb9596cf9c4" alt="rob — rob open-source repository" /></p>
+<h3>rob — rob open-source repository</h3>
+<p>rob open-source repository</p>
+<ul><li>CSS 实现</li><li>#rob-run-cheat-overlay</li></ul>
+<p>★ 2487 · CSS · Other · 前端 &amp; Web</p>
+<p><a href="https://github.com/jualatikah/rob">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/jualatikah/rob">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/1508749659/ce8b9d22-1410-43d8-b278-abb9596cf9c4" medium="image" />
+    </item>
+    <item>
+      <title>hexo · A fast, simple &amp; powerful blog framework, powered by…</title>
+      <link>https://github.com/hexojs/hexo</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:hexojs/hexo</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>hexojs/hexo: A fast, simple &amp; powerful blog framework, powered by Node.js.
+★ 41803 | TypeScript | 今日 +1 ★ · TypeScript · MIT 协议
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/hexojs/hexo</description>
+      <content:encoded><![CDATA[<p><img src="https://repository-images.githubusercontent.com/5923215/ae16280b-260d-4167-8fa4-c533dad06177" alt="hexo · A fast, simple &amp; powerful blog framework, powered by…" /></p>
+<h3>hexo · A fast, simple &amp; powerful blog framework, powered by…</h3>
+<p>A fast, simple &amp; powerful blog framework, powered by Node.js.</p>
+<ul><li>今日 +1 ★</li><li>TypeScript</li><li>MIT 协议</li></ul>
+<p>★ 41803 · TypeScript · MIT · 前端 &amp; Web</p>
+<p><a href="https://github.com/hexojs/hexo">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/hexojs/hexo">GitWan Web 阅读</a></p>]]></content:encoded>
+      <media:content url="https://repository-images.githubusercontent.com/5923215/ae16280b-260d-4167-8fa4-c533dad06177" medium="image" />
+    </item>
+    <item>
+      <title>TypeScript · TypeScript is a superset of JavaScript that…</title>
+      <link>https://github.com/microsoft/TypeScript</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:microsoft/TypeScript</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>microsoft/TypeScript: TypeScript is a superset of JavaScript that compiles to clean JavaScript output.
+★ 112271 | Go | Go · Apache-2.0 协议 · #javascript
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/microsoft/TypeScript</description>
+      <content:encoded><![CDATA[<h3>TypeScript · TypeScript is a superset of JavaScript that…</h3>
+<p>TypeScript is a superset of JavaScript that compiles to clean JavaScript output.</p>
+<ul><li>Go</li><li>Apache-2.0 协议</li><li>#javascript</li></ul>
+<p>★ 112271 · Go · Apache-2.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/microsoft/TypeScript">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/microsoft/TypeScript">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+    <item>
+      <title>fuels-ts · Fuel Network Typescript SDK</title>
+      <link>https://github.com/FuelLabs/fuels-ts</link>
+      <guid isPermaLink="false">gitwan:2027-01-02:FuelLabs/fuels-ts</guid>
+      <pubDate>Fri, 01 Jan 2027 22:30:00 GMT</pubDate>
+      <category>前端 &amp; Web</category>
+      <description>FuelLabs/fuels-ts: Fuel Network Typescript SDK
+★ 42829 | TypeScript | TypeScript · Apache-2.0 协议 · #fuel
+GitWan Web 阅读: https://buguoshixc.github.io/gitwan/#/repo/FuelLabs/fuels-ts</description>
+      <content:encoded><![CDATA[<h3>fuels-ts · Fuel Network Typescript SDK</h3>
+<p>Fuel Network Typescript SDK</p>
+<ul><li>TypeScript</li><li>Apache-2.0 协议</li><li>#fuel</li></ul>
+<p>★ 42829 · TypeScript · Apache-2.0 · 前端 &amp; Web</p>
+<p><a href="https://github.com/FuelLabs/fuels-ts">GitHub 仓库</a> · <a href="https://buguoshixc.github.io/gitwan/#/repo/FuelLabs/fuels-ts">GitWan Web 阅读</a></p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

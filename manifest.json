@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2027-01-02T02:49:13.991Z",
+  "latestDaily": "2027-01-02",
+  "availableDailies": [
+    "2027-01-02",
+    "2027-01-01",
+    "2026-12-31",
+    "2026-12-30",
+    "2026-12-29",
+    "2026-12-28",
+    "2026-12-27"
+  ],
+  "feedWeeks": [
+    "2026-W53",
+    "2026-W52"
+  ],
+  "stacks": [
+    {
+      "id": "ai",
+      "name": "AI & Agent",
+      "count": 60
+    },
+    {
+      "id": "productivity",
+      "name": "效率工具",
+      "count": 41
+    },
+    {
+      "id": "cross-platform",
+      "name": "Flutter / 跨端",
+      "count": 22
+    },
+    {
+      "id": "web",
+      "name": "前端 & Web",
+      "count": 25
+    },
+    {
+      "id": "backend",
+      "name": "后端 & 云原生",
+      "count": 21
+    },
+    {
+      "id": "rust-sys",
+      "name": "Rust / 系统",
+      "count": 23
+    },
+    {
+      "id": "hardware",
+      "name": "硬件 & 机器人",
+      "count": 11
+    },
+    {
+      "id": "fun-game",
+      "name": "游戏 & 创意",
+      "count": 18
+    }
+  ],
+  "poolPath": "feed/pool.json"
+}

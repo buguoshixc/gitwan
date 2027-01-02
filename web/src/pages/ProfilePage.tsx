@@ -34,6 +34,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { RepoItem, ThemeKind } from '../types/gitwan';
 import {
   AI_PROVIDER_PRESETS,
@@ -130,6 +131,7 @@ export function ProfilePage() {
     importBackupData,
     openRepoDetail,
     openReadmeReader,
+    setActiveTab,
     pendingProfileAction,
     consumePendingProfileAction,
     showToast,
@@ -548,6 +550,8 @@ export function ProfilePage() {
     settings.aiDailyTokenBudget > 0
       ? Math.min(100, Math.round((usedTokensToday / settings.aiDailyTokenBudget) * 100))
       : 0;
+  const hasTokenUsageData =
+    settings.aiDailyTokenBudget > 0 && usedTokensToday > 0 && Number.isFinite(tokenUsagePct);
 
   const rawAvatarUrl = githubUser?.avatarUrl
     ? rewriteImageUrl(githubUser.avatarUrl, settings.imageProxyTemplate)
@@ -1071,7 +1075,10 @@ export function ProfilePage() {
           {libTab === 'starred' && (
             <RepoCompactList
               items={starredRepos}
+              emptyIcon={Star}
               emptyText="还没有标星仓库，去「发现」逛逛吧。"
+              emptyActionLabel="去发现逛逛"
+              onEmptyAction={() => setActiveTab('discover')}
               onOpen={openRepoDetail}
               onRead={openReadmeReader}
             />
@@ -1080,7 +1087,10 @@ export function ProfilePage() {
           {libTab === 'readLater' && (
             <RepoCompactList
               items={readLaterRepos}
+              emptyIcon={Bookmark}
               emptyText="稍后读列表为空，遇到硬核项目可以先加入稍后读。"
+              emptyActionLabel="去发现逛逛"
+              onEmptyAction={() => setActiveTab('discover')}
               onOpen={openRepoDetail}
               onRead={openReadmeReader}
             />
@@ -1127,9 +1137,7 @@ export function ProfilePage() {
                 </button>
               </form>
               {collections.length === 0 ? (
-                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-                  暂无收藏夹分组。
-                </p>
+                <EmptyState icon={Folder} text="暂无收藏夹分组。" compact />
               ) : (
                 collections.map((col) => {
                   const confirming =
@@ -1309,9 +1317,13 @@ export function ProfilePage() {
                           })}
                         </div>
                       ) : (
-                        <p className="mt-2 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
-                          暂无项目，可在仓库详情页点击「收藏夹」加入。
-                        </p>
+                        <div className="mt-2">
+                          <EmptyState
+                            icon={Folder}
+                            text="暂无项目，可在仓库详情页点击「收藏夹」加入。"
+                            compact
+                          />
+                        </div>
                       )}
                     </div>
                   );
@@ -1323,9 +1335,10 @@ export function ProfilePage() {
           {libTab === 'notes' && (
             <div className="space-y-2.5">
               {noteEntries.length === 0 ? (
-                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-                  暂无私密笔记，打开任意项目详情即可记录部署踩坑与灵感。
-                </p>
+                <EmptyState
+                  icon={StickyNote}
+                  text="暂无私密笔记，打开任意项目详情即可记录部署踩坑与灵感。"
+                />
               ) : (
                 noteEntries.map(({ repo, content }) => (
                   <div
@@ -1371,13 +1384,12 @@ export function ProfilePage() {
                 />
               )}
               {tagEntries.length === 0 ? (
-                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-                  暂无自定义标签，在任意项目详情页底部即可添加 #标签（最多 8 个）。
-                </p>
+                <EmptyState
+                  icon={Tag}
+                  text="暂无自定义标签，在任意项目详情页底部即可添加 #标签（最多 8 个）。"
+                />
               ) : filteredTagEntries.length === 0 ? (
-                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-                  未找到匹配「{tagFilter}」的自定义标签。
-                </p>
+                <EmptyState icon={Tag} text={`未找到匹配「${tagFilter}」的自定义标签。`} />
               ) : (
                 <div className="space-y-2">
                   {filteredTagEntries.map(({ repo, tags }) => (
@@ -1474,9 +1486,10 @@ export function ProfilePage() {
                 );
               })()}
               {offlineEntries.length === 0 ? (
-                <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-                  暂无已缓存的 README，前往「每日早报」可一键缓存整期文档。
-                </p>
+                <EmptyState
+                  icon={BookOpen}
+                  text="暂无已缓存的 README，前往「每日早报」可一键缓存整期文档。"
+                />
               ) : (
                 offlineEntries.map(({ repo, entry }) => (
                   <div
@@ -1570,11 +1583,14 @@ export function ProfilePage() {
               )}
               <RepoCompactList
                 items={historyRepos}
+                emptyIcon={History}
                 emptyText={
                   readRepoHistory.length > 0
                     ? `未找到匹配「${historyFilter}」的浏览记录。`
                     : '还没有浏览记录，打开任意开源项目详情或 README 后会自动记录在这里。'
                 }
+                emptyActionLabel={readRepoHistory.length === 0 ? '去发现逛逛' : undefined}
+                onEmptyAction={readRepoHistory.length === 0 ? () => setActiveTab('discover') : undefined}
                 onOpen={openRepoDetail}
                 onRead={openReadmeReader}
               />
@@ -1599,6 +1615,7 @@ export function ProfilePage() {
                 type="checkbox"
                 checked={settings.privacyDisableInterestTracking}
                 onChange={(e) => updateSettings({ privacyDisableInterestTracking: e.target.checked })}
+                className="h-4 w-4 shrink-0 cursor-pointer rounded accent-[var(--gw-accent)]"
               />
               暂停兴趣学习
             </label>
@@ -1858,15 +1875,29 @@ export function ProfilePage() {
             </span>
           </div>
 
-          <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--gw-chip-bg)' }}>
+          {hasTokenUsageData ? (
             <div
-              className="h-full rounded-full transition-all"
-              style={{
-                width: `${tokenUsagePct}%`,
-                backgroundColor: tokenUsagePct > 85 ? 'var(--gw-danger)' : 'var(--gw-accent)',
-              }}
-            />
-          </div>
+              className="h-1.5 w-full overflow-hidden rounded-full"
+              role="progressbar"
+              aria-label="今日 AI Token 用量"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={tokenUsagePct}
+              style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+            >
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${tokenUsagePct}%`,
+                  backgroundColor: tokenUsagePct > 85 ? 'var(--gw-danger)' : 'var(--gw-accent)',
+                }}
+              />
+            </div>
+          ) : (
+            <div className="text-[11px] font-medium" style={{ color: 'var(--gw-ink-muted)' }}>
+              暂无数据
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {AI_PROVIDER_PRESETS.map((p) => {
@@ -1886,14 +1917,15 @@ export function ProfilePage() {
                       aiModel: nextModel,
                     });
                   }}
-                  className="rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors"
+                  title={p.name}
+                  className="flex h-full min-h-12 w-full items-center justify-center rounded-xl border px-2.5 py-1.5 text-center text-xs font-bold leading-snug transition-colors"
                   style={{
                     borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
                     backgroundColor: active ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
                     color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
                   }}
                 >
-                  {p.name}
+                  <span className="line-clamp-2 text-balance">{p.name}</span>
                 </button>
               );
             })}
@@ -2140,22 +2172,80 @@ export function ProfilePage() {
   );
 }
 
+function EmptyState({
+  icon: Icon,
+  text,
+  actionLabel,
+  onAction,
+  compact = false,
+}: {
+  icon: LucideIcon;
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={`flex flex-col items-center justify-center gap-2 text-center ${
+        compact ? 'py-4' : 'py-6'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`flex items-center justify-center rounded-full ${
+          compact ? 'h-8 w-8' : 'h-9 w-9'
+        }`}
+        style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-muted)' }}
+      >
+        <Icon className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+      </span>
+      <p className="max-w-md text-xs leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
+        {text}
+      </p>
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="mt-0.5 inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors hover:opacity-85"
+          style={{
+            borderColor: 'var(--gw-accent)',
+            backgroundColor: 'var(--gw-accent-soft)',
+            color: 'var(--gw-accent)',
+          }}
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function RepoCompactList({
   items,
   emptyText,
+  emptyIcon,
+  emptyActionLabel,
+  onEmptyAction,
   onOpen,
   onRead,
 }: {
   items: RepoItem[];
   emptyText: string;
+  emptyIcon: LucideIcon;
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
   onOpen: (repo: RepoItem) => void;
   onRead: (repo: RepoItem) => void;
 }) {
   if (items.length === 0) {
     return (
-      <p className="py-6 text-center text-xs" style={{ color: 'var(--gw-ink-muted)' }}>
-        {emptyText}
-      </p>
+      <EmptyState
+        icon={emptyIcon}
+        text={emptyText}
+        actionLabel={emptyActionLabel}
+        onAction={onEmptyAction}
+      />
     );
   }
   return (

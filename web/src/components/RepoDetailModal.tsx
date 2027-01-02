@@ -46,6 +46,113 @@ import { GeekPoster } from './GeekPoster';
 const briefMarked = new Marked({ gfm: true, breaks: true });
 const aiBriefCache = new Map<string, string>();
 
+function normalizeComparableText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function getTitleSuffixes(title: string): string[] {
+  const suffixes: string[] = [];
+  for (const match of title.matchAll(/\s+[·—]\s+/g)) {
+    if (match.index === undefined) continue;
+    const suffix = normalizeComparableText(title.slice(match.index + match[0].length));
+    if (suffix) suffixes.push(suffix.toLowerCase());
+  }
+  return suffixes;
+}
+
+function compactCountVariants(value: number): string[] {
+  const rounded = Math.round(value);
+  const variants = [String(rounded), formatCompactNumber(value)];
+  try {
+    variants.push(rounded.toLocaleString('en-US'));
+  } catch {
+    // ignore locale formatting failure and keep numeric/compact variants
+  }
+  for (const compact of [...variants]) {
+    const trimmed = compact.replace(/\.0(k|m)$/i, '$1');
+    if (trimmed !== compact) variants.push(trimmed);
+  }
+  return Array.from(new Set(variants.map((v) => v.toLowerCase().replace(/,/g, ''))));
+}
+
+function extractCountTokens(text: string): string[] {
+  const tokens: string[] = [];
+  for (const match of text.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(k|m|w|万)?/gi)) {
+    tokens.push(`${match[1]}${(match[2] ?? '').toLowerCase()}`);
+  }
+  return tokens;
+}
+
+function isChipDuplicateHighlight(rawHighlight: string, repo: RepoItem): boolean {
+  const highlight = normalizeComparableText(rawHighlight);
+  if (!highlight) return true;
+  const lower = highlight.toLowerCase();
+
+  if (repo.language) {
+    const lang = normalizeComparableText(repo.language).toLowerCase();
+    if (lower === lang) return true;
+    const labeled =
+      highlight.match(/^(?:主要)?(?:开发)?语言\s*[:：]?\s*(.+)$/) ??
+      highlight.match(/^(.+?)\s*语言$/);
+    if (labeled && normalizeComparableText(labeled[1]).toLowerCase() === lang) return true;
+  }
+
+  if (repo.license) {
+    const license = normalizeComparableText(repo.license).toLowerCase();
+    const core = lower
+      .replace(/^(?:开源)?(?:协议|许可证|license)\s*[:：]?\s*/i, '')
+      .replace(/\s*(?:开源)?(?:协议|许可证|license)$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (lower === license || core === license) return true;
+  }
+
+  const tokens = extractCountTokens(highlight);
+  if (tokens.length === 0) return false;
+  const hasStarWord = /(★|⭐|\bstars?\b|星标|星)/i.test(highlight);
+
+  const delta = repo.starsDelta24h ?? 0;
+  if (delta > 0 && hasStarWord) {
+    const deltaVariants = compactCountVariants(delta);
+    const deltaHint = /(今日|今天|当天|24\s*h|24\s*小时|单日|每日|日增|新增|增长|\/\s*(?:日|天))/i.test(highlight);
+    const pureCount = /^[+＋]?\s*[\d.,]+\s*(?:k|m|w|万)?\s*(?:\bstars?\b|★|⭐|星标|星)?$/i.test(highlight);
+    if ((deltaHint || pureCount) && tokens.some((t) => deltaVariants.includes(t))) return true;
+  }
+
+  const stars = repo.stars ?? 0;
+  if (stars > 0 && hasStarWord) {
+    const starVariants = compactCountVariants(stars);
+    const starCore = highlight.replace(
+      /(今日|今天|24\s*h|24\s*小时|\/\s*(?:日|天)|每日|日增|新增|增长|总共|累计|已有|拥有|约|超过|超|破|达|\bstars?\b|★|⭐|星标|星|\s|[+＋:：,，])/gi,
+      '',
+    );
+    if (
+      starCore &&
+      /^\d+(?:\.\d+)?(?:k|m|w|万)?$/i.test(starCore) &&
+      tokens.some((t) => starVariants.includes(t))
+    ) {
+      return true;
+    }
+  }
+
+  if (typeof repo.forks === 'number' && repo.forks > 0 && /(?:forks?|分叉)/i.test(highlight)) {
+    const forkVariants = compactCountVariants(repo.forks);
+    const forkCore = highlight.replace(
+      /(?:forks?|分叉|约|超过|超|破|达|已有|拥有|总共|累计|\s|[+＋:：,，])/gi,
+      '',
+    );
+    if (
+      forkCore &&
+      /^\d+(?:\.\d+)?(?:k|m|w|万)?$/i.test(forkCore) &&
+      tokens.some((t) => forkVariants.includes(t))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function RepoDetailModal() {
   const {
     activeDetailRepo,
@@ -221,6 +328,21 @@ export function RepoDetailModal() {
   const repoTags = getRepoTags(repo.id);
   const aiBrief = aiBriefState?.repoId === repo.id ? aiBriefState.content : null;
   const ownerRepos = ownerReposState?.repoId === repo.id ? ownerReposState.items : null;
+  const repoTitle = repo.zhTitle || repo.name;
+  const normalizedTitle = normalizeComparableText(repoTitle).toLowerCase();
+  const titleSuffixes = getTitleSuffixes(repoTitle);
+  const isDuplicateOfTitle = (text?: string | null) => {
+    if (!text) return false;
+    const normalized = normalizeComparableText(text).toLowerCase();
+    if (!normalized) return false;
+    if (normalized === normalizedTitle) return true;
+    return titleSuffixes.some((suffix) => suffix.length >= 2 && normalized === suffix);
+  };
+  const showPainPoint = Boolean(
+    repo.painPoint && repo.painPoint !== repo.zhTitle && !isDuplicateOfTitle(repo.painPoint),
+  );
+  const showDesc = Boolean(repo.desc && repo.desc !== repo.painPoint && !isDuplicateOfTitle(repo.desc));
+  const highlightItems = (repo.highlights ?? []).filter((h) => !isChipDuplicateHighlight(h, repo));
 
   const markImageFailed = (url: string) => {
     setFailedImages((prev) => (prev.includes(url) ? prev : [...prev, url]));
@@ -373,6 +495,7 @@ export function RepoDetailModal() {
                 type="button"
                 onClick={() => toggleCompareRepo(repo)}
                 aria-pressed={inCompare}
+                aria-label={inCompare ? '移出项目对比台' : '加入项目对比台'}
                 className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
                 style={{
                   borderColor: inCompare ? 'var(--gw-accent)' : 'var(--gw-border)',
@@ -392,17 +515,22 @@ export function RepoDetailModal() {
                   borderColor: isHidden ? 'var(--gw-danger)' : 'var(--gw-border)',
                   color: isHidden ? 'var(--gw-danger)' : 'var(--gw-ink-muted)',
                 }}
-                title={isHidden ? '取消隐藏此仓库' : '不感兴趣（在发现流隐藏此仓库）'}
-                aria-label={isHidden ? '取消隐藏此仓库' : '隐藏此仓库'}
+                title={
+                  isHidden
+                    ? '取消隐藏此仓库，使其重新出现在发现流'
+                    : '不感兴趣（在发现流隐藏此仓库）'
+                }
+                aria-label={isHidden ? '取消隐藏此仓库' : '隐藏此仓库（不感兴趣）'}
               >
                 <EyeOff className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => void handleCopyShareLink()}
+                aria-label="复制项目分享链接"
                 className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-85"
                 style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-                title="复制直达链接"
+                title="复制项目分享链接"
               >
                 <Link2 className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">复制分享链接</span>
@@ -425,6 +553,7 @@ export function RepoDetailModal() {
                 className="rounded-lg p-1.5 transition-colors hover:opacity-80"
                 style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-secondary)' }}
                 aria-label="关闭"
+                title="关闭"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -464,6 +593,7 @@ export function RepoDetailModal() {
                       <button
                         type="button"
                         aria-label="上一张预览图"
+                        title="上一张预览图"
                         onClick={() =>
                           setImgIndex((i) => (i - 1 + validImages.length) % validImages.length)
                         }
@@ -474,6 +604,7 @@ export function RepoDetailModal() {
                       <button
                         type="button"
                         aria-label="下一张预览图"
+                        title="下一张预览图"
                         onClick={() => setImgIndex((i) => (i + 1) % validImages.length)}
                         className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full bg-black/55 p-1.5 text-white backdrop-blur-md hover:bg-black/75"
                       >
@@ -485,6 +616,7 @@ export function RepoDetailModal() {
                             key={idx}
                             type="button"
                             aria-label={`切换到第 ${idx + 1} 张预览图`}
+                            title={`切换到第 ${idx + 1} 张预览图`}
                             onClick={() => setImgIndex(idx)}
                             className={`h-1.5 rounded-full transition-all ${
                               idx === safeImgIndex ? 'w-4 bg-white' : 'w-1.5 bg-white/45'
@@ -502,15 +634,19 @@ export function RepoDetailModal() {
 
           {/* Title & Pain Point */}
           <div className="mt-4">
-            <h2 className="text-xl font-extrabold leading-snug sm:text-2xl" style={{ color: 'var(--gw-ink-primary)' }}>
-              {repo.zhTitle || repo.name}
+            <h2
+              className="line-clamp-3 break-words text-xl font-extrabold leading-snug sm:text-2xl"
+              style={{ color: 'var(--gw-ink-primary)' }}
+              title={repoTitle}
+            >
+              {repoTitle}
             </h2>
-            {repo.painPoint && repo.painPoint !== repo.zhTitle && (
+            {showPainPoint && (
               <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--gw-ink-secondary)' }}>
                 {repo.painPoint}
               </p>
             )}
-            {repo.desc && repo.desc !== repo.painPoint && (
+            {showDesc && (
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: 'var(--gw-ink-muted)' }}>
                 原仓简介：{repo.desc}
               </p>
@@ -625,7 +761,7 @@ export function RepoDetailModal() {
           </div>
 
           {/* Highlights */}
-          {repo.highlights && repo.highlights.length > 0 && (
+          {highlightItems.length > 0 && (
             <div
               className="mt-4 rounded-xl border p-3.5"
               style={{ backgroundColor: 'var(--gw-canvas)', borderColor: 'var(--gw-border)' }}
@@ -634,7 +770,7 @@ export function RepoDetailModal() {
                 核心亮点
               </div>
               <ul className="space-y-1.5 text-sm" style={{ color: 'var(--gw-ink-primary)' }}>
-                {repo.highlights.map((h, i) => (
+                {highlightItems.map((h, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: 'var(--gw-accent)' }} />
                     <span>{h}</span>
@@ -693,7 +829,7 @@ export function RepoDetailModal() {
                 </span>
               ))}
               <form
-                className="inline-flex items-center gap-1"
+                className="inline-flex items-center gap-1.5"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!tagDraft.trim()) return;
@@ -707,7 +843,7 @@ export function RepoDetailModal() {
                   maxLength={24}
                   placeholder="添加 #标签"
                   aria-label="添加自定义标签"
-                  className="w-28 rounded-lg border px-2 py-1 text-xs outline-none"
+                  className="h-9 w-36 rounded-lg border px-3 text-xs outline-none"
                   style={{
                     borderColor: 'var(--gw-border)',
                     backgroundColor: 'var(--gw-canvas)',
@@ -716,8 +852,12 @@ export function RepoDetailModal() {
                 />
                 <button
                   type="submit"
-                  className="rounded-lg border px-2 py-1 text-xs font-bold"
-                  style={{ borderColor: 'var(--gw-accent)', color: 'var(--gw-accent)' }}
+                  className="inline-flex h-9 items-center justify-center rounded-lg border px-3.5 text-xs font-bold transition-colors hover:opacity-85"
+                  style={{
+                    borderColor: 'var(--gw-accent)',
+                    backgroundColor: 'var(--gw-accent-soft)',
+                    color: 'var(--gw-accent)',
+                  }}
                 >
                   添加
                 </button>
@@ -725,364 +865,370 @@ export function RepoDetailModal() {
             </div>
           </div>
 
-          {/* Action Toolbar */}
-          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button
-              type="button"
-              onClick={() => void toggleStar(repo)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
-              style={{
-                borderColor: isStarred ? '#F59E0B' : 'var(--gw-border)',
-                backgroundColor: isStarred ? 'rgba(245, 158, 11, 0.12)' : 'var(--gw-canvas)',
-                color: isStarred ? '#F59E0B' : 'var(--gw-ink-primary)',
-              }}
-            >
-              <Star className={`h-4 w-4 ${isStarred ? 'fill-amber-500' : ''}`} />
-              {isStarred ? '已 Star' : 'Star 仓库'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => toggleReadLater(repo)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
-              style={{
-                borderColor: inReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
-                backgroundColor: inReadLater ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
-                color: inReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-primary)',
-              }}
-            >
-              <Bookmark className={`h-4 w-4 ${inReadLater ? 'fill-current' : ''}`} />
-              {inReadLater ? '已在稍后读' : '稍后读'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowCollectionPicker((v) => !v)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
-              style={{
-                borderColor: 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: 'var(--gw-ink-primary)',
-              }}
-            >
-              <FolderPlus className="h-4 w-4" />
-              收藏夹
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowNoteEditor((v) => {
-                  const next = !v;
-                  if (next) setNoteDraft(existingNote);
-                  return next;
-                });
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
-              style={{
-                borderColor: existingNote ? 'var(--gw-success)' : 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: existingNote ? 'var(--gw-success)' : 'var(--gw-ink-primary)',
-              }}
-            >
-              <StickyNote className="h-4 w-4" />
-              {existingNote ? '编辑笔记' : '私密笔记'}
-            </button>
-          </div>
-
-          {/* Author bar */}
-          <div
-            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
-            style={{ backgroundColor: 'var(--gw-canvas)', borderColor: 'var(--gw-border)' }}
-          >
-            <div className="flex items-center gap-2.5">
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={repo.owner}
-                  onError={() => setAvatarFailed(true)}
-                  className="h-8 w-8 rounded-full object-cover"
-                />
-              ) : (
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
-                  style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-muted)' }}
-                >
-                  {(repo.owner || '?').slice(0, 1).toUpperCase()}
-                </div>
-              )}
-              <div>
-                <div className="text-sm font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
-                  @{repo.owner}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
-                  查看作者更多开源作品或同步关注
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
+          {/* Action Toolbar + contextual editors */}
+          <div className="mt-5 space-y-3 border-t pt-5" style={{ borderColor: 'var(--gw-border)' }}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <button
                 type="button"
-                onClick={handleLoadOwnerRepos}
-                className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
-                style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-              >
-                {loadingOwnerRepos ? '加载中…' : ownerRepos ? '收起仓库' : 'Ta 的仓库'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void toggleFollow(repo.owner)}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                onClick={() => void toggleStar(repo)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
                 style={{
-                  backgroundColor: isFollowed ? 'var(--gw-chip-bg)' : 'var(--gw-accent-soft)',
-                  color: isFollowed ? 'var(--gw-ink-secondary)' : 'var(--gw-accent)',
+                  borderColor: isStarred ? '#F59E0B' : 'var(--gw-border)',
+                  backgroundColor: isStarred ? 'rgba(245, 158, 11, 0.12)' : 'var(--gw-canvas)',
+                  color: isStarred ? '#F59E0B' : 'var(--gw-ink-primary)',
                 }}
               >
-                {isFollowed ? <UserCheck className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
-                {isFollowed ? '已关注' : '关注'}
+                <Star className={`h-4 w-4 ${isStarred ? 'fill-amber-500' : ''}`} />
+                {isStarred ? '已 Star' : 'Star 仓库'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleReadLater(repo)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
+                style={{
+                  borderColor: inReadLater ? 'var(--gw-accent)' : 'var(--gw-border)',
+                  backgroundColor: inReadLater ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
+                  color: inReadLater ? 'var(--gw-accent)' : 'var(--gw-ink-primary)',
+                }}
+              >
+                <Bookmark className={`h-4 w-4 ${inReadLater ? 'fill-current' : ''}`} />
+                {inReadLater ? '已在稍后读' : '稍后读'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCollectionPicker((v) => !v)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-canvas)',
+                  color: 'var(--gw-ink-primary)',
+                }}
+              >
+                <FolderPlus className="h-4 w-4" />
+                收藏夹
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNoteEditor((v) => {
+                    const next = !v;
+                    if (next) setNoteDraft(existingNote);
+                    return next;
+                  });
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors"
+                style={{
+                  borderColor: existingNote ? 'var(--gw-success)' : 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-canvas)',
+                  color: existingNote ? 'var(--gw-success)' : 'var(--gw-ink-primary)',
+                }}
+              >
+                <StickyNote className="h-4 w-4" />
+                {existingNote ? '编辑笔记' : '私密笔记'}
               </button>
             </div>
-          </div>
 
-          {/* Owner repos expansion */}
-          {ownerRepos && (
-            <div
-              className="mt-2.5 max-h-52 space-y-1.5 overflow-y-auto rounded-xl border p-2.5"
-              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
-            >
-              {ownerRepos.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => openRepoDetail(item)}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:opacity-85"
-                  style={{ backgroundColor: 'var(--gw-card)' }}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
-                      {item.name}
-                    </div>
-                    <div className="truncate text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
-                      {item.desc || '暂无简介'}
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--gw-ink-secondary)' }}>
-                    ★ {formatCompactNumber(item.stars)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Collection Picker */}
-          {showCollectionPicker && (
-            <div
-              className="mt-3 rounded-xl border p-3.5"
-              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
-            >
-              <div className="mb-2 text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
-                加入本地收藏夹（与 GitHub Star 独立存储）
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {collections.map((c) => {
-                  const included = isRepoInCollection(c.id, repo.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => toggleRepoInCollection(c.id, repo)}
-                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
-                      style={{
-                        borderColor: included ? 'var(--gw-accent)' : 'var(--gw-border)',
-                        backgroundColor: included ? 'var(--gw-accent-soft)' : 'var(--gw-card)',
-                        color: included ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-                      }}
-                    >
-                      {included ? '✓ ' : '+ '}
-                      {c.name} ({c.repoIds.length})
-                    </button>
-                  );
-                })}
-              </div>
-              <form
-                className="mt-2.5 flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newColName.trim()) return;
-                  const created = createCollection(newColName.trim());
-                  toggleRepoInCollection(created.id, repo);
-                  setNewColName('');
-                }}
+            {/* Collection Picker */}
+            {showCollectionPicker && (
+              <div
+                className="rounded-xl border p-3.5"
+                style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
               >
-                <input
-                  value={newColName}
-                  onChange={(e) => setNewColName(e.target.value)}
-                  placeholder="新建分组名（如：周末折腾）"
-                  className="flex-1 rounded-lg border px-3 py-1.5 text-xs outline-none"
+                <div className="mb-2 text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                  加入本地收藏夹（与 GitHub Star 独立存储）
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {collections.map((c) => {
+                    const included = isRepoInCollection(c.id, repo.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => toggleRepoInCollection(c.id, repo)}
+                        className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                        style={{
+                          borderColor: included ? 'var(--gw-accent)' : 'var(--gw-border)',
+                          backgroundColor: included ? 'var(--gw-accent-soft)' : 'var(--gw-card)',
+                          color: included ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                        }}
+                      >
+                        {included ? '✓ ' : '+ '}
+                        {c.name} ({c.repoIds.length})
+                      </button>
+                    );
+                  })}
+                </div>
+                <form
+                  className="mt-2.5 flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newColName.trim()) return;
+                    const created = createCollection(newColName.trim());
+                    toggleRepoInCollection(created.id, repo);
+                    setNewColName('');
+                  }}
+                >
+                  <input
+                    value={newColName}
+                    onChange={(e) => setNewColName(e.target.value)}
+                    placeholder="新建分组名（如：周末折腾）"
+                    className="flex-1 rounded-lg border px-3 py-1.5 text-xs outline-none"
+                    style={{
+                      borderColor: 'var(--gw-border)',
+                      backgroundColor: 'var(--gw-card)',
+                      color: 'var(--gw-ink-primary)',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                    style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                  >
+                    新建并加入
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Note Editor */}
+            {showNoteEditor && (
+              <div
+                className="rounded-xl border p-3.5"
+                style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+              >
+                <div className="mb-2 text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                  本地私密笔记（仅存于本机浏览器，支持 Markdown）
+                </div>
+                <textarea
+                  rows={4}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  placeholder="记录使用灵感、部署踩坑或二次改造想法…"
+                  className="w-full rounded-lg border p-2.5 text-xs outline-none"
                   style={{
                     borderColor: 'var(--gw-border)',
                     backgroundColor: 'var(--gw-card)',
                     color: 'var(--gw-ink-primary)',
                   }}
                 />
-                <button
-                  type="submit"
-                  className="rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
-                >
-                  新建并加入
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* Note Editor */}
-          {showNoteEditor && (
-            <div
-              className="mt-3 rounded-xl border p-3.5"
-              style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
-            >
-              <div className="mb-2 text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
-                本地私密笔记（仅存于本机浏览器，支持 Markdown）
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNoteEditor(false)}
+                    className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    style={{ color: 'var(--gw-ink-muted)' }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveNote(repo, noteDraft);
+                      setShowNoteEditor(false);
+                    }}
+                    className="rounded-lg px-3.5 py-1.5 text-xs font-bold text-white"
+                    style={{ backgroundColor: 'var(--gw-accent-solid)' }}
+                  >
+                    保存笔记
+                  </button>
+                </div>
               </div>
-              <textarea
-                rows={4}
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="记录使用灵感、部署踩坑或二次改造想法…"
-                className="w-full rounded-lg border p-2.5 text-xs outline-none"
+            )}
+          </div>
+
+          {/* Author bar + owner repos */}
+          <div className="mt-4">
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
+              style={{ backgroundColor: 'var(--gw-canvas)', borderColor: 'var(--gw-border)' }}
+            >
+              <div className="flex items-center gap-2.5">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={repo.owner}
+                    onError={() => setAvatarFailed(true)}
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-muted)' }}
+                  >
+                    {(repo.owner || '?').slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <div className="text-sm font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                    @{repo.owner}
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                    查看作者更多开源作品或同步关注
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLoadOwnerRepos}
+                  className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                  style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
+                >
+                  {loadingOwnerRepos ? '加载中…' : ownerRepos ? '收起仓库' : 'Ta 的仓库'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFollow(repo.owner)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: isFollowed ? 'var(--gw-chip-bg)' : 'var(--gw-accent-soft)',
+                    color: isFollowed ? 'var(--gw-ink-secondary)' : 'var(--gw-accent)',
+                  }}
+                >
+                  {isFollowed ? <UserCheck className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
+                  {isFollowed ? '已关注' : '关注'}
+                </button>
+              </div>
+            </div>
+
+            {/* Owner repos expansion */}
+            {ownerRepos && (
+              <div
+                className="mt-2.5 max-h-52 space-y-1.5 overflow-y-auto rounded-xl border p-2.5"
+                style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
+              >
+                {ownerRepos.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openRepoDetail(item)}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:opacity-85"
+                    style={{ backgroundColor: 'var(--gw-card)' }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                        {item.name}
+                      </div>
+                      <div className="truncate text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                        {item.desc || '暂无简介'}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--gw-ink-secondary)' }}>
+                      ★ {formatCompactNumber(item.stars)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Agent Prompt + AI Quick Brief + developer quick actions */}
+          <div className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: 'var(--gw-border)' }}>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleCopyAgentPrompt}
+                className="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors hover:opacity-90"
                 style={{
                   borderColor: 'var(--gw-border)',
-                  backgroundColor: 'var(--gw-card)',
+                  backgroundColor: 'var(--gw-canvas)',
                   color: 'var(--gw-ink-primary)',
                 }}
-              />
-              <div className="mt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNoteEditor(false)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold"
-                  style={{ color: 'var(--gw-ink-muted)' }}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    saveNote(repo, noteDraft);
-                    setShowNoteEditor(false);
-                  }}
-                  className="rounded-lg px-3.5 py-1.5 text-xs font-bold text-white"
-                  style={{ backgroundColor: 'var(--gw-accent-solid)' }}
-                >
-                  保存笔记
-                </button>
-              </div>
-            </div>
-          )}
+              >
+                {copiedPrompt ? (
+                  <Check className="h-4 w-4" style={{ color: 'var(--gw-success)' }} />
+                ) : (
+                  <Bot className="h-4 w-4" style={{ color: 'var(--gw-accent)' }} />
+                )}
+                <span>{copiedPrompt ? '已复制 Agent 安装提示词' : '复制「Agent 安装提示词」'}</span>
+                <Copy className="h-3.5 w-3.5 opacity-60" />
+              </button>
 
-          {/* Agent Prompt + AI Quick Brief */}
-          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={handleCopyAgentPrompt}
-              className="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors hover:opacity-90"
-              style={{
-                borderColor: 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: 'var(--gw-ink-primary)',
-              }}
-            >
-              {copiedPrompt ? (
-                <Check className="h-4 w-4" style={{ color: 'var(--gw-success)' }} />
-              ) : (
-                <Bot className="h-4 w-4" style={{ color: 'var(--gw-accent)' }} />
-              )}
-              <span>{copiedPrompt ? '已复制 Agent 安装提示词' : '复制「Agent 安装提示词」'}</span>
-              <Copy className="h-3.5 w-3.5 opacity-60" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAiBrief}
-              disabled={loadingBrief}
-              className="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors hover:opacity-90 disabled:opacity-60"
-              style={{
-                borderColor: 'var(--gw-accent)',
-                backgroundColor: 'var(--gw-accent-soft)',
-                color: 'var(--gw-accent)',
-              }}
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>{loadingBrief ? 'AI 速览生成中…' : 'AI 快速解读（3 点速览）'}</span>
-            </button>
-          </div>
-
-          {/* Developer Quick Actions: git clone / github.dev / DeepWiki */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => void handleCopyCloneCmd()}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono font-semibold transition-opacity hover:opacity-85"
-              style={{
-                borderColor: 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: 'var(--gw-ink-secondary)',
-              }}
-            >
-              <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--gw-accent)' }} />
-              复制 git clone
-            </button>
-            <a
-              href={`https://github.dev/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
-              style={{
-                borderColor: 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: 'var(--gw-ink-secondary)',
-              }}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              github.dev 源码
-            </a>
-            <a
-              href={`https://deepwiki.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
-              style={{
-                borderColor: 'var(--gw-border)',
-                backgroundColor: 'var(--gw-canvas)',
-                color: 'var(--gw-ink-secondary)',
-              }}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              DeepWiki 架构图
-            </a>
-          </div>
-
-          {aiBrief && (
-            <div
-              className="mt-3 rounded-xl border p-3.5 text-xs leading-relaxed"
-              style={{
-                borderColor: 'var(--gw-accent)',
-                backgroundColor: 'var(--gw-accent-soft)',
-                color: 'var(--gw-ink-primary)',
-              }}
-            >
-              <div className="mb-1.5 flex items-center gap-1 font-bold" style={{ color: 'var(--gw-accent)' }}>
-                <Sparkles className="h-3.5 w-3.5" /> AI 速览
-              </div>
-              <div
-                className="gw-markdown gw-markdown-compact"
-                dangerouslySetInnerHTML={{
-                  __html: sanitizeRichHtml(briefMarked.parse(aiBrief) as string),
+              <button
+                type="button"
+                onClick={handleAiBrief}
+                disabled={loadingBrief}
+                className="flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors hover:opacity-90 disabled:opacity-60"
+                style={{
+                  borderColor: 'var(--gw-accent)',
+                  backgroundColor: 'var(--gw-accent-soft)',
+                  color: 'var(--gw-accent)',
                 }}
-              />
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{loadingBrief ? 'AI 速览生成中…' : 'AI 快速解读（3 点速览）'}</span>
+              </button>
             </div>
-          )}
+
+            {/* Developer Quick Actions: git clone / github.dev / DeepWiki */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => void handleCopyCloneCmd()}
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono font-semibold transition-opacity hover:opacity-85"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-canvas)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--gw-accent)' }} />
+                复制 git clone
+              </button>
+              <a
+                href={`https://github.dev/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-canvas)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                github.dev 源码
+              </a>
+              <a
+                href={`https://deepwiki.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-opacity hover:opacity-85"
+                style={{
+                  borderColor: 'var(--gw-border)',
+                  backgroundColor: 'var(--gw-canvas)',
+                  color: 'var(--gw-ink-secondary)',
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                DeepWiki 架构图
+              </a>
+            </div>
+
+            {aiBrief && (
+              <div
+                className="rounded-xl border p-3.5 text-xs leading-relaxed"
+                style={{
+                  borderColor: 'var(--gw-accent)',
+                  backgroundColor: 'var(--gw-accent-soft)',
+                  color: 'var(--gw-ink-primary)',
+                }}
+              >
+                <div className="mb-1.5 flex items-center gap-1 font-bold" style={{ color: 'var(--gw-accent)' }}>
+                  <Sparkles className="h-3.5 w-3.5" /> AI 速览
+                </div>
+                <div
+                  className="gw-markdown gw-markdown-compact"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeRichHtml(briefMarked.parse(aiBrief) as string),
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Sticky bottom CTA */}
@@ -1128,6 +1274,7 @@ export function RepoDetailModal() {
               <button
                 type="button"
                 aria-label="上一张预览图"
+                title="上一张预览图"
                 onClick={(e) => {
                   e.stopPropagation();
                   setImgIndex((i) => (i - 1 + validImages.length) % validImages.length);
@@ -1139,6 +1286,7 @@ export function RepoDetailModal() {
               <button
                 type="button"
                 aria-label="下一张预览图"
+                title="下一张预览图"
                 onClick={(e) => {
                   e.stopPropagation();
                   setImgIndex((i) => (i + 1) % validImages.length);
@@ -1152,6 +1300,7 @@ export function RepoDetailModal() {
           <button
             type="button"
             aria-label="关闭放大预览"
+            title="关闭放大预览"
             onClick={(e) => {
               e.stopPropagation();
               setLightboxOpen(false);

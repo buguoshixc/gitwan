@@ -33,6 +33,7 @@ const QUICK_SEARCH_PRESETS = ['topic:mcp', 'Rust CLI', 'local llm', 'self-hosted
 const BATCH_SIZE = 24;
 const MAX_GITHUB_SEARCH_PAGE = 40; // GitHub Search API caps total results at 1,000
 const LIVE_SHUFFLE_MAX_PAGE = 5;
+const SKELETON_ASPECTS = [1.05, 0.86, 1.18, 0.95, 1.24, 0.82, 1.1, 0.92, 1.28, 0.78];
 
 interface LiveSearchContinuation {
   queries: string[];
@@ -120,6 +121,9 @@ export function DiscoverPage() {
     repoCache,
     starredIds,
     compareRepoIds,
+    compareRepos,
+    compareModalOpen,
+    activeReaderRepo,
     isRepoRead,
     toggleStar,
     toggleCompareRepo,
@@ -1058,6 +1062,7 @@ export function DiscoverPage() {
     () => new Set(compareRepoIds.map((id) => id.toLowerCase())),
     [compareRepoIds],
   );
+  const compareTrayVisible = compareRepos.length > 0 && !compareModalOpen && !activeReaderRepo;
   const handleToggleStar = useCallback(
     (repo: RepoItem) => {
       void toggleStar(repo);
@@ -1333,10 +1338,7 @@ export function DiscoverPage() {
 
       {/* Dynamic Language Quick-Filter Strip */}
       {availableLanguages.length > 1 && (
-        <div
-          aria-label="按编程语言筛选"
-          className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5"
-        >
+        <div className="mt-2 flex items-center gap-1.5">
           <span
             className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold"
             style={{ color: 'var(--gw-ink-muted)' }}
@@ -1344,52 +1346,62 @@ export function DiscoverPage() {
             <Code2 className="h-3 w-3" />
             语言：
           </span>
-          <button
-            type="button"
-            aria-pressed={languageFilter === 'all'}
-            onClick={() => setLanguageFilter('all')}
-            className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
-            style={{
-              borderColor: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-border)',
-              backgroundColor: languageFilter === 'all' ? 'var(--gw-accent-soft)' : 'transparent',
-              color: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-            }}
+          <div
+            aria-label="按编程语言筛选"
+            className="no-scrollbar gw-scroll-fade flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
           >
-            全部
-          </button>
-          {availableLanguages.map(([lang, count]) => {
-            const active = languageFilter.toLowerCase() === lang.toLowerCase();
-            return (
-              <button
-                key={lang}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setLanguageFilter(active ? 'all' : lang)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
-                style={{
-                  borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
-                  backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
-                  color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-                }}
-              >
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: languageColor(lang) }}
-                />
-                {lang}
-                <span className="opacity-65">{count}</span>
-              </button>
-            );
-          })}
+            <button
+              type="button"
+              aria-pressed={languageFilter === 'all'}
+              onClick={() => setLanguageFilter('all')}
+              className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
+              style={{
+                borderColor: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-border)',
+                backgroundColor: languageFilter === 'all' ? 'var(--gw-accent-soft)' : 'transparent',
+                color: languageFilter === 'all' ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              }}
+            >
+              全部
+            </button>
+            {availableLanguages.map(([lang, count]) => {
+              const active = languageFilter.toLowerCase() === lang.toLowerCase();
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLanguageFilter(active ? 'all' : lang)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
+                  style={{
+                    borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                    backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                    color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                  }}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: languageColor(lang) }}
+                  />
+                  {lang}
+                  <span
+                    className="rounded px-1 text-[10px] font-bold tabular-nums"
+                    style={{
+                      backgroundColor: active ? 'var(--gw-card)' : 'var(--gw-chip-bg)',
+                      color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                    }}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {/* License Filter & Hide-Read Toggle */}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div
-          aria-label="按开源协议筛选"
-          className="flex flex-wrap items-center gap-1.5"
-        >
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold"
             style={{ color: 'var(--gw-ink-muted)' }}
@@ -1397,37 +1409,42 @@ export function DiscoverPage() {
             <Scale className="h-3 w-3" />
             协议：
           </span>
-          {(
-            [
-              { id: 'all', label: '全部协议' },
-              { id: 'permissive', label: '宽松商用' },
-              { id: 'copyleft', label: 'Copyleft' },
-            ] as const
-          ).map((opt) => {
-            const active = licenseFilter === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setLicenseFilter(opt.id)}
-                className="rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
-                style={{
-                  borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
-                  backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
-                  color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+          <div
+            aria-label="按开源协议筛选"
+            className="no-scrollbar gw-scroll-fade flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
+          >
+            {(
+              [
+                { id: 'all', label: '全部协议' },
+                { id: 'permissive', label: '宽松商用' },
+                { id: 'copyleft', label: 'Copyleft' },
+              ] as const
+            ).map((opt) => {
+              const active = licenseFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLicenseFilter(opt.id)}
+                  className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
+                  style={{
+                    borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                    backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                    color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <button
           type="button"
           aria-pressed={hideRead}
           onClick={() => setHideRead((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors"
           style={{
             borderColor: hideRead ? 'var(--gw-accent)' : 'var(--gw-border)',
             backgroundColor: hideRead ? 'var(--gw-accent-soft)' : 'transparent',
@@ -1441,10 +1458,7 @@ export function DiscoverPage() {
 
       {/* Dynamic Topic Quick-Chips aggregated from the current pool */}
       {availableTopics.length > 0 && (
-        <div
-          aria-label="热门主题快捷筛选"
-          className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5"
-        >
+        <div className="mt-2 flex items-center gap-1.5">
           <span
             className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold"
             style={{ color: 'var(--gw-ink-muted)' }}
@@ -1452,39 +1466,52 @@ export function DiscoverPage() {
             <Hash className="h-3 w-3" />
             主题：
           </span>
-          <button
-            type="button"
-            aria-pressed={!topicFilter}
-            onClick={() => setTopicFilter(null)}
-            className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
-            style={{
-              borderColor: !topicFilter ? 'var(--gw-accent)' : 'var(--gw-border)',
-              backgroundColor: !topicFilter ? 'var(--gw-accent-soft)' : 'transparent',
-              color: !topicFilter ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-            }}
+          <div
+            aria-label="热门主题快捷筛选"
+            className="no-scrollbar gw-scroll-fade flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
           >
-            全部
-          </button>
-          {availableTopics.map(([topic, count]) => {
-            const active = topicFilter?.toLowerCase() === topic.toLowerCase();
-            return (
-              <button
-                key={topic}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTopicFilter(active ? null : topic)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
-                style={{
-                  borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
-                  backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
-                  color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
-                }}
-              >
-                #{topic}
-                <span className="opacity-65">{count}</span>
-              </button>
-            );
-          })}
+            <button
+              type="button"
+              aria-pressed={!topicFilter}
+              onClick={() => setTopicFilter(null)}
+              className="shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors"
+              style={{
+                borderColor: !topicFilter ? 'var(--gw-accent)' : 'var(--gw-border)',
+                backgroundColor: !topicFilter ? 'var(--gw-accent-soft)' : 'transparent',
+                color: !topicFilter ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              }}
+            >
+              全部
+            </button>
+            {availableTopics.map(([topic, count]) => {
+              const active = topicFilter?.toLowerCase() === topic.toLowerCase();
+              return (
+                <button
+                  key={topic}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTopicFilter(active ? null : topic)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
+                  style={{
+                    borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                    backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
+                    color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                  }}
+                >
+                  #{topic}
+                  <span
+                    className="rounded px-1 text-[10px] font-bold tabular-nums"
+                    style={{
+                      backgroundColor: active ? 'var(--gw-card)' : 'var(--gw-chip-bg)',
+                      color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                    }}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -1576,23 +1603,70 @@ export function DiscoverPage() {
 
       {/* Loading Skeletons */}
       {loading && topBatch.length === 0 && (
-        <div className="mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="mt-4 grid grid-cols-2 items-start gap-3 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 10 }).map((_, idx) => (
             <div
               key={idx}
+              aria-hidden="true"
               className="animate-pulse overflow-hidden rounded-[14px] border"
-              style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
+              style={{
+                backgroundColor: 'var(--gw-card)',
+                borderColor: 'var(--gw-border)',
+                boxShadow: 'var(--gw-shadow)',
+              }}
             >
               <div
                 className="w-full"
                 style={{
-                  aspectRatio: idx % 2 === 0 ? '1.05' : '0.88',
+                  aspectRatio: String(SKELETON_ASPECTS[idx % SKELETON_ASPECTS.length]),
                   backgroundColor: 'var(--gw-chip-bg)',
                 }}
               />
-              <div className="space-y-2 p-3">
-                <div className="h-3.5 w-5/6 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
-                <div className="h-3 w-2/3 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+              <div className="p-2.5 sm:p-3">
+                <div className="space-y-1.5">
+                  <div
+                    className="h-3.5 w-11/12 rounded"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                  <div
+                    className="h-3.5 w-3/5 rounded"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                </div>
+                <div className="mt-1.5 flex gap-1">
+                  <div
+                    className="h-4 rounded-md"
+                    style={{
+                      width: idx % 2 === 0 ? 46 : 36,
+                      backgroundColor: 'var(--gw-chip-bg)',
+                    }}
+                  />
+                  <div
+                    className="h-4 rounded-md"
+                    style={{
+                      width: idx % 3 === 0 ? 32 : 42,
+                      backgroundColor: 'var(--gw-chip-bg)',
+                    }}
+                  />
+                </div>
+                <div className="mt-2.5 flex items-center gap-1.5">
+                  <div
+                    className="h-[18px] w-[18px] shrink-0 rounded-full"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                  <div
+                    className="h-3 min-w-0 flex-1 rounded"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                  <div
+                    className="h-7 w-7 shrink-0 rounded-full"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                  <div
+                    className="h-7 w-7 shrink-0 rounded-full"
+                    style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -1827,11 +1901,16 @@ export function DiscoverPage() {
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="回到顶部"
           title="回到顶部"
-          className="fixed right-4 bottom-20 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition-transform hover:scale-105 md:right-6 md:bottom-6"
+          className={`fixed right-4 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border transition-transform hover:scale-105 md:right-6 ${
+            compareTrayVisible
+              ? 'bottom-[calc(12rem+env(safe-area-inset-bottom))] md:bottom-24'
+              : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-6'
+          }`}
           style={{
             backgroundColor: 'var(--gw-card)',
             borderColor: 'var(--gw-border)',
             color: 'var(--gw-ink-primary)',
+            boxShadow: '0 10px 28px -8px rgba(0, 0, 0, 0.28), var(--gw-shadow)',
           }}
         >
           <ArrowUp className="h-4 w-4" />

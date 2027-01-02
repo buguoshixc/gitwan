@@ -718,21 +718,39 @@ export function SubscribePage() {
                     key={stack.id}
                     type="button"
                     onClick={() => toggleStackSubscription(stack.id)}
+                    aria-pressed={active}
                     className="flex items-start justify-between gap-2 rounded-xl border p-3 text-left transition-all"
                     style={{
                       borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
                       backgroundColor: active ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
+                      boxShadow: active ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
                     }}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold" style={{ color: 'var(--gw-ink-primary)' }}>
+                      <div
+                        className="text-xs font-bold"
+                        style={{ color: active ? 'var(--gw-accent)' : 'var(--gw-ink-primary)' }}
+                      >
                         {stack.emoji} {stack.name}
                       </div>
-                      <div className="mt-0.5 line-clamp-1 text-[11px]" style={{ color: 'var(--gw-ink-muted)' }}>
+                      <div
+                        className="mt-0.5 line-clamp-1 text-[11px]"
+                        style={{ color: active ? 'var(--gw-ink-secondary)' : 'var(--gw-ink-muted)' }}
+                      >
                         {stack.description}
                       </div>
                     </div>
-                    {active && <Check className="h-4 w-4 shrink-0" style={{ color: 'var(--gw-accent)' }} />}
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
+                      style={{
+                        borderColor: active ? 'var(--gw-accent)' : 'var(--gw-border)',
+                        backgroundColor: active ? 'var(--gw-accent-solid)' : 'transparent',
+                        color: active ? '#fff' : 'transparent',
+                      }}
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </span>
                   </button>
                 );
               })}
@@ -822,16 +840,33 @@ export function SubscribePage() {
               </button>
             </div>
           ) : stackFeed.length > 0 ? (
-            <MasonryGrid
-              items={stackFeed}
-              starredIds={starredIds}
-              compareIds={compareSet}
-              imageProxyTemplate={settings.imageProxyTemplate}
-              onOpen={openRepoDetail}
-              onToggleStar={handleToggleStar}
-              onToggleCompare={handleToggleCompare}
-              onTopicClick={jumpToTopicSearch}
-            />
+            <section className="space-y-3" aria-label="订阅技术栈聚合热门项目">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3
+                  className="flex items-center gap-1.5 text-sm font-extrabold"
+                  style={{ color: 'var(--gw-ink-primary)' }}
+                >
+                  <BookOpen className="h-4 w-4" style={{ color: 'var(--gw-accent)' }} />
+                  技术栈聚合热门项目
+                  <span
+                    className="rounded-lg px-2 py-0.5 text-[11px] font-bold"
+                    style={{ backgroundColor: 'var(--gw-accent-soft)', color: 'var(--gw-accent)' }}
+                  >
+                    共 {stackFeed.length} 个
+                  </span>
+                </h3>
+              </div>
+              <MasonryGrid
+                items={stackFeed}
+                starredIds={starredIds}
+                compareIds={compareSet}
+                imageProxyTemplate={settings.imageProxyTemplate}
+                onOpen={openRepoDetail}
+                onToggleStar={handleToggleStar}
+                onToggleCompare={handleToggleCompare}
+                onTopicClick={jumpToTopicSearch}
+              />
+            </section>
           ) : (
             <div
               className="rounded-2xl border p-8 text-center text-sm"

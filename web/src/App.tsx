@@ -75,6 +75,18 @@ const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> =
 ];
 
 const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
+const THEME_LABELS: Record<ThemeKind, string> = {
+  dark: '深色',
+  light: '浅色',
+  sepia: '羊皮纸',
+};
+
+function getShortcutLabel(): string {
+  if (typeof navigator === 'undefined') return 'Ctrl K';
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform || nav.platform || '';
+  return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘K' : 'Ctrl K';
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -251,7 +263,11 @@ function AppShell() {
   };
 
   const ThemeIcon = settings.theme === 'dark' ? Moon : settings.theme === 'sepia' ? BookOpenText : Sun;
-  const themeLabel = settings.theme === 'dark' ? '深色' : settings.theme === 'sepia' ? '羊皮纸' : '浅色';
+  const themeLabel = THEME_LABELS[settings.theme];
+  const nextTheme =
+    THEME_CYCLE[(THEME_CYCLE.indexOf(settings.theme) + 1) % THEME_CYCLE.length] ?? 'dark';
+  const themeSwitchLabel = `切换主题（当前：${themeLabel} → 下一个：${THEME_LABELS[nextTheme]}）`;
+  const shortcutLabel = getShortcutLabel();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -278,6 +294,7 @@ function AppShell() {
             type="button"
             onClick={() => setActiveTab('discover')}
             className="flex min-w-0 items-center gap-2 text-left sm:gap-2.5"
+            aria-label="GitWan 首页 — 发现"
           >
             <AppLogo size={32} />
             <div>
@@ -337,11 +354,11 @@ function AppShell() {
               onClick={() => setPaletteOpen(true)}
               className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 sm:px-2.5"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-              title="打开极客命令面板 (Cmd/Ctrl + K)"
+              title={`打开极客命令面板（${shortcutLabel}）`}
               aria-label="打开极客命令面板"
             >
-              <Command className="h-3.5 w-3.5" />
-              <span className="hidden font-mono text-[11px] sm:inline">⌘K</span>
+              <Command className="h-3.5 w-3.5 sm:hidden" aria-hidden="true" />
+              <span className="hidden font-mono text-[11px] sm:inline">{shortcutLabel}</span>
             </button>
 
             <button
@@ -349,9 +366,10 @@ function AppShell() {
               onClick={cycleTheme}
               className="inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors hover:opacity-85 sm:px-2.5"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
-              title="切换主题（深色 / 浅色 / 护眼羊皮纸，快捷键 T）"
+              title={themeSwitchLabel}
+              aria-label={themeSwitchLabel}
             >
-              <ThemeIcon className="h-3.5 w-3.5" />
+              <ThemeIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{themeLabel}</span>
             </button>
 

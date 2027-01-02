@@ -11,6 +11,7 @@ import {
   Flame,
   GitCompareArrows,
   Link2,
+  Loader2,
   RefreshCw,
   Rss,
   Star,
@@ -25,6 +26,8 @@ import { buildDailyMarkdownDigest } from '../lib/exporters';
 import { useApp } from '../context/AppContext';
 import { GeekPoster } from '../components/GeekPoster';
 import { CoverImage } from '../components/CoverImage';
+
+const SLOW_LOADING_MS = 8000;
 
 function dedupeRepos(items: RepoItem[]): RepoItem[] {
   const seen = new Set<string>();
@@ -73,6 +76,7 @@ export function DailyPage() {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [briefing, setBriefing] = useState<DailyBriefing | null>(null);
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [cachingOffline, setCachingOffline] = useState(false);
@@ -96,6 +100,17 @@ export function DailyPage() {
   useEffect(() => {
     setFailedImages({});
   }, [settings.imageProxyTemplate]);
+
+  // Escalate the initial-load hint to a slow-network message after ~8s; the cleanup
+  // clears the timer on unmount, load completion, or error.
+  useEffect(() => {
+    if (!loading || briefing) {
+      setSlowLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoading(true), SLOW_LOADING_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading, briefing]);
 
   const loadDaily = useCallback(
     async (date?: string, forceRefresh = false) => {
@@ -402,10 +417,36 @@ export function DailyPage() {
         </div>
 
         {loading && !briefing ? (
-          <div className="mt-5 space-y-3 animate-pulse">
-            <div className="h-7 w-3/4 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
-            <div className="h-4 w-full rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
-            <div className="h-4 w-5/6 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+          <div className="mt-5">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 text-xs font-semibold"
+              style={{ color: slowLoading ? 'var(--gw-warning)' : 'var(--gw-ink-secondary)' }}
+            >
+              <Loader2
+                className="h-4 w-4 shrink-0 animate-spin"
+                style={{ color: 'var(--gw-accent)' }}
+                aria-hidden="true"
+              />
+              <span>
+                {slowLoading
+                  ? '网络较慢，仍在努力加载… 可稍后点击刷新重试'
+                  : '正在获取今日早报…'}
+              </span>
+            </div>
+            <div className="mt-4 animate-pulse space-y-3" aria-hidden="true">
+              <div className="h-7 w-3/4 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+              <div className="h-4 w-full rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+              <div className="h-4 w-5/6 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+              <div
+                className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
+                style={{ borderColor: 'var(--gw-border)' }}
+              >
+                <div className="h-5 w-44 rounded-full" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                <div className="h-8 w-48 rounded-xl" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+              </div>
+            </div>
           </div>
         ) : briefing ? (
           <>
@@ -471,6 +512,63 @@ export function DailyPage() {
           </>
         ) : null}
       </section>
+
+      {/* Loading skeleton cards */}
+      {loading && !briefing && (
+        <div className="mt-5 space-y-4" aria-hidden="true">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="grid overflow-hidden rounded-2xl border md:grid-cols-[290px_1fr]"
+              style={{
+                backgroundColor: 'var(--gw-card)',
+                borderColor: 'var(--gw-border)',
+                boxShadow: 'var(--gw-shadow)',
+              }}
+            >
+              <div
+                className="relative aspect-[16/10] w-full animate-pulse md:aspect-auto md:h-full md:min-h-[184px]"
+                style={{ backgroundColor: 'var(--gw-chip-bg)' }}
+              >
+                <div
+                  className="absolute top-3 left-3 h-6 w-12 rounded-lg"
+                  style={{ backgroundColor: 'var(--gw-border)' }}
+                />
+              </div>
+              <div className="flex flex-col justify-between p-4 sm:p-5">
+                <div className="animate-pulse">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-3.5 w-28 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    <div className="flex items-center gap-2">
+                      <div className="h-3.5 w-12 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                      <div className="h-3.5 w-14 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    </div>
+                  </div>
+                  <div className="mt-3 h-5 w-3/5 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                  <div className="mt-2.5 h-3.5 w-full rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                  <div className="mt-1.5 h-3.5 w-4/5 rounded" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <div className="h-6 w-24 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    <div className="h-6 w-20 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    <div className="h-6 w-28 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                  </div>
+                </div>
+                <div
+                  className="mt-4 flex animate-pulse flex-wrap items-center justify-between gap-2 border-t pt-3"
+                  style={{ borderColor: 'var(--gw-border)' }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <div className="h-7 w-16 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    <div className="h-7 w-16 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                    <div className="h-7 w-16 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                  </div>
+                  <div className="h-7 w-24 rounded-lg" style={{ backgroundColor: 'var(--gw-chip-bg)' }} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Error */}
       {error && (

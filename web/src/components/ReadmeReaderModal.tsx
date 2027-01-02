@@ -223,7 +223,35 @@ function renderHighlightedMarkdown(
   });
 
   const rawHtml = markedInstance.parse(markdown) as string;
-  return sanitizeRichHtml(rawHtml);
+  return stripLeadingEmptyBlockNodes(sanitizeRichHtml(rawHtml));
+}
+
+// Folded badge rows often leave leading <hr> / empty wrappers at the very top of the article,
+// which render as a stray horizontal rule above the first real heading or paragraph.
+function stripLeadingEmptyBlockNodes(html: string): string {
+  if (!html || typeof document === 'undefined') return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const container = template.content;
+  const isMeaningful = (node: Node): boolean => {
+    if (node.nodeType === 3) return Boolean(node.textContent?.trim());
+    if (node.nodeType !== 1) return false;
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'hr') return false;
+    if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'iframe' || tag === 'picture') {
+      return true;
+    }
+    if (el.textContent && el.textContent.trim()) return true;
+    return Boolean(el.querySelector('img, svg, video, iframe, picture'));
+  };
+  let first = container.firstChild;
+  while (first && !isMeaningful(first)) {
+    const next = first.nextSibling;
+    container.removeChild(first);
+    first = next;
+  }
+  return template.innerHTML;
 }
 
 export function ReadmeReaderModal() {
@@ -523,6 +551,7 @@ export function ReadmeReaderModal() {
       btn.className = 'gw-code-copy-btn';
       btn.textContent = '复制';
       btn.setAttribute('aria-label', '复制代码');
+      btn.title = '复制代码';
       trustedCopyButtons.add(btn);
       pre.parentNode?.insertBefore(wrap, pre);
       wrap.appendChild(btn);
@@ -687,7 +716,7 @@ export function ReadmeReaderModal() {
           <button
             type="button"
             onClick={closeReadmeReader}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors hover:opacity-80"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors hover:opacity-80"
             style={{ backgroundColor: 'var(--gw-chip-bg)', color: 'var(--gw-ink-primary)' }}
           >
             <ArrowLeft className="h-4 w-4" />
@@ -720,7 +749,7 @@ export function ReadmeReaderModal() {
               type="button"
               onClick={() => setUseChinese((v) => !v)}
               aria-pressed={useChinese}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold"
               style={{
                 borderColor: useChinese ? 'var(--gw-accent)' : 'var(--gw-border)',
                 backgroundColor: useChinese ? 'var(--gw-accent-soft)' : 'var(--gw-canvas)',
@@ -738,11 +767,13 @@ export function ReadmeReaderModal() {
             onClick={() => void toggleStar(repo)}
             aria-label={starredIds.has(repo.id) ? '取消 Star' : 'Star 仓库'}
             title={starredIds.has(repo.id) ? '已标星（点击取消）' : 'Star 仓库'}
-            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 sm:inline-flex"
+            aria-pressed={starredIds.has(repo.id)}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border transition-opacity hover:opacity-85 sm:inline-flex"
             style={{
               borderColor: starredIds.has(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
               backgroundColor: starredIds.has(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
               color: starredIds.has(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              boxShadow: starredIds.has(repo.id) ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
             }}
           >
             <Star className={`h-3.5 w-3.5 ${starredIds.has(repo.id) ? 'fill-current' : ''}`} />
@@ -751,12 +782,14 @@ export function ReadmeReaderModal() {
             type="button"
             onClick={() => toggleReadLater(repo)}
             aria-label={isReadLater(repo.id) ? '移出稍后读' : '加入稍后读'}
-            title={isReadLater(repo.id) ? '已在稍后读' : '加入稍后读'}
-            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 sm:inline-flex"
+            title={isReadLater(repo.id) ? '已加入稍后读（点击移出）' : '加入稍后读'}
+            aria-pressed={isReadLater(repo.id)}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border transition-opacity hover:opacity-85 sm:inline-flex"
             style={{
               borderColor: isReadLater(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
               backgroundColor: isReadLater(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
               color: isReadLater(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              boxShadow: isReadLater(repo.id) ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
             }}
           >
             <Bookmark className={`h-3.5 w-3.5 ${isReadLater(repo.id) ? 'fill-current' : ''}`} />
@@ -766,11 +799,13 @@ export function ReadmeReaderModal() {
             onClick={() => toggleCompareRepo(repo)}
             aria-label={isInCompare(repo.id) ? '移出对比台' : '加入对比台'}
             title={isInCompare(repo.id) ? '已在对比台' : '加入项目对比台'}
-            className="hidden items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 md:inline-flex"
+            aria-pressed={isInCompare(repo.id)}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border transition-opacity hover:opacity-85 md:inline-flex"
             style={{
               borderColor: isInCompare(repo.id) ? 'var(--gw-accent)' : 'var(--gw-border)',
               backgroundColor: isInCompare(repo.id) ? 'var(--gw-accent-soft)' : 'transparent',
               color: isInCompare(repo.id) ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+              boxShadow: isInCompare(repo.id) ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
             }}
           >
             <GitCompareArrows className="h-3.5 w-3.5" />
@@ -790,7 +825,7 @@ export function ReadmeReaderModal() {
             aria-label="在文档中查找"
             aria-expanded={showSearchBar}
             title="在 README 中快速查找章节与关键词 (快捷键 /)"
-            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
+            className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-opacity hover:opacity-85 xl:px-2.5"
             style={{
               borderColor: showSearchBar ? 'var(--gw-accent)' : 'var(--gw-border)',
               backgroundColor: showSearchBar ? 'var(--gw-accent-soft)' : 'transparent',
@@ -808,7 +843,7 @@ export function ReadmeReaderModal() {
             disabled={loading}
             aria-label="刷新 README"
             title="强制重新拉取最新 README（跳过本地离线缓存）"
-            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 disabled:opacity-50"
+            className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-opacity hover:opacity-85 disabled:opacity-50 xl:px-2.5"
             style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -831,10 +866,11 @@ export function ReadmeReaderModal() {
                   title={t.label}
                   aria-label={t.label}
                   aria-pressed={active}
-                  className="rounded-md px-2 py-1 text-xs font-semibold transition-colors"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-xs font-semibold transition-colors"
                   style={{
                     backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
                     color: active ? 'var(--gw-accent)' : 'var(--gw-ink-muted)',
+                    boxShadow: active ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
                   }}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -845,7 +881,7 @@ export function ReadmeReaderModal() {
 
           {/* Desktop Font size controls */}
           <div
-            className="hidden items-center gap-1 rounded-lg border px-1.5 py-1 md:flex"
+            className="hidden items-center gap-0.5 rounded-lg border p-0.5 md:flex"
             style={{ borderColor: 'var(--gw-border)', backgroundColor: 'var(--gw-canvas)' }}
           >
             <button
@@ -853,7 +889,7 @@ export function ReadmeReaderModal() {
               onClick={() =>
                 updateSettings({ readerFontSize: Math.max(13.5, settings.readerFontSize - 1) })
               }
-              className="p-0.5"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
               title="缩小字号"
               aria-label="缩小字号"
             >
@@ -867,7 +903,7 @@ export function ReadmeReaderModal() {
               onClick={() =>
                 updateSettings({ readerFontSize: Math.min(20, settings.readerFontSize + 1) })
               }
-              className="p-0.5"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
               title="放大字号"
               aria-label="放大字号"
             >
@@ -884,7 +920,8 @@ export function ReadmeReaderModal() {
             }}
             aria-label="排版设置"
             aria-expanded={showTypographyMobile}
-            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold md:hidden"
+            title="排版与字号设置"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-semibold md:hidden"
             style={{
               borderColor: showTypographyMobile ? 'var(--gw-accent)' : 'var(--gw-border)',
               backgroundColor: showTypographyMobile ? 'var(--gw-accent-soft)' : 'transparent',
@@ -904,7 +941,8 @@ export function ReadmeReaderModal() {
                 setShowTypographyMobile(false);
               }}
               aria-expanded={showTocMobile}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold lg:hidden"
+              title="文档目录"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold lg:hidden"
               style={{
                 borderColor: showTocMobile ? 'var(--gw-accent)' : 'var(--gw-border)',
                 color: showTocMobile ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
@@ -919,7 +957,8 @@ export function ReadmeReaderModal() {
           <button
             type="button"
             onClick={() => setShowAiDrawer((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"
+            aria-expanded={showAiDrawer}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-bold text-white"
             style={{ backgroundColor: 'var(--gw-accent-solid)' }}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -931,7 +970,7 @@ export function ReadmeReaderModal() {
               href={safeRepoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold sm:inline-flex"
+              className="hidden h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold sm:inline-flex"
               style={{ borderColor: 'var(--gw-border)', color: 'var(--gw-ink-secondary)' }}
             >
               <ExternalLink className="h-3.5 w-3.5" />
@@ -996,7 +1035,8 @@ export function ReadmeReaderModal() {
                 setSearchQuery('');
               }}
               aria-label="关闭文档查找"
-              className="rounded-lg p-1 hover:opacity-80"
+              title="关闭文档查找"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:opacity-80"
               style={{ color: 'var(--gw-ink-muted)' }}
             >
               <X className="h-4 w-4" />
@@ -1067,10 +1107,12 @@ export function ReadmeReaderModal() {
                         onClick={() => setTheme(t.id)}
                         aria-label={t.label}
                         aria-pressed={active}
-                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold"
+                        title={t.label}
+                        className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold"
                         style={{
                           backgroundColor: active ? 'var(--gw-accent-soft)' : 'transparent',
                           color: active ? 'var(--gw-accent)' : 'var(--gw-ink-secondary)',
+                          boxShadow: active ? 'inset 0 0 0 1px var(--gw-accent)' : undefined,
                         }}
                       >
                         <Icon className="h-3.5 w-3.5" />
@@ -1094,8 +1136,9 @@ export function ReadmeReaderModal() {
                     onClick={() =>
                       updateSettings({ readerFontSize: Math.max(13.5, settings.readerFontSize - 1) })
                     }
-                    className="p-1"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
                     aria-label="缩小字号"
+                    title="缩小字号"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
@@ -1107,8 +1150,9 @@ export function ReadmeReaderModal() {
                     onClick={() =>
                       updateSettings({ readerFontSize: Math.min(20, settings.readerFontSize + 1) })
                     }
-                    className="p-1"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
                     aria-label="放大字号"
+                    title="放大字号"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -1148,7 +1192,8 @@ export function ReadmeReaderModal() {
                     type="button"
                     onClick={() => scrollToHeading(idx, h.anchor, h.title)}
                     aria-current={isActive ? 'location' : undefined}
-                    className="block w-full truncate rounded-md border-l-2 py-1 pr-2 text-left text-xs transition-colors hover:opacity-85"
+                    title={h.title}
+                    className="line-clamp-2 w-full break-words rounded-md border-l-2 py-1 pr-2 text-left text-xs transition-colors hover:opacity-85"
                     style={{
                       paddingLeft: `${(h.level - 1) * 12 + 8}px`,
                       borderLeftColor: isActive ? 'var(--gw-accent)' : 'transparent',
@@ -1187,7 +1232,8 @@ export function ReadmeReaderModal() {
                     key={h.anchor}
                     type="button"
                     onClick={() => scrollToHeading(idx, h.anchor, h.title)}
-                    className="block w-full truncate rounded-md py-1.5 pr-2 text-left text-xs"
+                    title={h.title}
+                    className="line-clamp-2 w-full break-words rounded-md py-1.5 pr-2 text-left text-xs"
                     style={{
                       paddingLeft: `${(h.level - 1) * 12 + 8}px`,
                       backgroundColor: isActive ? 'var(--gw-accent-soft)' : 'transparent',
@@ -1265,6 +1311,8 @@ export function ReadmeReaderModal() {
                     <button
                       type="button"
                       onClick={() => setBadgesExpanded((v) => !v)}
+                      aria-expanded={badgesExpanded}
+                      title={badgesExpanded ? '收起状态徽章' : '展开状态徽章'}
                       className="flex w-full items-center justify-between text-xs font-semibold"
                       style={{ color: 'var(--gw-ink-secondary)' }}
                     >
@@ -1337,6 +1385,7 @@ export function ReadmeReaderModal() {
             type="button"
             onClick={() => setLightboxImg(null)}
             aria-label="关闭预览"
+            title="关闭预览"
             className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
           >
             <X className="h-5 w-5" />

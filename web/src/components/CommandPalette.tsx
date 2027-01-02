@@ -41,6 +41,17 @@ interface PaletteCommand {
 
 const THEME_CYCLE: ThemeKind[] = ['dark', 'light', 'sepia'];
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform || nav.platform || '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+function getShortcutLabel(): string {
+  return isApplePlatform() ? '⌘K' : 'Ctrl K';
+}
+
 function extractReadmeTitle(markdown?: string): string {
   if (!markdown) return '';
   for (const rawLine of markdown.split(/\r?\n/)) {
@@ -552,6 +563,7 @@ export function CommandPalette({
 
   if (!open) return null;
 
+  const shortcutLabel = getShortcutLabel();
   const executeItem = (cmd: PaletteCommand | undefined) => {
     if (!cmd) return;
     onClose();
@@ -573,46 +585,48 @@ export function CommandPalette({
         style={{ backgroundColor: 'var(--gw-card)', borderColor: 'var(--gw-border)' }}
       >
         {/* Search Input */}
-        <div
-          className="flex items-center gap-2.5 border-b px-4 py-3"
-          style={{ borderColor: 'var(--gw-border)' }}
-        >
-          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--gw-accent)' }} />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                onClose();
-              } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setSelectedIndex((i) => (filtered.length > 0 ? (i + 1) % filtered.length : 0));
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setSelectedIndex((i) =>
-                  filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0,
-                );
-              } else if (e.key === 'Enter') {
-                e.preventDefault();
-                executeItem(filtered[selectedIndex]);
-              }
-            }}
-            placeholder="搜索已缓存/收藏仓库、技术栈频道或快捷操作…"
-            aria-label="命令面板搜索"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-            style={{ color: 'var(--gw-ink-primary)' }}
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭命令面板"
-            className="rounded-lg p-1 hover:opacity-80"
-            style={{ color: 'var(--gw-ink-muted)' }}
+        <div className="px-3 pt-3 pb-1.5">
+          <div
+            className="gw-search-box flex items-center gap-2.5 rounded-xl border px-3 py-2.5"
+            style={{ backgroundColor: 'var(--gw-canvas)' }}
           >
-            <X className="h-4 w-4" />
-          </button>
+            <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--gw-accent)' }} />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onClose();
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSelectedIndex((i) => (filtered.length > 0 ? (i + 1) % filtered.length : 0));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSelectedIndex((i) =>
+                    filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0,
+                  );
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  executeItem(filtered[selectedIndex]);
+                }
+              }}
+              placeholder="搜索已缓存/收藏仓库、技术栈频道或快捷操作…"
+              aria-label="命令面板搜索"
+              className="gw-focus-wrapper-input min-w-0 flex-1 bg-transparent text-sm outline-none"
+              style={{ color: 'var(--gw-ink-primary)' }}
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭命令面板"
+              className="rounded-lg p-1 hover:opacity-80"
+              style={{ color: 'var(--gw-ink-muted)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Results */}
@@ -691,22 +705,25 @@ export function CommandPalette({
             <span>Enter 执行</span>
             <span>Esc 关闭</span>
           </div>
-          <span>Cmd / Ctrl + K</span>
+          <span>{shortcutLabel}</span>
         </div>
       </div>
     </div>
   );
 }
 
-const SHORTCUT_ITEMS: Array<{ keys: string[]; label: string }> = [
-  { keys: ['⌘ / Ctrl', 'K'], label: '打开 / 关闭极客命令面板' },
-  { keys: ['/'], label: '跳转至发现页并聚焦搜索框' },
-  { keys: ['1', '2', '3', '4'], label: '快速切换 发现 / 早报 / 订阅 / 我的' },
-  { keys: ['T'], label: '循环切换外观主题（深色 / 浅色 / 羊皮纸）' },
-  { keys: ['←', '→'], label: '在每日早报页切换前一期 / 后一期' },
-  { keys: ['?'], label: '打开 / 关闭快捷键速查面板' },
-  { keys: ['Esc'], label: '关闭当前弹窗、抽屉或命令面板' },
-];
+function getShortcutItems(): Array<{ keys: string[]; label: string }> {
+  const modifier = isApplePlatform() ? '⌘' : 'Ctrl';
+  return [
+    { keys: [modifier, 'K'], label: '打开 / 关闭极客命令面板' },
+    { keys: ['/'], label: '跳转至发现页并聚焦搜索框' },
+    { keys: ['1', '2', '3', '4'], label: '快速切换 发现 / 早报 / 订阅 / 我的' },
+    { keys: ['T'], label: '循环切换外观主题（深色 / 浅色 / 羊皮纸）' },
+    { keys: ['←', '→'], label: '在每日早报页切换前一期 / 后一期' },
+    { keys: ['?'], label: '打开 / 关闭快捷键速查面板' },
+    { keys: ['Esc'], label: '关闭当前弹窗、抽屉或命令面板' },
+  ];
+}
 
 export function ShortcutsHelpModal({
   open,
@@ -732,6 +749,7 @@ export function ShortcutsHelpModal({
 
   if (!open) return null;
 
+  const shortcutItems = getShortcutItems();
   return (
     <div
       role="dialog"
@@ -766,7 +784,7 @@ export function ShortcutsHelpModal({
         </div>
 
         <div className="divide-y px-5 py-2" style={{ borderColor: 'var(--gw-border)' }}>
-          {SHORTCUT_ITEMS.map((item) => (
+          {shortcutItems.map((item) => (
             <div
               key={item.label}
               className="flex items-center justify-between gap-3 py-2.5 text-xs"

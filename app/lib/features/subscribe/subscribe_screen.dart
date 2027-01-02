@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:markdown/markdown.dart' as md;
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
@@ -111,25 +114,31 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   Future<void> _loadCachedRadar() async {
     final rows = await ref.read(appDatabaseProvider).listWatchedReleases();
     if (!mounted) return;
+    final items = rows
+        .where((r) => r.isPinned || (r.latestTag != null && r.latestTag!.isNotEmpty))
+        .map((r) {
+          final hasTag = r.latestTag != null && r.latestTag!.isNotEmpty;
+          return ReleaseRadarItem(
+            repoId: r.repoId,
+            tagName: hasTag ? r.latestTag! : '',
+            releaseName: hasTag ? (r.latestName ?? r.latestTag!) : '',
+            body: r.latestBody ?? '',
+            publishedAt: r.latestPublishedAt ?? '',
+            htmlUrl: r.latestHtmlUrl ?? 'https://github.com/${r.repoId}/releases',
+            isPinned: r.isPinned,
+            isMuted: r.isMuted,
+            isUnread: hasTag ? r.lastReadTag != r.latestTag : r.isPinned,
+            aiSummaryJson: r.aiSummaryJson,
+          );
+        })
+        .toList()
+      ..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return b.publishedAt.compareTo(a.publishedAt);
+      });
     setState(() {
       _cachedRadarLoaded = true;
-      _releases = rows
-          .where((r) => r.latestTag != null && r.latestTag!.isNotEmpty)
-          .map(
-            (r) => ReleaseRadarItem(
-              repoId: r.repoId,
-              tagName: r.latestTag!,
-              releaseName: r.latestName ?? r.latestTag!,
-              body: r.latestBody ?? '',
-              publishedAt: r.latestPublishedAt ?? '',
-              htmlUrl: r.latestHtmlUrl ?? 'https://github.com/${r.repoId}/releases',
-              isPinned: r.isPinned,
-              isMuted: r.isMuted,
-              isUnread: r.lastReadTag != r.latestTag,
-              aiSummaryJson: r.aiSummaryJson,
-            ),
-          )
-          .toList();
+      _releases = items;
     });
   }
 
@@ -291,7 +300,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
           future: future,
           builder: (ctx, snap) {
             final palette = ctx.palette;
-            final repos = snap.data ?? const [];
+            final repos = rule.rankRepos(snap.data ?? const <RepoItem>[]);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -372,7 +381,9 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
     await ref.read(appDatabaseProvider).setReleasePinned(pinnedRepoId, true);
     await _refreshReleaseRadar();
     if (!mounted) return;
-    final hasRelease = _releases.any((r) => r.repoId.toLowerCase() == pinnedRepoId.toLowerCase());
+    final hasRelease = _releases.any(
+      (r) => r.repoId.toLowerCase() == pinnedRepoId.toLowerCase() && r.tagName.trim().isNotEmpty,
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -382,6 +393,67 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openReleaseRepo(ReleaseRadarItem rel) async {
+    final repoId = rel.repoId.trim();
+    if (!GitHubApi.isValidRepoId(repoId)) return;
+    final cached = await ref.read(appDatabaseProvider).getCachedRepo(repoId);
+    if (!mounted) return;
+    if (cached != null) {
+      context.push('/repo', extra: cached);
+    } else {
+      final parts = repoId.split('/');
+      context.push('/repo/${parts[0]}/${parts[1]}');
+    }
+  }
+
+  Future<void> _exportOpml() async {
+    final db = ref.read(appDatabaseProvider);
+    final watched = await db.listWatchedReleases();
+    final pinned = watched.where((w) => w.isPinned).map((w) => w.repoId);
+    final starred = await db.getStarredIds();
+    final ids = <String>[];
+    final seen = <String>{};
+    for (final raw in [...pinned, ...starred]) {
+      final id = raw.trim();
+      if (id.isEmpty || !GitHubApi.isValidRepoId(id)) continue;
+      if (seen.add(id.toLowerCase())) ids.add(id);
+    }
+    if (ids.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('暂无可导出的置顶或 Star 仓库')),
+        );
+      }
+      return;
+    }
+    final opml = buildReleaseRadarOpml(ids);
+    try {
+      final result = await Share.shareXFiles(
+        [
+          XFile.fromData(
+            Uint8List.fromList(utf8.encode(opml)),
+            name: 'gitwan_releases.opml',
+            mimeType: 'text/x-opml',
+          ),
+        ],
+        subject: 'GitWan Release Radar OPML 订阅源',
+      );
+      if (result.status == ShareResultStatus.unavailable) {
+        throw StateError('Share unavailable on this platform');
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: opml));
+      try {
+        await Share.share(opml, subject: 'GitWan Release Radar OPML 订阅源');
+      } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('系统分享不可用，已复制 OPML 到剪贴板')),
+        );
+      }
+    }
   }
 
   @override
@@ -414,6 +486,11 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.radar_rounded),
+            ),
+            IconButton(
+              tooltip: '导出 OPML 订阅源',
+              onPressed: _exportOpml,
+              icon: const Icon(Icons.rss_feed_rounded),
             ),
           ],
         ],
@@ -761,6 +838,19 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      ),
+                      onPressed: _exportOpml,
+                      icon: const Icon(Icons.rss_feed_rounded, size: 15),
+                      label: const Text('导出 OPML 订阅源', style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -794,6 +884,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
           else
             ...visible.map((rel) {
               final isSummarizing = _summarizingRepoIds.contains(rel.repoId);
+              final isZeroRelease = rel.tagName.trim().isEmpty;
               ReleaseAiHighlights? parsedAi;
               if (rel.aiSummaryJson != null && rel.aiSummaryJson!.isNotEmpty) {
                 try {
@@ -829,50 +920,80 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                                 child: Icon(Icons.push_pin_rounded, size: 14, color: palette.warning),
                               ),
                             Expanded(
-                              child: Text(
-                                rel.repoId,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: palette.inkPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 130),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: palette.accentSoft,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  rel.tagName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.w700,
-                                    color: palette.accent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () => _openReleaseRepo(rel),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Text(
+                                    rel.repoId,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: palette.accent,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            if (isZeroRelease)
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: palette.chipBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '已置顶监控 · 暂无正式 Release',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 130),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: palette.accentSoft,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    rel.tagName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          rel.releaseName,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: palette.inkSecondary,
+                        if (!isZeroRelease && rel.releaseName.trim().isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            rel.releaseName,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: palette.inkSecondary,
+                            ),
                           ),
-                        ),
+                        ],
                         if (rel.publishedAt.length >= 10)
                           Text(
                             '发布于 ${rel.publishedAt.substring(0, 10)}${rel.isMuted ? ' · 已静默' : ''}',
@@ -928,12 +1049,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
                           ),
                         ] else if (rel.body.isNotEmpty) ...[
                           const SizedBox(height: 8),
-                          Text(
-                            rel.body,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: palette.inkSecondary, height: 1.45),
-                          ),
+                          _ReleaseChangelogBody(markdown: rel.body),
                         ],
                         const SizedBox(height: 10),
                         Wrap(
@@ -1005,6 +1121,112 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
             }),
         ],
       ),
+    );
+  }
+}
+
+String _xmlEscape(String input) {
+  return input
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&apos;');
+}
+
+/// Builds a standard OPML 2.0 subscription list for pinned + starred repos.
+String buildReleaseRadarOpml(Iterable<String> repoIds) {
+  final buf = StringBuffer()
+    ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
+    ..writeln('<opml version="2.0">')
+    ..writeln('  <head>')
+    ..writeln('    <title>GitWan Release Radar Subscriptions</title>')
+    ..writeln('    <dateCreated>${DateTime.now().toUtc().toIso8601String()}</dateCreated>')
+    ..writeln('  </head>')
+    ..writeln('  <body>')
+    ..writeln('    <outline text="GitWan 置顶与 Star 仓库" title="GitWan 置顶与 Star 仓库">');
+  for (final raw in repoIds) {
+    final id = raw.trim();
+    if (!GitHubApi.isValidRepoId(id)) continue;
+    final escaped = _xmlEscape(id);
+    buf.writeln(
+      '      <outline type="rss" text="$escaped" title="$escaped" '
+      'xmlUrl="https://github.com/$escaped/releases.atom" '
+      'htmlUrl="https://github.com/$escaped"/>',
+    );
+  }
+  buf
+    ..writeln('    </outline>')
+    ..writeln('  </body>')
+    ..writeln('</opml>');
+  return buf.toString();
+}
+
+class _ReleaseChangelogBody extends StatefulWidget {
+  final String markdown;
+
+  const _ReleaseChangelogBody({required this.markdown});
+
+  @override
+  State<_ReleaseChangelogBody> createState() => _ReleaseChangelogBodyState();
+}
+
+class _ReleaseChangelogBodyState extends State<_ReleaseChangelogBody> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isLong = widget.markdown.length > 360 || '\n'.allMatches(widget.markdown).length >= 6;
+    final style = MarkdownStyleSheet(
+      p: TextStyle(fontSize: 12, color: palette.inkSecondary, height: 1.5),
+      h1: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: palette.inkPrimary),
+      h2: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: palette.inkPrimary),
+      h3: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: palette.inkPrimary),
+      strong: TextStyle(fontWeight: FontWeight.w700, color: palette.inkPrimary),
+      a: TextStyle(color: palette.accent),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 11,
+        backgroundColor: palette.chipBg,
+        color: palette.accent,
+      ),
+      blockquote: TextStyle(fontSize: 11.5, color: palette.inkMuted, height: 1.45),
+      listBullet: TextStyle(fontSize: 12, color: palette.inkSecondary),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: _expanded || !isLong ? double.infinity : 132),
+          child: ClipRect(
+            child: MarkdownBody(
+              data: widget.markdown,
+              selectable: true,
+              fitContent: false,
+              extensionSet: md.ExtensionSet.gitHubFlavored,
+              styleSheet: style,
+            ),
+          ),
+        ),
+        if (isLong)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 32),
+            ),
+            onPressed: () => setState(() => _expanded = !_expanded),
+            icon: Icon(
+              _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+              size: 16,
+            ),
+            label: Text(
+              _expanded ? '收起更新日志' : '展开完整更新日志',
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ),
+      ],
     );
   }
 }

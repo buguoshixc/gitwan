@@ -39,6 +39,11 @@ class _RepoMasonryCardState extends ConsumerState<RepoMasonryCard> {
     final repo = widget.repo;
     final palette = context.palette;
     final isStarred = ref.watch(starredIdsProvider.select((s) => s.contains(repo.id)));
+    final inCompare = ref.watch(
+      compareReposProvider.select(
+        (list) => list.any((r) => r.id.toLowerCase() == repo.id.toLowerCase()),
+      ),
+    );
     final imageProxy = ref.watch(settingsProvider.select((s) => s.imageProxyTemplate));
     final isRealtimeRaw = repo.isRealtimeSearch && !repo.aiEnriched;
 
@@ -60,6 +65,7 @@ class _RepoMasonryCardState extends ConsumerState<RepoMasonryCard> {
             CachedNetworkImage(
               imageUrl: coverUrl,
               fit: BoxFit.cover,
+              memCacheWidth: 540,
               placeholder: (_, _) => Container(
                 color: palette.chipBg,
                 child: Center(
@@ -248,6 +254,7 @@ class _RepoMasonryCardState extends ConsumerState<RepoMasonryCard> {
                                 imageUrl: rewriteImageUrl(repo.avatarUrl, imageProxy),
                                 width: 17,
                                 height: 17,
+                                memCacheWidth: 64,
                                 fit: BoxFit.cover,
                                 errorWidget: (_, _, _) => CircleAvatar(
                                   radius: 8.5,
@@ -280,6 +287,34 @@ class _RepoMasonryCardState extends ConsumerState<RepoMasonryCard> {
                           ),
                         ),
                       ),
+                      Semantics(
+                        button: true,
+                        selected: inCompare,
+                        label: inCompare ? '移出对比' : '加入对比',
+                        child: SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              final added = ref.read(compareReposProvider.notifier).toggle(repo);
+                              if (added == null) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('对比台最多同时对比 4 个仓库')),
+                                  );
+                                }
+                              }
+                            },
+                            child: Icon(
+                              Icons.compare_arrows_rounded,
+                              size: 18,
+                              color: inCompare ? palette.accent : palette.inkMuted,
+                            ),
+                          ),
+                        ),
+                      ),
                       InkWell(
                         borderRadius: BorderRadius.circular(20),
                         onTap: _isStarring
@@ -301,17 +336,20 @@ class _RepoMasonryCardState extends ConsumerState<RepoMasonryCard> {
                                   }
                                 }
                               },
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            transitionBuilder: (child, anim) =>
-                                ScaleTransition(scale: anim, child: child),
-                            child: Icon(
-                              isStarred ? Icons.star_rounded : Icons.star_outline_rounded,
-                              key: ValueKey(isStarred),
-                              size: 18,
-                              color: isStarred ? const Color(0xFFF59E0B) : palette.inkMuted,
+                        child: SizedBox(
+                          width: 36,
+                          height: 40,
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              transitionBuilder: (child, anim) =>
+                                  ScaleTransition(scale: anim, child: child),
+                              child: Icon(
+                                isStarred ? Icons.star_rounded : Icons.star_outline_rounded,
+                                key: ValueKey(isStarred),
+                                size: 18,
+                                color: isStarred ? const Color(0xFFF59E0B) : palette.inkMuted,
+                              ),
                             ),
                           ),
                         ),

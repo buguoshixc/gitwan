@@ -181,6 +181,18 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_repos_cache_fetched_at ON repos_cache(fetched_at)',
           );
+          const expressionIndexes = [
+            'CREATE INDEX IF NOT EXISTS idx_repos_cache_repo_id_lower ON repos_cache(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_readme_offline_repo_id_lower ON readme_offline(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_collection_items_repo_id_lower ON collection_items(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_repo_notes_repo_id_lower ON repo_notes(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_watched_releases_repo_id_lower ON watched_releases(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_starred_repos_repo_id_lower ON starred_repos(LOWER(repo_id))',
+            'CREATE INDEX IF NOT EXISTS idx_activity_events_repo_id_lower ON activity_events(LOWER(repo_id))',
+          ];
+          for (final sql in expressionIndexes) {
+            await customStatement(sql);
+          }
           try {
             await pruneOldData();
           } catch (_) {}
@@ -215,21 +227,58 @@ class AppDatabase extends _$AppDatabase {
   // --- Repos Cache ---
   Future<void> upsertRepos(List<RepoItem> items) async {
     if (items.isEmpty) return;
-    await batch((b) {
-      b.insertAllOnConflictUpdate(
-        reposCache,
-        items
-            .map(
-              (r) => ReposCacheCompanion.insert(
-                repoId: r.id,
-                payloadJson: r.toJsonString(),
-                category: Value(r.category),
-                stars: Value(r.stars),
-                fetchedAt: Value(DateTime.now()),
-              ),
-            )
-            .toList(),
-      );
+    final deduped = <String, RepoItem>{};
+    for (final r in items) {
+      final id = r.id.trim();
+      if (id.isEmpty) continue;
+      deduped[id.toLowerCase()] = r;
+    }
+    if (deduped.isEmpty) return;
+
+    final canonicalByLower = <String, String>{
+      for (final e in deduped.entries) e.key: e.value.id,
+    };
+    final staleIds = <String>[];
+    final keys = canonicalByLower.keys.toList();
+    const chunkSize = 450;
+    for (var i = 0; i < keys.length; i += chunkSize) {
+      final chunk = keys.sublist(i, (i + chunkSize).clamp(0, keys.length));
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = await customSelect(
+        'SELECT repo_id FROM repos_cache WHERE LOWER(repo_id) IN ($placeholders)',
+        variables: chunk.map(Variable.withString).toList(),
+        readsFrom: {reposCache},
+      ).get();
+      for (final row in rows) {
+        final existing = row.read<String>('repo_id');
+        final canonical = canonicalByLower[existing.toLowerCase()];
+        if (canonical != null && existing != canonical) {
+          staleIds.add(existing);
+        }
+      }
+    }
+
+    await transaction(() async {
+      for (var i = 0; i < staleIds.length; i += 400) {
+        final chunk = staleIds.sublist(i, (i + 400).clamp(0, staleIds.length));
+        await (delete(reposCache)..where((t) => t.repoId.isIn(chunk))).go();
+      }
+      await batch((b) {
+        b.insertAllOnConflictUpdate(
+          reposCache,
+          deduped.values
+              .map(
+                (r) => ReposCacheCompanion.insert(
+                  repoId: r.id,
+                  payloadJson: r.toJsonString(),
+                  category: Value(r.category),
+                  stars: Value(r.stars),
+                  fetchedAt: Value(DateTime.now()),
+                ),
+              )
+              .toList(),
+        );
+      });
     });
   }
 
@@ -325,6 +374,30 @@ class AppDatabase extends _$AppDatabase {
     return (select(readmeOffline)..orderBy([(t) => OrderingTerm.desc(t.cachedAt)])).get();
   }
 
+  Future<void> removeOfflineReadme(String repoId) async {
+    final lower = repoId.trim().toLowerCase();
+    await (delete(readmeOffline)..where((t) => t.repoId.lower().equals(lower))).go();
+  }
+
+  Future<List<RepoItem>> listCachedRepos({int limit = 500}) async {
+    final rows = await (select(reposCache)
+          ..orderBy([(t) => OrderingTerm.desc(t.fetchedAt)])
+          ..limit(limit))
+        .get();
+    final out = <RepoItem>[];
+    for (final row in rows) {
+      try {
+        final decoded = jsonDecode(row.payloadJson);
+        if (decoded is Map<String, dynamic>) {
+          out.add(RepoItem.fromJson(decoded));
+        }
+      } catch (_) {
+        // Skip corrupted cache row
+      }
+    }
+    return out;
+  }
+
   Future<int> totalOfflineReadmeBytes() async {
     final sumExpr = readmeOffline.sizeBytes.sum();
     final query = selectOnly(readmeOffline)..addColumns([sumExpr]);
@@ -341,15 +414,59 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> replaceStarredIds(List<String> repoIds) async {
+    final seen = <String>{};
+    final deduped = <String>[];
+    for (final raw in repoIds) {
+      final id = raw.trim();
+      if (id.isEmpty) continue;
+      if (seen.add(id.toLowerCase())) deduped.add(id);
+    }
     await transaction(() async {
       await delete(starredRepos).go();
-      if (repoIds.isEmpty) return;
+      if (deduped.isEmpty) return;
       await batch((b) {
         b.insertAllOnConflictUpdate(
           starredRepos,
-          repoIds.map((id) => StarredReposCompanion.insert(repoId: id)).toList(),
+          deduped.map((id) => StarredReposCompanion.insert(repoId: id)).toList(),
         );
       });
+    });
+  }
+
+  /// Adds newly-fetched starred repos without removing known stars beyond the
+  /// 300-item sync window (used when GitHub has more pages than we fetched).
+  Future<void> mergeStarredIds(List<String> repoIds) async {
+    final normalized = <String, String>{};
+    for (final raw in repoIds) {
+      final id = raw.trim();
+      if (id.isEmpty) continue;
+      normalized[id.toLowerCase()] = id;
+    }
+    if (normalized.isEmpty) return;
+    await transaction(() async {
+      final existing = await select(starredRepos).get();
+      final existingByLower = <String, String>{
+        for (final r in existing) r.repoId.toLowerCase(): r.repoId,
+      };
+      final stale = <String>[];
+      final toInsert = <StarredReposCompanion>[];
+      for (final entry in normalized.entries) {
+        final prior = existingByLower[entry.key];
+        if (prior != null && prior == entry.value) continue;
+        if (prior != null && prior != entry.value) stale.add(prior);
+        toInsert.add(
+          StarredReposCompanion.insert(
+            repoId: entry.value,
+            starredAt: Value(DateTime.now()),
+          ),
+        );
+      }
+      if (stale.isNotEmpty) {
+        await (delete(starredRepos)..where((t) => t.repoId.isIn(stale))).go();
+      }
+      if (toInsert.isNotEmpty) {
+        await batch((b) => b.insertAllOnConflictUpdate(starredRepos, toInsert));
+      }
     });
   }
 
@@ -825,9 +942,14 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Periodically trims old activity events (preserving permanent 'hide' records) and expired snapshots.
-  Future<void> pruneOldData({int keepEventDays = 90, int keepSnapshotDays = 90}) async {
+  Future<void> pruneOldData({
+    int keepEventDays = 90,
+    int keepSnapshotDays = 90,
+    int keepCacheDays = 90,
+  }) async {
     final eventCutoff = DateTime.now().subtract(Duration(days: keepEventDays));
     final snapshotCutoff = DateTime.now().subtract(Duration(days: keepSnapshotDays));
+    final cacheCutoff = DateTime.now().subtract(Duration(days: keepCacheDays));
     await transaction(() async {
       await (delete(activityEvents)
             ..where(
@@ -843,6 +965,27 @@ class AppDatabase extends _$AppDatabase {
                   t.updatedAt.isSmallerThanValue(snapshotCutoff),
             ))
           .go();
+      final oldCached = await (select(reposCache)
+            ..where((t) => t.fetchedAt.isSmallerThanValue(cacheCutoff)))
+          .get();
+      if (oldCached.isNotEmpty) {
+        final refRows = await customSelect(
+          'SELECT DISTINCT LOWER(repo_id) AS rid FROM starred_repos '
+          'UNION SELECT DISTINCT LOWER(repo_id) FROM collection_items '
+          'UNION SELECT DISTINCT LOWER(repo_id) FROM repo_notes '
+          'UNION SELECT DISTINCT LOWER(repo_id) FROM watched_releases '
+          'UNION SELECT DISTINCT LOWER(repo_id) FROM readme_offline',
+        ).get();
+        final referenced = refRows.map((r) => r.read<String>('rid')).toSet();
+        final stale = oldCached
+            .map((r) => r.repoId)
+            .where((id) => !referenced.contains(id.toLowerCase()))
+            .toList();
+        for (var i = 0; i < stale.length; i += 400) {
+          final chunk = stale.sublist(i, (i + 400).clamp(0, stale.length));
+          await (delete(reposCache)..where((t) => t.repoId.isIn(chunk))).go();
+        }
+      }
     });
   }
 

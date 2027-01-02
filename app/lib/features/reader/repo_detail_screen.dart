@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/network/dio_client.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/storage/preferences_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/models/repo_item.dart';
@@ -231,6 +232,65 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
     );
   }
 
+  Future<void> _updateCustomTags(List<String> nextTags) async {
+    await ref.read(settingsProvider.notifier).update((s) {
+      final normalized = AppSettings.normalizeRepoTags(nextTags);
+      final map = <String, List<String>>{...s.repoTags};
+      final key = widget.repo.id.toLowerCase();
+      if (normalized.isEmpty) {
+        map.remove(key);
+      } else {
+        map[key] = normalized;
+      }
+      return s.copyWith(repoTags: map);
+    });
+  }
+
+  Future<void> _addCustomTag(List<String> currentTags) async {
+    if (currentTags.length >= AppSettings.maxRepoTags) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('每个仓库最多添加 8 个自定义标签')),
+      );
+      return;
+    }
+    final ctrl = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('添加仓库自定义标签'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: AppSettings.maxRepoTagLength,
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+          decoration: const InputDecoration(
+            hintText: '例如：生产可用 / 待调研（无需输入 #）',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('添加')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (raw == null || !mounted) return;
+    final normalized = AppSettings.normalizeRepoTags([...currentTags, raw]);
+    if (normalized.length == currentTags.length) return;
+    await _updateCustomTags(normalized);
+    if (mounted) HapticFeedback.lightImpact();
+  }
+
+  Future<void> _copyCloneCommand(RepoItem repo) async {
+    final cmd = 'git clone https://github.com/${repo.id}.git';
+    await Clipboard.setData(ClipboardData(text: cmd));
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制 git clone 命令：$cmd')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -244,7 +304,12 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
     final compareCount = ref.watch(compareReposProvider.select((list) => list.length));
     final isHidden = ref.watch(hiddenRepoIdsProvider.select((s) => s.contains(repo.id)));
     final imageProxy = ref.watch(settingsProvider.select((s) => s.imageProxyTemplate));
+    final repoTags = ref.watch(
+      settingsProvider.select((s) => s.repoTags[repo.id.toLowerCase()] ?? const <String>[]),
+    );
     final galleryUrls = repo.images.map((u) => rewriteImageUrl(u, imageProxy)).toList();
+    final homepage = (repo.homepage ?? '').trim();
+    final hasValidHomepage = homepage.startsWith('https://') || homepage.startsWith('http://');
 
     return Scaffold(
       appBar: AppBar(
@@ -357,6 +422,7 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                               imageUrl: galleryUrls[idx],
                               fit: BoxFit.cover,
                               width: double.infinity,
+                              memCacheWidth: 1080,
                               errorWidget: (_, _, _) => GeekPosterCard(repo: repo),
                             ),
                           ),
@@ -402,6 +468,7 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                                       imageUrl: rewriteImageUrl(repo.avatarUrl, imageProxy),
                                       width: 34,
                                       height: 34,
+                                      memCacheWidth: 64,
                                       fit: BoxFit.cover,
                                       errorWidget: (_, _, _) => CircleAvatar(
                                         radius: 17,
@@ -497,6 +564,42 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                   repo.id,
                   style: TextStyle(fontSize: 12.5, fontFamily: 'monospace', color: palette.inkMuted),
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: Icon(Icons.terminal_rounded, size: 15, color: palette.accent),
+                      label: const Text('git clone', style: TextStyle(fontSize: 11.5)),
+                      tooltip: '一键复制 git clone 命令',
+                      onPressed: () => _copyCloneCommand(repo),
+                    ),
+                    if (hasValidHomepage)
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(Icons.link_rounded, size: 15, color: palette.accent),
+                        label: Text(
+                          '官网 / 演示',
+                          style: TextStyle(fontSize: 11.5, color: palette.accent),
+                        ),
+                        tooltip: homepage,
+                        onPressed: () async {
+                          await recordUserBehavior(
+                            ref,
+                            repoId: repo.id,
+                            eventType: 'source_click',
+                            topic: repo.primaryTopic,
+                          );
+                          final uri = Uri.tryParse(homepage);
+                          if (uri != null) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                      ),
+                  ],
+                ),
                 if (repo.desc.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -518,6 +621,17 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                       _MetricChip(icon: Icons.circle, iconColor: AppTheme.languageColor(repo.language), label: repo.language!),
                     if (repo.license != null && repo.license!.isNotEmpty)
                       _MetricChip(icon: Icons.gavel_rounded, iconColor: palette.inkMuted, label: repo.license!),
+                    if (repo.pushedAt != null && repo.pushedAt!.trim().isNotEmpty)
+                      _MetricChip(
+                        icon: Icons.update_rounded,
+                        iconColor: palette.success,
+                        label: '最近活跃 ${formatMaintenancePulse(repo.pushedAt)}',
+                      ),
+                    _MetricChip(
+                      icon: Icons.bug_report_outlined,
+                      iconColor: palette.inkMuted,
+                      label: 'Open Issues ${formatCompactNumber(repo.openIssues)}',
+                    ),
                   ],
                 ),
 
@@ -551,6 +665,55 @@ class _RepoDetailScreenState extends ConsumerState<RepoDetailScreen> {
                         .toList(),
                   ),
                 ],
+
+                // Per-repo custom tags editor (synced to Preferences & v1 backup)
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(Icons.sell_outlined, size: 16, color: palette.accent),
+                    const SizedBox(width: 5),
+                    Text(
+                      '我的自定义标签',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.inkPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      ),
+                      onPressed: () => _addCustomTag(repoTags),
+                      icon: const Icon(Icons.add_rounded, size: 15),
+                      label: const Text('添加标签', style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+                if (repoTags.isEmpty)
+                  Text(
+                    '暂无自定义标签，点击「添加标签」为项目标记 #待调研 / #生产可用 等个人分类（最多 8 个）',
+                    style: TextStyle(fontSize: 11.5, color: palette.inkMuted, height: 1.4),
+                  )
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: repoTags
+                        .map(
+                          (tag) => InputChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text('#$tag', style: const TextStyle(fontSize: 11.5)),
+                            onDeleted: () => _updateCustomTags(
+                              repoTags.where((t) => t.toLowerCase() != tag.toLowerCase()).toList(),
+                            ),
+                            deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                          ),
+                        )
+                        .toList(),
+                  ),
 
                 // Action Bar: Real Star, Read Later, Collection, Note, Copy Agent Install Prompt
                 const SizedBox(height: 16),

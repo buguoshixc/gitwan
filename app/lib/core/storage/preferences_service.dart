@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../theme/app_theme.dart';
@@ -22,6 +24,7 @@ class AppSettings {
   final int aiDailyTokenBudget;
   final int aiUsedTokensToday;
   final String aiTokenUsageDate;
+  final Map<String, List<String>> repoTags;
 
   const AppSettings({
     this.appTheme = AppThemeKind.light,
@@ -43,6 +46,7 @@ class AppSettings {
     this.aiDailyTokenBudget = 80000,
     this.aiUsedTokensToday = 0,
     this.aiTokenUsageDate = '',
+    this.repoTags = const {},
   });
 
   AppSettings copyWith({
@@ -65,6 +69,7 @@ class AppSettings {
     int? aiDailyTokenBudget,
     int? aiUsedTokensToday,
     String? aiTokenUsageDate,
+    Map<String, List<String>>? repoTags,
   }) {
     return AppSettings(
       appTheme: appTheme ?? this.appTheme,
@@ -86,6 +91,7 @@ class AppSettings {
       aiDailyTokenBudget: aiDailyTokenBudget ?? this.aiDailyTokenBudget,
       aiUsedTokensToday: aiUsedTokensToday ?? this.aiUsedTokensToday,
       aiTokenUsageDate: aiTokenUsageDate ?? this.aiTokenUsageDate,
+      repoTags: repoTags ?? this.repoTags,
     );
   }
 
@@ -119,11 +125,93 @@ class AppSettings {
     sources.add(AppConfig.defaultRawFeedUrl);
     return sources.toSet().toList();
   }
+
+  static const int maxRepoTags = 8;
+  static const int maxRepoTagLength = 24;
+
+  /// Strips Web backup prefixes (`topic:`, `lang:`, `cat:`) and normalizes casing.
+  static String normalizeBlockedTopic(String raw) {
+    return raw
+        .trim()
+        .replaceFirst(RegExp(r'^(?:topic|lang|cat):\s*', caseSensitive: false), '')
+        .trim()
+        .toLowerCase();
+  }
+
+  static List<String> normalizeBlockedTopics(Iterable<String> raw) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in raw) {
+      final normalized = normalizeBlockedTopic(item);
+      if (normalized.isEmpty) continue;
+      if (seen.add(normalized)) out.add(normalized);
+    }
+    return out;
+  }
+
+  /// Normalizes custom repo tags: strips leading `#`, trims, caps 24 chars, max 8 tags.
+  static List<String> normalizeRepoTags(Iterable<dynamic> raw) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in raw) {
+      if (item is! String) continue;
+      var tag = item.trim().replaceFirst(RegExp(r'^#+'), '').trim();
+      if (tag.isEmpty) continue;
+      if (tag.length > maxRepoTagLength) {
+        tag = tag.substring(0, maxRepoTagLength).trim();
+      }
+      if (tag.isEmpty) continue;
+      final key = tag.toLowerCase();
+      if (!seen.add(key)) continue;
+      out.add(tag);
+      if (out.length >= maxRepoTags) break;
+    }
+    return out;
+  }
+
+  static Map<String, List<String>> normalizeRepoTagsMap(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, List<String>>{};
+    raw.forEach((key, value) {
+      final repoKey = key.toString().trim().toLowerCase();
+      if (repoKey.isEmpty || value is! List) return;
+      final tags = normalizeRepoTags(value);
+      if (tags.isNotEmpty) out[repoKey] = tags;
+    });
+    return out;
+  }
+
+  static Map<String, List<String>> parseRepoTagsJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const {};
+    try {
+      return normalizeRepoTagsMap(jsonDecode(raw));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static String encodeRepoTags(Map<String, List<String>> tags) =>
+      jsonEncode(normalizeRepoTagsMap(tags));
 }
 
 class PreferencesService {
   PreferencesService(this._prefs);
   final SharedPreferences _prefs;
+
+  static const String repoTagsPrefKey = 'repo_tags_v1';
+
+  Map<String, List<String>> loadRepoTags() {
+    return AppSettings.parseRepoTagsJson(_prefs.getString(repoTagsPrefKey));
+  }
+
+  Future<void> saveRepoTags(Map<String, List<String>> tags) async {
+    final encoded = AppSettings.encodeRepoTags(tags);
+    if (encoded == '{}') {
+      await _prefs.remove(repoTagsPrefKey);
+    } else {
+      await _prefs.setString(repoTagsPrefKey, encoded);
+    }
+  }
 
   AppSettings load() {
     final today = AppSettings.todayDateKey();
@@ -137,7 +225,7 @@ class PreferencesService {
     return AppSettings(
       appTheme: AppThemeKind.fromKey(_prefs.getString('app_theme')),
       readerTheme: AppThemeKind.fromKey(_prefs.getString('reader_theme') ?? 'sepia'),
-      readerFontSize: rawFont.isFinite ? rawFont.clamp(11.0, 26.0).toDouble() : 15.5,
+      readerFontSize: rawFont.isFinite ? rawFont.clamp(12.0, 24.0).toDouble() : 15.5,
       readerLineHeight: rawLine.isFinite ? rawLine.clamp(1.2, 2.4).toDouble() : 1.68,
       preferChineseReadme: _prefs.getBool('prefer_zh_readme') ?? true,
       customFeedUrl: _prefs.getString('custom_feed_url') ?? '',
@@ -148,13 +236,16 @@ class PreferencesService {
       onboardingSeen: _prefs.getBool('onboarding_seen') ?? false,
       subscribedStacks: _prefs.getStringList('subscribed_stacks') ??
           const ['ai', 'productivity', 'cross-platform', 'web'],
-      blockedInterestTopics: _prefs.getStringList('blocked_interest_topics') ?? const [],
+      blockedInterestTopics: AppSettings.normalizeBlockedTopics(
+        _prefs.getStringList('blocked_interest_topics') ?? const [],
+      ),
       aiPresetId: _prefs.getString('ai_preset_id') ?? 'deepseek',
       aiBaseUrl: _prefs.getString('ai_base_url') ?? 'https://api.deepseek.com/v1',
       aiModel: _prefs.getString('ai_model') ?? 'deepseek-chat',
       aiDailyTokenBudget: rawBudget < 0 ? 80000 : rawBudget,
       aiUsedTokensToday: usedToday,
       aiTokenUsageDate: today,
+      repoTags: loadRepoTags(),
     );
   }
 
@@ -229,6 +320,21 @@ class PreferencesService {
         _prefs.getString('ai_token_usage_date') != s.aiTokenUsageDate) {
       await _prefs.setString('ai_token_usage_date', s.aiTokenUsageDate);
     }
+    if (previous == null || !_repoTagMapsEqual(s.repoTags, previous.repoTags)) {
+      await saveRepoTags(s.repoTags);
+    }
+  }
+
+  static bool _repoTagMapsEqual(Map<String, List<String>> a, Map<String, List<String>> b) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final other = b[entry.key];
+      if (other == null || other.length != entry.value.length) return false;
+      for (var i = 0; i < other.length; i++) {
+        if (other[i] != entry.value[i]) return false;
+      }
+    }
+    return true;
   }
 
   Future<void> clearAll() => _prefs.clear();

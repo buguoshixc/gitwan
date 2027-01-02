@@ -12,7 +12,9 @@ import '../../domain/models/repo_item.dart';
 import '../shared/widgets/geek_poster_card.dart';
 
 class DailyScreen extends ConsumerStatefulWidget {
-  const DailyScreen({super.key});
+  final String? initialDate;
+
+  const DailyScreen({super.key, this.initialDate});
 
   @override
   ConsumerState<DailyScreen> createState() => _DailyScreenState();
@@ -28,20 +30,28 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
   int _cachedDone = 0;
   int _cachedTotal = 0;
   int _loadSeq = 0;
+  int _cacheRunToken = 0;
   String? _error;
   Set<String> _readRepoIds = const {};
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => _loadDaily(forceRefresh: false));
+    Future.microtask(() => _loadDaily(date: widget.initialDate, forceRefresh: false));
   }
 
   Future<void> _loadDaily({String? date, bool forceRefresh = false}) async {
     final seq = ++_loadSeq;
+    _cacheRunToken++;
     setState(() {
       _isLoading = true;
       _error = null;
+      if (_isCachingOffline) {
+        _isCachingOffline = false;
+        _cachingDate = null;
+        _cachedDone = 0;
+        _cachedTotal = 0;
+      }
     });
     try {
       final feedApi = ref.read(staticFeedApiProvider);
@@ -85,9 +95,10 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
   }
 
   Future<void> _cacheAllDailyReadmes() async {
-    final items = _briefing?.items ?? const [];
+    final items = List<RepoItem>.from(_briefing?.items ?? const <RepoItem>[]);
     if (items.isEmpty || _isCachingOffline) return;
 
+    final runToken = _cacheRunToken;
     final targetDate = _selectedDate;
     setState(() {
       _isCachingOffline = true;
@@ -99,16 +110,35 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
     final githubApi = ref.read(githubApiProvider);
     final db = ref.read(appDatabaseProvider);
     var successCount = 0;
+    var skippedCount = 0;
+    var stale = false;
 
     try {
       for (final repo in items) {
-        if (!mounted) break;
+        if (!mounted || runToken != _cacheRunToken) {
+          stale = true;
+          break;
+        }
         try {
+          final existing = await db.getOfflineReadme(repo.id);
+          if (existing != null) {
+            skippedCount++;
+            if (!mounted || runToken != _cacheRunToken) {
+              stale = true;
+              break;
+            }
+            setState(() => _cachedDone++);
+            continue;
+          }
           final bundle = await githubApi.fetchReadmeWithChineseProbe(
             owner: repo.owner,
             repo: repo.name,
             defaultBranch: repo.defaultBranch,
           );
+          if (!mounted || runToken != _cacheRunToken) {
+            stale = true;
+            break;
+          }
           await db.saveOfflineReadme(
             repoId: repo.id,
             rawMarkdown: bundle.originalMarkdown,
@@ -118,11 +148,14 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
           await db.upsertRepos([repo]);
           successCount++;
         } catch (_) {}
-        if (!mounted) break;
+        if (!mounted || runToken != _cacheRunToken) {
+          stale = true;
+          break;
+        }
         setState(() => _cachedDone++);
       }
     } finally {
-      if (mounted) {
+      if (mounted && runToken == _cacheRunToken) {
         setState(() {
           _isCachingOffline = false;
           _cachingDate = null;
@@ -130,10 +163,69 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || stale || runToken != _cacheRunToken) return;
     HapticFeedback.mediumImpact();
+    final skippedText = skippedCount > 0 ? '（跳过已缓存 $skippedCount 篇）' : '';
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已离线缓存 $successCount / ${items.length} 篇${targetDate != null ? ' ($targetDate)' : ''} README，无网也可精读')),
+      SnackBar(
+        content: Text(
+          '已离线缓存 $successCount / ${items.length} 篇${targetDate != null ? ' ($targetDate)' : ''} README$skippedText，无网也可精读',
+        ),
+      ),
+    );
+  }
+
+  String _buildDailyMarkdown(DailyBriefing briefing) {
+    final buf = StringBuffer();
+    final date = briefing.date.isNotEmpty ? briefing.date : (_selectedDate ?? '');
+    buf.writeln('# GitWan 开源早报${date.isNotEmpty ? ' · $date' : ''}');
+    buf.writeln();
+    if (briefing.headline.trim().isNotEmpty) {
+      buf.writeln('> ${briefing.headline.trim()}');
+      buf.writeln();
+    }
+    if (briefing.summary.trim().isNotEmpty) {
+      buf.writeln(briefing.summary.trim());
+      buf.writeln();
+    }
+    buf.writeln('## 今日精选（${briefing.items.length} 个项目）');
+    buf.writeln();
+    for (var i = 0; i < briefing.items.length; i++) {
+      final r = briefing.items[i];
+      final title = r.displayTitle.replaceAll(RegExp(r'\s+'), ' ').trim();
+      buf.writeln('### ${i + 1}. [$title](${r.htmlUrl})');
+      buf.writeln();
+      final meta = <String>[
+        '`${r.id}`',
+        if (r.language != null && r.language!.trim().isNotEmpty) r.language!.trim(),
+        '★ ${formatCompactNumber(r.stars)}',
+        if (r.starsDelta24h > 0) '+${r.starsDelta24h}/24h',
+        if (r.license != null && r.license!.trim().isNotEmpty) r.license!.trim(),
+      ];
+      buf.writeln('- ${meta.join(' · ')}');
+      if (r.painPoint.trim().isNotEmpty) {
+        buf.writeln('- 痛点：${r.painPoint.trim()}');
+      }
+      if (r.highlights.isNotEmpty) {
+        buf.writeln('- 亮点：${r.highlights.join('；')}');
+      }
+      if (r.desc.trim().isNotEmpty && r.desc.trim() != r.painPoint.trim()) {
+        buf.writeln('- 简介：${r.desc.trim()}');
+      }
+      buf.writeln();
+    }
+    return buf.toString().trimRight();
+  }
+
+  Future<void> _copyDailyMarkdown() async {
+    final briefing = _briefing;
+    if (briefing == null || briefing.items.isEmpty) return;
+    final md = _buildDailyMarkdown(briefing);
+    await Clipboard.setData(ClipboardData(text: md));
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已复制本期早报 Markdown 到剪贴板')),
     );
   }
 
@@ -231,6 +323,13 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
       appBar: AppBar(
         title: const Text('开源早报', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: '复制本期早报 Markdown',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            onPressed: (_briefing?.items.isNotEmpty ?? false) ? _copyDailyMarkdown : null,
+            icon: const Icon(Icons.copy_all_rounded),
+          ),
           IconButton(
             tooltip: '上一期',
             visualDensity: VisualDensity.compact,
@@ -423,6 +522,21 @@ class _DailyScreenState extends ConsumerState<DailyScreen> {
                   ],
                 ),
               ],
+              if (briefing.items.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    ),
+                    onPressed: _copyDailyMarkdown,
+                    icon: const Icon(Icons.copy_rounded, size: 14),
+                    label: const Text('复制本期早报 Markdown', style: TextStyle(fontSize: 11.5)),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -554,6 +668,7 @@ class _DailyBriefingCard extends StatelessWidget {
                     CachedNetworkImage(
                       imageUrl: coverUrl,
                       fit: BoxFit.cover,
+                      memCacheWidth: 1080,
                       errorWidget: (_, _, _) => GeekPosterCard(repo: repo),
                     )
                   else

@@ -10,6 +10,7 @@ import '../../core/network/dio_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/repo_item.dart';
+import '../shared/widgets/quick_search_sheet.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -396,6 +397,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         title: const Text('我的'),
         actions: [
           IconButton(
+            tooltip: '全局速查 (⌘K)',
+            icon: const Icon(Icons.manage_search_rounded),
+            onPressed: () => showQuickSearchSheet(context),
+          ),
+          IconButton(
             tooltip: '设置',
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => context.push('/settings'),
@@ -423,6 +429,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                                 width: 52,
                                 height: 52,
+                                memCacheWidth: 128,
                                 fit: BoxFit.cover,
                                 errorWidget: (_, _, _) => CircleAvatar(
                                   radius: 26,
@@ -609,15 +616,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     icon: Icons.offline_pin_rounded,
                     color: palette.success,
                     label: '离线 README',
-                    onTap: () => _openRepoListSheet(
-                      title: '已缓存离线 README',
-                      emptyHint: '暂未离线缓存 README',
-                      loader: () async {
-                        final db = ref.read(appDatabaseProvider);
-                        final rows = await db.listOfflineReadmes();
-                        return db.getCachedReposByIds(rows.map((e) => e.repoId).toList());
-                      },
-                    ),
+                    onTap: () {
+                      final db = ref.read(appDatabaseProvider);
+                      _openRepoListSheet(
+                        title: '已缓存离线 README',
+                        emptyHint: '暂未离线缓存 README',
+                        clearAllLabel: '清空全部',
+                        onRemoveItem: (r) => db.removeOfflineReadme(r.id),
+                        onClearAll: () => db.clearOfflineReadmes(),
+                        loader: () async {
+                          final rows = await db.listOfflineReadmes();
+                          return db.getCachedReposByIds(rows.map((e) => e.repoId).toList());
+                        },
+                      );
+                    },
                   ),
                   _QuickGridTile(
                     icon: Icons.folder_copy_rounded,

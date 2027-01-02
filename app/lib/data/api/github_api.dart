@@ -51,6 +51,18 @@ class ReadmeFetchBundle {
   bool get hasOfficialChinese => chineseMarkdown != null && chineseMarkdown!.trim().isNotEmpty;
 }
 
+class StarredReposFetchResult {
+  final List<RepoItem> items;
+  final bool hasMore;
+  final int pagesFetched;
+
+  const StarredReposFetchResult({
+    required this.items,
+    this.hasMore = false,
+    this.pagesFetched = 1,
+  });
+}
+
 class GitHubApi {
   GitHubApi({
     required Dio dio,
@@ -116,45 +128,111 @@ class GitHubApi {
   }) {
     final trimmed = candidate.trim();
     if (trimmed.isEmpty) return null;
+    final ownerLower = owner.trim().toLowerCase();
+    final repoLower = repo.trim().toLowerCase();
+    final branch = _normalizeBranch(defaultBranch.trim().isEmpty ? 'main' : defaultBranch);
+    final branchSegs = branch.split('/').where((s) => s.isNotEmpty).toList();
 
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(trimmed)) {
       final uri = Uri.tryParse(trimmed);
       if (uri == null || uri.scheme != 'https') return null;
       final host = uri.host.toLowerCase();
-      if (uri.pathSegments.any((seg) => seg == '..' || seg == '.')) return null;
+      final segs = uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .map((s) {
+            try {
+              return Uri.decodeComponent(s);
+            } catch (_) {
+              return s;
+            }
+          })
+          .toList();
+      if (segs.any((seg) => seg == '..' || seg == '.')) return null;
 
       if (host == 'raw.githubusercontent.com') {
-        if (uri.pathSegments.length < 4) return null;
-        return uri.replace(fragment: '').toString();
+        if (segs.length < 4) return null;
+        final targetOwner = segs[0];
+        final targetRepo = segs[1];
+        if (targetOwner.toLowerCase() != ownerLower || targetRepo.toLowerCase() != repoLower) {
+          return null;
+        }
+        final rest = segs.sublist(2).map(_encodeSegment).join('/');
+        return 'https://raw.githubusercontent.com/$targetOwner/$targetRepo/$rest';
       }
       if (host == 'github.com') {
-        final blobMatch = RegExp(
-          r'^/([^/]+)/([^/]+)/(?:blob|raw)/([^/]+)/(.+)$',
-          caseSensitive: false,
-        ).firstMatch(uri.path);
-        if (blobMatch == null) return null;
-        final targetOwner = blobMatch.group(1)!;
-        final targetRepo = blobMatch.group(2)!;
-        final targetRef = blobMatch.group(3)!;
-        final targetPath = blobMatch.group(4)!;
+        if (segs.length < 5 || (segs[2] != 'blob' && segs[2] != 'raw')) return null;
+        final targetOwner = segs[0];
+        final targetRepo = segs[1];
         if (!isValidRepoSegment(targetOwner) || !isValidRepoSegment(targetRepo)) return null;
-        if (targetPath.split('/').any((seg) => seg == '..' || seg == '.')) return null;
-        return 'https://raw.githubusercontent.com/$targetOwner/$targetRepo/$targetRef/$targetPath';
+        if (targetOwner.toLowerCase() != ownerLower || targetRepo.toLowerCase() != repoLower) {
+          return null;
+        }
+        final rest = segs.sublist(3);
+        String targetRef;
+        List<String> targetPathSegs;
+        var branchMatched = branchSegs.isNotEmpty && rest.length > branchSegs.length;
+        if (branchMatched) {
+          for (var i = 0; i < branchSegs.length; i++) {
+            if (rest[i] != branchSegs[i]) {
+              branchMatched = false;
+              break;
+            }
+          }
+        }
+        if (branchMatched) {
+          targetRef = branchSegs.join('/');
+          targetPathSegs = rest.sublist(branchSegs.length);
+        } else {
+          targetRef = rest.first;
+          targetPathSegs = rest.sublist(1);
+        }
+        if (targetRef.isEmpty || targetPathSegs.isEmpty) return null;
+        if (targetPathSegs.any((seg) => seg == '..' || seg == '.' || seg.isEmpty)) return null;
+        final encodedRef = _encodePathSegments(targetRef);
+        final encodedPath = targetPathSegs.map(_encodeSegment).join('/');
+        return 'https://raw.githubusercontent.com/$targetOwner/$targetRepo/$encodedRef/$encodedPath';
       }
       // Block arbitrary third-party hosts and private/loopback URLs
       return null;
     }
 
     if (trimmed.startsWith('//') || trimmed.contains('\\')) return null;
-    final cleaned = trimmed.replaceFirst(RegExp(r'^\.?/'), '').split('#').first.split('?').first;
+    var cleaned = trimmed.split('#').first.split('?').first;
+    while (cleaned.startsWith('./')) {
+      cleaned = cleaned.substring(2);
+    }
+    if (cleaned.startsWith('/')) cleaned = cleaned.substring(1);
     if (cleaned.isEmpty) return null;
     final segments = cleaned.split('/');
     if (segments.any((seg) => seg.isEmpty || seg == '.' || seg == '..')) return null;
-    final encodedPath = segments.map(Uri.encodeComponent).join('/');
-    return 'https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/$encodedPath';
+    final encodedPath = segments.map(_encodeSegment).join('/');
+    final encodedBranch = _encodePathSegments(branch);
+    return 'https://raw.githubusercontent.com/$owner/$repo/$encodedBranch/$encodedPath';
   }
 
-  static String? _rawToJsDelivrUrl(String safeRawUrl) {
+  static String _normalizeBranch(String branch) {
+    var b = branch.trim();
+    if (b.toLowerCase().startsWith('refs/heads/')) {
+      b = b.substring('refs/heads/'.length);
+    }
+    return b;
+  }
+
+  static String _encodeSegment(String seg) {
+    return Uri.encodeComponent(seg)
+        .replaceAll('%28', '(')
+        .replaceAll('%29', ')');
+  }
+
+  static String _encodePathSegments(String path) {
+    return path
+        .split('/')
+        .where((seg) => seg.isNotEmpty)
+        .map(_encodeSegment)
+        .join('/');
+  }
+
+  static String? _rawToJsDelivrUrl(String safeRawUrl, {String? defaultBranch}) {
     final uri = Uri.tryParse(safeRawUrl);
     if (uri == null ||
         uri.scheme != 'https' ||
@@ -162,11 +240,40 @@ class GitHubApi {
         uri.pathSegments.length < 4) {
       return null;
     }
-    final targetOwner = uri.pathSegments[0];
-    final targetRepo = uri.pathSegments[1];
-    final targetRef = Uri.encodeComponent(uri.pathSegments[2]);
-    final targetPath = uri.pathSegments.sublist(3).map(Uri.encodeComponent).join('/');
-    return 'https://cdn.jsdelivr.net/gh/$targetOwner/$targetRepo@$targetRef/$targetPath';
+    final segs = uri.pathSegments.map((s) {
+      try {
+        return Uri.decodeComponent(s);
+      } catch (_) {
+        return s;
+      }
+    }).toList();
+    final targetOwner = segs[0];
+    final targetRepo = segs[1];
+    final afterRepo = segs.sublist(2);
+    final branch = _normalizeBranch(defaultBranch ?? '');
+    final branchSegs = branch.isEmpty ? const <String>[] : branch.split('/').where((s) => s.isNotEmpty).toList();
+    String ref;
+    List<String> pathSegs;
+    var branchMatched = branchSegs.isNotEmpty && afterRepo.length > branchSegs.length;
+    if (branchMatched) {
+      for (var i = 0; i < branchSegs.length; i++) {
+        if (afterRepo[i] != branchSegs[i]) {
+          branchMatched = false;
+          break;
+        }
+      }
+    }
+    if (branchMatched) {
+      ref = branchSegs.join('/');
+      pathSegs = afterRepo.sublist(branchSegs.length);
+    } else {
+      ref = afterRepo.first;
+      pathSegs = afterRepo.sublist(1);
+    }
+    if (ref.isEmpty || pathSegs.isEmpty) return null;
+    final encodedRef = _encodePathSegments(ref);
+    final targetPath = pathSegs.map(_encodeSegment).join('/');
+    return 'https://cdn.jsdelivr.net/gh/$targetOwner/$targetRepo@$encodedRef/$targetPath';
   }
 
   Options _publicOptions({String accept = 'application/vnd.github+json'}) {
@@ -457,23 +564,64 @@ class GitHubApi {
   }
 
   // --- Star & Following Real GitHub Sync ---
-  Future<List<RepoItem>> fetchMyStarredRepos({int perPage = 60}) async {
+  /// Fetches up to `maxPages × perPage` (default 3 × 100 = 300) starred repos,
+  /// stopping early when a page returns fewer than [perPage] items.
+  Future<StarredReposFetchResult> fetchMyStarredReposPaged({
+    int perPage = 100,
+    int maxPages = 3,
+  }) async {
+    final safePerPage = perPage.clamp(1, 100);
+    final safeMaxPages = maxPages.clamp(1, 10);
     final opts = await _authOptions();
-    final res = await _executeWithHooks(
-      () => _dio.get<List<dynamic>>(
-        'https://api.github.com/user/starred',
-        queryParameters: {
-          'sort': 'created',
-          'direction': 'desc',
-          'per_page': perPage,
-        },
-        options: opts,
-      ),
+    final items = <RepoItem>[];
+    final seen = <String>{};
+    var hasMore = false;
+    var pagesFetched = 0;
+
+    for (var page = 1; page <= safeMaxPages; page++) {
+      final res = await _executeWithHooks(
+        () => _dio.get<List<dynamic>>(
+          'https://api.github.com/user/starred',
+          queryParameters: {
+            'sort': 'created',
+            'direction': 'desc',
+            'per_page': safePerPage,
+            'page': page,
+          },
+          options: opts,
+        ),
+      );
+      pagesFetched = page;
+      final rawItems = (res.data ?? const []);
+      final pageItems = rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(RepoItem.fromGitHubApi)
+          .toList();
+      for (final r in pageItems) {
+        if (seen.add(r.id.toLowerCase())) items.add(r);
+      }
+      final link = res.headers.value('link') ?? '';
+      final hasNext = link.toLowerCase().contains('rel="next"');
+      if (pageItems.length < safePerPage) {
+        hasMore = false;
+        break;
+      }
+      hasMore = hasNext || page < safeMaxPages;
+      if (hasNext && page == safeMaxPages) {
+        hasMore = true;
+      }
+    }
+
+    return StarredReposFetchResult(
+      items: items,
+      hasMore: hasMore,
+      pagesFetched: pagesFetched,
     );
-    return (res.data ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(RepoItem.fromGitHubApi)
-        .toList();
+  }
+
+  Future<List<RepoItem>> fetchMyStarredRepos({int perPage = 100, int maxPages = 3}) async {
+    final result = await fetchMyStarredReposPaged(perPage: perPage, maxPages: maxPages);
+    return result.items;
   }
 
   Future<void> setStarred(String repoId, bool star) async {
@@ -547,15 +695,16 @@ class GitHubApi {
     }
 
     String original = '';
-    final branch = defaultBranch.trim().isEmpty ? 'main' : defaultBranch.trim();
+    final branch = _normalizeBranch(defaultBranch.trim().isEmpty ? 'main' : defaultBranch);
+    final encodedBranch = _encodePathSegments(branch);
 
     // 1. Race jsDelivr CDN mirror + raw.githubusercontent.com (saves REST quota & survives
     //    blocked raw.githubusercontent.com networks without a 12s+ connect stall)
     final primaryCandidates = <String>[
-      'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/README.md',
-      'https://raw.githubusercontent.com/$owner/$repo/$branch/README.md',
-      'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/readme.md',
-      'https://raw.githubusercontent.com/$owner/$repo/$branch/readme.md',
+      'https://cdn.jsdelivr.net/gh/$owner/$repo@$encodedBranch/README.md',
+      'https://raw.githubusercontent.com/$owner/$repo/$encodedBranch/README.md',
+      'https://cdn.jsdelivr.net/gh/$owner/$repo@$encodedBranch/readme.md',
+      'https://raw.githubusercontent.com/$owner/$repo/$encodedBranch/readme.md',
     ];
     final raced = await _fetchFirstPlainText(
       primaryCandidates,
@@ -626,7 +775,7 @@ class GitHubApi {
       sanitizedCandidates.add((
         path: path,
         rawUrl: safeRawUrl,
-        jsDelivrUrl: _rawToJsDelivrUrl(safeRawUrl),
+        jsDelivrUrl: _rawToJsDelivrUrl(safeRawUrl, defaultBranch: branch),
       ));
     }
 
@@ -675,7 +824,7 @@ class GitHubApi {
     }
 
     var zhResult = await probeBatch(true);
-    if (zhResult.content == null && zhResult.hadNetworkError) {
+    if (zhResult.content == null) {
       zhResult = await probeBatch(false);
     }
 

@@ -13,12 +13,16 @@ class BackupImportSummary {
   final int readLater;
   final int notes;
   final int customChannels;
+  final int starredIds;
+  final int repoTags;
 
   const BackupImportSummary({
     required this.collections,
     required this.readLater,
     required this.notes,
     required this.customChannels,
+    this.starredIds = 0,
+    this.repoTags = 0,
   });
 }
 
@@ -54,6 +58,26 @@ class GitWanBackupService {
     }
   }
 
+  static bool _isLocalOrPrivateHost(String rawHost) {
+    final host = rawHost.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    if (host == 'localhost' || host == '127.0.0.1' || host == '::1' || host == '10.0.2.2') {
+      return true;
+    }
+    final parts = host.split('.');
+    if (parts.length != 4) return false;
+    final octets = <int>[];
+    for (final p in parts) {
+      final n = int.tryParse(p);
+      if (n == null || n < 0 || n > 255) return false;
+      octets.add(n);
+    }
+    if (octets[0] == 127) return true;
+    if (octets[0] == 10) return true;
+    if (octets[0] == 192 && octets[1] == 168) return true;
+    if (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+    return false;
+  }
+
   static bool _isSafeHttpUrl(String raw, {bool allowLocalHttp = false}) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return false;
@@ -61,10 +85,37 @@ class GitWanBackupService {
     if (uri == null || uri.host.isEmpty) return false;
     if (uri.scheme == 'https') return true;
     if (uri.scheme == 'http' && allowLocalHttp) {
-      final host = uri.host.toLowerCase();
-      return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+      return _isLocalOrPrivateHost(uri.host);
     }
     return false;
+  }
+
+  static bool _isSafeImageProxyTemplate(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return true;
+    final hasPlaceholder = trimmed.contains('{url}') || trimmed.contains('{encoded_url}');
+    if (hasPlaceholder) {
+      final sample = trimmed
+          .replaceAll('{encoded_url}', 'https%3A%2F%2Fexample.com%2Fa.png')
+          .replaceAll('{url}', 'https://example.com/a.png');
+      return _isSafeHttpUrl(sample);
+    }
+    final prefix = trimmed.replaceAll(RegExp(r'/+$'), '');
+    return _isSafeHttpUrl('$prefix/https://example.com/a.png');
+  }
+
+  static bool _isValidRepoSlug(String raw) {
+    final parts = raw.trim().split('/');
+    if (parts.length != 2) return false;
+    final seg = RegExp(r'^[A-Za-z0-9._-]+$');
+    return parts[0].isNotEmpty &&
+        parts[1].isNotEmpty &&
+        parts[0] != '.' &&
+        parts[0] != '..' &&
+        parts[1] != '.' &&
+        parts[1] != '..' &&
+        seg.hasMatch(parts[0]) &&
+        seg.hasMatch(parts[1]);
   }
 
   static List<String> _dedupeStrings(Object? raw, {bool lowercaseAll = false}) {
@@ -143,12 +194,23 @@ class GitWanBackupService {
       (await db.getHiddenRepoIds()).toList(),
       lowercaseAll: true,
     );
+    final starredIds = _dedupeStrings(
+      (await db.getStarredIds()).toList(),
+      lowercaseAll: true,
+    );
+    final repoTags = AppSettings.normalizeRepoTagsMap(settings.repoTags);
 
     final safeSettings = <String, dynamic>{
       'theme': _themeToString(settings.appTheme),
-      'readerFontSize': settings.readerFontSize,
-      if (_isSafeHttpUrl(settings.customFeedUrl)) 'customDataBaseUrl': settings.customFeedUrl.trim(),
-      if (settings.imageProxyTemplate.trim().isNotEmpty)
+      'readerTheme': _themeToString(settings.readerTheme),
+      'readerFontSize': settings.readerFontSize.clamp(12.0, 24.0).toDouble(),
+      'readerLineHeight': settings.readerLineHeight.clamp(1.2, 2.4).toDouble(),
+      'preferChineseReadme': settings.preferChineseReadme,
+      'followSyncToGithub': settings.followSyncToGithub,
+      if (_isSafeHttpUrl(settings.customFeedUrl, allowLocalHttp: true))
+        'customDataBaseUrl': settings.customFeedUrl.trim(),
+      if (settings.imageProxyTemplate.trim().isNotEmpty &&
+          _isSafeImageProxyTemplate(settings.imageProxyTemplate))
         'imageProxyTemplate': settings.imageProxyTemplate.trim(),
       'privacyDisableInterestTracking': !settings.trackingEnabled,
       'aiPresetId': settings.aiPresetId,
@@ -169,8 +231,10 @@ class GitWanBackupService {
       'radarPinned': radarPinned,
       'radarMuted': radarMuted,
       'hiddenRepoIds': hiddenRepoIds,
-      'blockedTopics': _dedupeStrings(settings.blockedInterestTopics),
+      'blockedTopics': AppSettings.normalizeBlockedTopics(settings.blockedInterestTopics),
       'followedLogins': followedLogins,
+      'starredIds': starredIds,
+      'repoTags': repoTags,
       'settings': safeSettings,
     };
 
@@ -296,6 +360,13 @@ class GitWanBackupService {
     for (final login in _dedupeStrings(decoded['followedLogins'], lowercaseAll: true)) {
       await db.setFollowedOwner(login, true, synced: false);
     }
+    var importedStarred = 0;
+    for (final rid in _dedupeStrings(decoded['starredIds'], lowercaseAll: true)) {
+      if (!_isValidRepoSlug(rid)) continue;
+      await db.setStarred(rid, true);
+      importedStarred += 1;
+    }
+    final importedRepoTags = AppSettings.normalizeRepoTagsMap(decoded['repoTags']);
     final existingHidden = await db.getHiddenRepoIds();
     for (final rid in _dedupeStrings(decoded['hiddenRepoIds'], lowercaseAll: true)) {
       if (!existingHidden.contains(rid)) {
@@ -305,27 +376,34 @@ class GitWanBackupService {
 
     // 6. Safe Settings (never touches tokens / keys)
     final subscribedStacks = _dedupeStrings(decoded['subscribedStacks']);
-    final blockedTopics = _dedupeStrings(decoded['blockedTopics']);
+    final blockedTopics = AppSettings.normalizeBlockedTopics(
+      _dedupeStrings(decoded['blockedTopics']),
+    );
     final rawSettings = decoded['settings'] is Map ? decoded['settings'] as Map : const {};
 
     await settingsNotifier.update((cur) {
       final parsedTheme = _parseTheme(rawSettings['theme']);
+      final parsedReaderTheme = _parseTheme(rawSettings['readerTheme']);
       final fontSize = rawSettings['readerFontSize'] is num
           ? (rawSettings['readerFontSize'] as num).toDouble().clamp(12.0, 24.0)
           : cur.readerFontSize;
+      final lineHeight = rawSettings['readerLineHeight'] is num
+          ? (rawSettings['readerLineHeight'] as num).toDouble().clamp(1.2, 2.4)
+          : cur.readerLineHeight;
+      final preferChinese = rawSettings['preferChineseReadme'] is bool
+          ? rawSettings['preferChineseReadme'] as bool
+          : cur.preferChineseReadme;
+      final followSync = rawSettings['followSyncToGithub'] is bool
+          ? rawSettings['followSyncToGithub'] as bool
+          : cur.followSyncToGithub;
       final customFeed = rawSettings['customDataBaseUrl'] is String &&
               ((rawSettings['customDataBaseUrl'] as String).trim().isEmpty ||
-                  _isSafeHttpUrl(rawSettings['customDataBaseUrl'] as String))
+                  _isSafeHttpUrl(rawSettings['customDataBaseUrl'] as String, allowLocalHttp: true))
           ? (rawSettings['customDataBaseUrl'] as String).trim()
           : cur.customFeedUrl;
       final rawImgProxy = rawSettings['imageProxyTemplate'];
       final imgProxy = rawImgProxy is String &&
-              (rawImgProxy.trim().isEmpty ||
-                  _isSafeHttpUrl(
-                    rawImgProxy.contains('{url}')
-                        ? rawImgProxy.trim().replaceAll('{url}', 'https%3A%2F%2Fexample.com%2Fa.png')
-                        : '${rawImgProxy.trim().replaceAll(RegExp(r'/+$'), '')}/https://example.com/a.png',
-                  ))
+              _isSafeImageProxyTemplate(rawImgProxy)
           ? rawImgProxy.trim()
           : cur.imageProxyTemplate;
       final aiPresetId = rawSettings['aiPresetId'] is String &&
@@ -345,10 +423,22 @@ class GitWanBackupService {
       final disableTracking = rawSettings['privacyDisableInterestTracking'] is bool
           ? rawSettings['privacyDisableInterestTracking'] as bool
           : !cur.trackingEnabled;
+      final mergedRepoTags = <String, List<String>>{
+        ...AppSettings.normalizeRepoTagsMap(cur.repoTags),
+        ...importedRepoTags,
+      };
+      final mergedBlocked = AppSettings.normalizeBlockedTopics([
+        ...cur.blockedInterestTopics,
+        ...blockedTopics,
+      ]);
 
       return cur.copyWith(
         appTheme: parsedTheme ?? cur.appTheme,
+        readerTheme: parsedReaderTheme ?? cur.readerTheme,
         readerFontSize: fontSize,
+        readerLineHeight: lineHeight,
+        preferChineseReadme: preferChinese,
+        followSyncToGithub: followSync,
         customFeedUrl: customFeed,
         imageProxyTemplate: imgProxy,
         trackingEnabled: !disableTracking,
@@ -357,9 +447,8 @@ class GitWanBackupService {
         aiModel: aiModel,
         aiDailyTokenBudget: aiBudget,
         subscribedStacks: subscribedStacks.isNotEmpty ? subscribedStacks : cur.subscribedStacks,
-        blockedInterestTopics: blockedTopics.isNotEmpty
-            ? {...cur.blockedInterestTopics, ...blockedTopics}.toList()
-            : cur.blockedInterestTopics,
+        blockedInterestTopics: mergedBlocked,
+        repoTags: mergedRepoTags,
       );
     });
 
@@ -368,6 +457,8 @@ class GitWanBackupService {
       readLater: readLaterIds.length,
       notes: importedNotes,
       customChannels: importedChannels,
+      starredIds: importedStarred,
+      repoTags: importedRepoTags.length,
     );
   }
 

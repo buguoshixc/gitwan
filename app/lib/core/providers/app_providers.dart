@@ -267,9 +267,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final errors = <String>[];
 
     try {
-      final starred = await api.fetchMyStarredRepos(perPage: 60);
+      final result = await api.fetchMyStarredReposPaged(perPage: 100, maxPages: 3);
+      final starred = result.items;
       await db.upsertRepos(starred);
-      await db.replaceStarredIds(starred.map((e) => e.id).toList());
+      final ids = starred.map((e) => e.id).toList();
+      if (result.hasMore) {
+        await db.mergeStarredIds(ids);
+      } else {
+        await db.replaceStarredIds(ids);
+      }
       await _ref.read(starredIdsProvider.notifier).refresh();
     } catch (_) {
       errors.add('Stars 同步失败');
@@ -586,9 +592,12 @@ final interestProfileProvider = FutureProvider<List<InterestEvidence>>((ref) asy
       .toList();
   return InterestEngine.buildInterestProfile(
     events: signals,
-    blockedTopics: blockedTopics.map((e) => e.toLowerCase()).toSet(),
+    blockedTopics: AppSettings.normalizeBlockedTopics(blockedTopics).toSet(),
   );
 });
+
+/// Lets global quick search request a channel on the Discover tab.
+final requestedDiscoverChannelProvider = StateProvider<String?>((ref) => null);
 
 /// Helper to record a local activity event respecting user privacy settings.
 Future<void> recordUserBehavior(

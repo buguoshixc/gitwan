@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/db/app_database.dart';
 import '../../domain/filter/readme_preprocessor.dart';
 import '../../domain/models/repo_item.dart';
 
@@ -32,10 +35,13 @@ class ReadmeReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<ReadmeReaderScreen> createState() => _ReadmeReaderScreenState();
 }
 
-class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
+class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> with WidgetsBindingObserver {
   final _scrollController = ScrollController();
   final _searchCtrl = TextEditingController();
-  final DateTime _enteredAt = DateTime.now();
+  final Stopwatch _readStopwatch = Stopwatch();
+  final ValueNotifier<double> _scrollProgressNotifier = ValueNotifier<double>(0.0);
+  final Map<String, List<TextSpan>> _codeSpanCache = {};
+  Timer? _searchDebounce;
 
   bool _isLoading = true;
   bool _isOfflineCached = false;
@@ -44,8 +50,12 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   bool _webViewMode = false;
   bool _showSearchBar = false;
   String _searchQuery = '';
-  double _scrollProgress = 0.0;
   String? _error;
+  bool _isAppResumed = true;
+  bool _sessionFinalized = false;
+  AppDatabase? _dbRef;
+  ProviderContainer? _containerRef;
+  bool _trackingEnabled = true;
 
   String _originalMarkdown = '';
   String? _chineseMarkdown;
@@ -60,13 +70,16 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   // Memoized preprocessing result to avoid re-parsing on unrelated UI rebuilds
   String? _cachedProcessKey;
   ProcessedReadme? _cachedProcessed;
+  String? _cachedEstimatedKey;
+  int? _cachedEstimatedMinutes;
 
   ProcessedReadme _getOrProcessReadme({
     required String rawMarkdown,
     required bool isDark,
     required String imageProxyTemplate,
+    required String baseDir,
   }) {
-    final key = '${rawMarkdown.hashCode}:${rawMarkdown.length}:$isDark:$imageProxyTemplate';
+    final key = '${rawMarkdown.hashCode}:${rawMarkdown.length}:$isDark:$imageProxyTemplate:$baseDir';
     if (_cachedProcessKey == key && _cachedProcessed != null) {
       return _cachedProcessed!;
     }
@@ -77,10 +90,31 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
       defaultBranch: widget.repo.defaultBranch,
       isDark: isDark,
       imageProxyTemplate: imageProxyTemplate,
+      baseDir: baseDir,
     );
     _cachedProcessKey = key;
     _cachedProcessed = result;
     return result;
+  }
+
+  int? _getEstimatedMinutes(String raw) {
+    if (raw.isEmpty) return null;
+    final key = '${raw.hashCode}:${raw.length}';
+    if (_cachedEstimatedKey == key) return _cachedEstimatedMinutes;
+    final plain = raw
+        .replaceAll(RegExp(r'```[\s\S]*?```'), ' code ')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ');
+    final cjk = RegExp(r'[\u4e00-\u9fff]').allMatches(plain).length;
+    final words = plain
+        .replaceAll(RegExp(r'[\u4e00-\u9fff]'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    final minutes = (cjk / 350 + words / 220).round().clamp(1, 999);
+    _cachedEstimatedKey = key;
+    _cachedEstimatedMinutes = minutes;
+    return minutes;
   }
 
   void _scrollToAnchor(String rawAnchor, List<TocHeading> toc) {
@@ -105,40 +139,75 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScrollProgress);
     Future.microtask(_loadReadme);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _dbRef = ref.read(appDatabaseProvider);
+    _trackingEnabled = ref.read(settingsProvider).trackingEnabled;
+    _containerRef = ProviderScope.containerOf(context, listen: false);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    _syncReadStopwatch();
+  }
+
+  void _syncReadStopwatch() {
+    if (_isAppResumed && _originalMarkdown.isNotEmpty) {
+      if (!_readStopwatch.isRunning) _readStopwatch.start();
+    } else if (_readStopwatch.isRunning) {
+      _readStopwatch.stop();
+    }
+  }
+
+  Future<void> _finalizeReadingSession() async {
+    if (_sessionFinalized) return;
+    _sessionFinalized = true;
+    _readStopwatch.stop();
+    final seconds = _readStopwatch.elapsed.inSeconds;
+    if (seconds >= 10 && _trackingEnabled) {
+      try {
+        final db = _dbRef;
+        if (db != null) {
+          await db.logActivity(
+            repoId: widget.repo.id,
+            eventType: 'read_seconds',
+            topic: widget.repo.primaryTopic,
+            value: seconds.toDouble(),
+          );
+        }
+      } catch (_) {}
+    }
+    try {
+      _containerRef?.invalidate(interestProfileProvider);
+    } catch (_) {}
   }
 
   void _onScrollProgress() {
     if (!_scrollController.hasClients) return;
     final max = _scrollController.position.maxScrollExtent;
     final next = max > 0 ? (_scrollController.offset / max).clamp(0.0, 1.0) : 0.0;
-    if ((next - _scrollProgress).abs() >= 0.015 && mounted) {
-      setState(() => _scrollProgress = next);
+    if ((next - _scrollProgressNotifier.value).abs() >= 0.015) {
+      _scrollProgressNotifier.value = next;
     }
   }
 
   @override
   void dispose() {
-    final seconds = DateTime.now().difference(_enteredAt).inSeconds;
-    if (seconds >= 10) {
-      try {
-        // Implicit deep-read signal (>= 10s) for local explainable recommender
-        if (ref.read(settingsProvider).trackingEnabled) {
-          ref.read(appDatabaseProvider).logActivity(
-                repoId: widget.repo.id,
-                eventType: 'read_seconds',
-                topic: widget.repo.primaryTopic,
-                value: seconds.toDouble(),
-              );
-        }
-      } catch (_) {
-        // Ignore if provider container is already disposed
-      }
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_finalizeReadingSession());
+    _searchDebounce?.cancel();
     _scrollController.removeListener(_onScrollProgress);
     _scrollController.dispose();
+    _scrollProgressNotifier.dispose();
     _searchCtrl.dispose();
+    _codeSpanCache.clear();
     super.dispose();
   }
 
@@ -163,6 +232,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
           _useChineseVersion = preferZh && (cached.zhMarkdown?.isNotEmpty ?? false);
           _isLoading = false;
         });
+        _syncReadStopwatch();
         return;
       }
     }
@@ -181,12 +251,14 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
         _useChineseVersion = preferZh && bundle.hasOfficialChinese;
         _isLoading = false;
       });
+      _syncReadStopwatch();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = '加载 README 失败：$e';
         _isLoading = false;
       });
+      _syncReadStopwatch();
     }
   }
 
@@ -333,13 +405,13 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    Text('字号 (${s.readerFontSize.toStringAsFixed(1)})'),
+                    Text('字号 (${s.readerFontSize.clamp(12.0, 24.0).toStringAsFixed(1)})'),
                     Expanded(
                       child: Slider(
-                        min: 13,
-                        max: 21,
-                        divisions: 16,
-                        value: s.readerFontSize,
+                        min: 12.0,
+                        max: 24.0,
+                        divisions: 24,
+                        value: s.readerFontSize.clamp(12.0, 24.0).toDouble(),
                         onChanged: (v) => ref
                             .read(settingsProvider.notifier)
                             .update((cur) => cur.copyWith(readerFontSize: v)),
@@ -349,13 +421,13 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                 ),
                 Row(
                   children: [
-                    Text('行距 (${s.readerLineHeight.toStringAsFixed(2)})'),
+                    Text('行距 (${s.readerLineHeight.clamp(1.2, 2.4).toStringAsFixed(2)})'),
                     Expanded(
                       child: Slider(
-                        min: 1.35,
-                        max: 2.05,
-                        divisions: 14,
-                        value: s.readerLineHeight,
+                        min: 1.2,
+                        max: 2.4,
+                        divisions: 60,
+                        value: s.readerLineHeight.clamp(1.2, 2.4).toDouble(),
                         onChanged: (v) => ref
                             .read(settingsProvider.notifier)
                             .update((cur) => cur.copyWith(readerLineHeight: v)),
@@ -387,11 +459,18 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    _trackingEnabled = settings.trackingEnabled;
     final readerThemeData = AppTheme.build(settings.readerTheme);
     final readerPalette = readerThemeData.extension<GitWanPalette>() ?? GitWanPalette.sepia;
     final isDarkReader = settings.readerTheme == AppThemeKind.dark;
     final hasOfficialZh = _chineseMarkdown != null && _chineseMarkdown!.trim().isNotEmpty;
     final activeRaw = (_useChineseVersion && hasOfficialZh) ? _chineseMarkdown! : _originalMarkdown;
+    final activeBaseDir = (_useChineseVersion && hasOfficialZh)
+        ? ReadmePreprocessor.extractReadmeBaseDir(
+            _chinesePath ?? '',
+            defaultBranch: widget.repo.defaultBranch,
+          )
+        : '';
 
     final processed = _isLoading || _error != null
         ? null
@@ -399,27 +478,19 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
             rawMarkdown: activeRaw,
             isDark: isDarkReader,
             imageProxyTemplate: settings.imageProxyTemplate,
+            baseDir: activeBaseDir,
           );
 
-    final estimatedMinutes = activeRaw.isEmpty
-        ? null
-        : () {
-            final plain = activeRaw
-                .replaceAll(RegExp(r'```[\s\S]*?```'), ' code ')
-                .replaceAll(RegExp(r'<[^>]+>'), ' ');
-            final cjk = RegExp(r'[\u4e00-\u9fff]').allMatches(plain).length;
-            final words = plain
-                .replaceAll(RegExp(r'[\u4e00-\u9fff]'), ' ')
-                .trim()
-                .split(RegExp(r'\s+'))
-                .where((w) => w.isNotEmpty)
-                .length;
-            return (cjk / 350 + words / 220).round().clamp(1, 999);
-          }();
+    final estimatedMinutes = _getEstimatedMinutes(activeRaw);
 
     return Theme(
       data: readerThemeData,
-      child: Scaffold(
+      child: PopScope(
+        canPop: true,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) unawaited(_finalizeReadingSession());
+        },
+        child: Scaffold(
         backgroundColor: readerPalette.canvas,
         appBar: AppBar(
           backgroundColor: readerPalette.canvas,
@@ -471,6 +542,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                 onPressed: () => setState(() {
                   _showSearchBar = !_showSearchBar;
                   if (!_showSearchBar) {
+                    _searchDebounce?.cancel();
                     _searchQuery = '';
                     _searchCtrl.clear();
                   }
@@ -496,11 +568,14 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
             : Column(
                 children: [
                   if (processed != null)
-                    LinearProgressIndicator(
-                      value: _scrollProgress,
-                      minHeight: 2.5,
-                      backgroundColor: readerPalette.cardBorder,
-                      valueColor: AlwaysStoppedAnimation<Color>(readerPalette.accent),
+                    ValueListenableBuilder<double>(
+                      valueListenable: _scrollProgressNotifier,
+                      builder: (_, progress, _) => LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 2.5,
+                        backgroundColor: readerPalette.cardBorder,
+                        valueColor: AlwaysStoppedAnimation<Color>(readerPalette.accent),
+                      ),
                     ),
                   if (_showSearchBar && processed != null)
                     _buildSearchBar(processed, readerPalette),
@@ -540,6 +615,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                   ),
                 ),
               ),
+        ),
       ),
     );
   }
@@ -751,7 +827,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                   extensionSet: md.ExtensionSet.gitHubFlavored,
                   styleSheet: styleSheet,
                   builders: {
-                    'pre': _CodeBlockBuilder(palette: palette),
+                    'pre': _CodeBlockBuilder(palette: palette, cache: _codeSpanCache),
                   },
                   imageBuilder: (uri, title, alt) => _buildMarkdownImage(
                     uri: uri,
@@ -802,7 +878,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                           extensionSet: md.ExtensionSet.gitHubFlavored,
                           styleSheet: translationStyleSheet,
                           builders: {
-                            'pre': _CodeBlockBuilder(palette: palette),
+                            'pre': _CodeBlockBuilder(palette: palette, cache: _codeSpanCache),
                           },
                           imageBuilder: (uri, title, alt) => _buildMarkdownImage(
                             uri: uri,
@@ -858,7 +934,12 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                 child: TextField(
                   controller: _searchCtrl,
                   autofocus: true,
-                  onChanged: (v) => setState(() => _searchQuery = v),
+                  onChanged: (v) {
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(const Duration(milliseconds: 150), () {
+                      if (mounted) setState(() => _searchQuery = v);
+                    });
+                  },
                   decoration: InputDecoration(
                     hintText: '在 README 章节中搜索关键词…',
                     isDense: true,
@@ -871,6 +952,7 @@ class _ReadmeReaderScreenState extends ConsumerState<ReadmeReaderScreen> {
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: () {
+                    _searchDebounce?.cancel();
                     _searchCtrl.clear();
                     setState(() => _searchQuery = '');
                   },
@@ -1125,7 +1207,8 @@ MarkdownStyleSheet _buildReaderMarkdownStyleSheet(
 /// Syntax-highlighted fenced code block with horizontal scrolling & 1-tap copy button.
 class _CodeBlockBuilder extends MarkdownElementBuilder {
   final GitWanPalette palette;
-  _CodeBlockBuilder({required this.palette});
+  final Map<String, List<TextSpan>>? cache;
+  _CodeBlockBuilder({required this.palette, this.cache});
 
   @override
   bool isBlockElement() => true;
@@ -1142,14 +1225,26 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
     final className = codeEl?.attributes['class'] ?? '';
     final lang = className.startsWith('language-') ? className.substring(9) : '';
 
-    List<TextSpan> spans;
-    try {
-      final result = lang.isNotEmpty
-          ? hi.highlight.parse(rawCode, language: lang)
-          : hi.highlight.parse(rawCode, autoDetection: true);
-      spans = _convertHighlightNodes(result.nodes ?? const [], palette);
-    } catch (_) {
-      spans = [TextSpan(text: rawCode, style: TextStyle(color: palette.inkPrimary))];
+    final cacheKey = '${palette.hashCode}:$lang:${rawCode.hashCode}:${rawCode.length}';
+    List<TextSpan>? spans = cache?[cacheKey];
+    if (spans == null) {
+      try {
+        if (lang.isNotEmpty) {
+          final result = hi.highlight.parse(rawCode, language: lang);
+          spans = _convertHighlightNodes(result.nodes ?? const [], palette);
+        } else if (rawCode.length <= 1200) {
+          final result = hi.highlight.parse(rawCode, autoDetection: true);
+          spans = _convertHighlightNodes(result.nodes ?? const [], palette);
+        } else {
+          spans = [TextSpan(text: rawCode, style: TextStyle(color: palette.inkPrimary))];
+        }
+      } catch (_) {
+        spans = [TextSpan(text: rawCode, style: TextStyle(color: palette.inkPrimary))];
+      }
+      if (cache != null) {
+        if (cache!.length >= 80) cache!.clear();
+        cache![cacheKey] = spans;
+      }
     }
 
     return Container(

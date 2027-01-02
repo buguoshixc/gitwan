@@ -7,10 +7,12 @@ import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/api/ai_client.dart';
 import '../../domain/models/repo_item.dart';
 import '../../domain/recommender/interest_engine.dart';
 import '../shared/widgets/repo_compare_sheet.dart';
 import '../shared/widgets/repo_masonry_card.dart';
+import '../shared/widgets/quick_search_sheet.dart';
 
 class DiscoverScreen extends ConsumerStatefulWidget {
   const DiscoverScreen({super.key});
@@ -26,7 +28,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   String _selectedChannel = 'recommend'; // recommend | trending | stackId | custom:<id>
   String _sortMode = 'default'; // default | delta | stars
   String _languageFilter = 'all';
+  String _licenseFilter = 'all'; // all | permissive | copyleft
   bool _visualOnly = false;
+  bool _hideRead = false;
   bool _aiExploreMode = false;
   bool _isLoading = true;
   bool _isTranslatingBatch = false;
@@ -39,6 +43,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   List<RepoItem> _topBatch = [];
   List<RepoItem> _previousBatch = [];
   List<RepoItem> _curatedPool = [];
+  List<RepoItem> _aiExploreResults = [];
+  Set<String> _readRepoIds = {};
   final Set<String> _seenInSession = {};
   int _round = 0;
   int _requestSeq = 0;
@@ -49,6 +55,14 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   void initState() {
     super.initState();
     Future.microtask(_loadChannelFeed);
+    Future.microtask(_loadReadRepoIds);
+  }
+
+  Future<void> _loadReadRepoIds() async {
+    try {
+      final ids = await ref.read(appDatabaseProvider).getReadRepoIds();
+      if (mounted) setState(() => _readRepoIds = ids);
+    } catch (_) {}
   }
 
   @override
@@ -61,12 +75,13 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   /// Deduplicates previous batch against the new [fresh] batch and itself so no
   /// two visible cards ever share the same `Hero(tag: 'repo-cover-${repo.id}')`.
   List<RepoItem> _mergePreviousBatch(List<RepoItem> fresh) {
-    final freshIds = fresh.map((e) => e.id).toSet();
+    final freshIds = fresh.map((e) => e.id.toLowerCase()).toSet();
     final seenPrev = <String>{};
     final merged = <RepoItem>[];
     for (final r in [..._topBatch, ..._previousBatch]) {
-      if (freshIds.contains(r.id)) continue;
-      if (seenPrev.add(r.id)) {
+      final key = r.id.toLowerCase();
+      if (freshIds.contains(key)) continue;
+      if (seenPrev.add(key)) {
         merged.add(r);
         if (merged.length >= 40) break;
       }
@@ -76,6 +91,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
 
   Future<void> _loadChannelFeed({bool isShuffle = false, bool forceRefresh = false}) async {
     final seq = ++_requestSeq;
+    _loadReadRepoIds();
     setState(() {
       _isLoading = true;
       _error = null;
@@ -112,7 +128,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           } else {
             _customChannelPage = targetPage;
           }
-          items = fetched;
+          items = rule.rankRepos(fetched);
           notice = '自定义频道「${rule.name}」实时检索结果';
         } else {
           // Selected custom channel was deleted; gracefully fall back to recommend
@@ -183,14 +199,14 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       if (!mounted || seq != _requestSeq) return;
       const batchLimit = 20;
       if (isShuffle && _topBatch.isNotEmpty) {
-        final topIds = _topBatch.map((e) => e.id).toSet();
-        final prevIds = _previousBatch.map((e) => e.id).toSet();
+        final topIds = _topBatch.map((e) => e.id.toLowerCase()).toSet();
+        final prevIds = _previousBatch.map((e) => e.id.toLowerCase()).toSet();
         var nextBatch = items
-            .where((r) => !topIds.contains(r.id) && !prevIds.contains(r.id))
+            .where((r) => !topIds.contains(r.id.toLowerCase()) && !prevIds.contains(r.id.toLowerCase()))
             .take(batchLimit)
             .toList();
         if (nextBatch.isEmpty) {
-          nextBatch = items.where((r) => !topIds.contains(r.id)).take(batchLimit).toList();
+          nextBatch = items.where((r) => !topIds.contains(r.id.toLowerCase())).take(batchLimit).toList();
         }
         final fresh = nextBatch.isNotEmpty ? nextBatch : items.take(batchLimit).toList();
         final dedupPrev = _mergePreviousBatch(fresh);
@@ -199,7 +215,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           _previousBatch = dedupPrev;
           _topBatch = fresh;
           _statusNotice = notice;
-          _seenInSession.addAll(fresh.map((e) => e.id));
+          _seenInSession.addAll(fresh.map((e) => e.id.toLowerCase()));
           _isLoading = false;
         });
       } else {
@@ -211,7 +227,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           _statusNotice = notice;
           _seenInSession
             ..clear()
-            ..addAll(firstBatch.map((e) => e.id));
+            ..addAll(firstBatch.map((e) => e.id.toLowerCase()));
           _isLoading = false;
         });
       }
@@ -229,7 +245,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     _round++;
     if (_activeSearchQuery != null) {
       if (_aiExploreMode) {
-        await _runSearch(_activeSearchQuery!);
+        await _rotateAiExploreResults();
       } else {
         await _runSearch(_activeSearchQuery!, isNextPage: true);
       }
@@ -243,6 +259,30 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
         curve: Curves.easeOutCubic,
       );
     }
+  }
+
+  Future<void> _rotateAiExploreResults() async {
+    if (_aiExploreResults.isEmpty) {
+      await _runSearch(_activeSearchQuery!);
+      return;
+    }
+    final len = _aiExploreResults.length;
+    final offset = len > 1 ? (_round * 6) % len : 0;
+    final rotated = <RepoItem>[
+      ..._aiExploreResults.sublist(offset),
+      ..._aiExploreResults.sublist(0, offset),
+    ];
+    final nextTop = rotated.take(6).toList();
+    final nextPrev = rotated.skip(6).toList();
+    if (!mounted) return;
+    setState(() {
+      _topBatch = nextTop;
+      _previousBatch = nextPrev;
+      _statusNotice = len > 6
+          ? 'AI 探索结果轮换展示（复用已获取结果，0 额外 Token 消耗）'
+          : '已展示全部已获取的 AI 探索结果（0 额外 Token 消耗）';
+      _isLoading = false;
+    });
   }
 
   Future<void> _runSearch(String rawInput, {bool isNextPage = false}) async {
@@ -334,6 +374,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   Future<void> _runAiExplore(String goal, int seq) async {
     final ai = ref.read(aiClientProvider);
     final githubApi = ref.read(githubApiProvider);
+    _aiExploreResults = [];
     try {
       final queries = await ai.extractExploreQueries(goal);
       if (!mounted || seq != _requestSeq) return;
@@ -358,20 +399,48 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
       }
       final curated = await ai.curateExploreResults(goal, candidates);
       if (!mounted || seq != _requestSeq) return;
+      _aiExploreResults = List<RepoItem>.from(curated);
       setState(() {
-        _topBatch = curated;
-        _previousBatch = [];
+        _topBatch = curated.take(6).toList();
+        _previousBatch = curated.skip(6).toList();
         _statusNotice = 'AI 自然语言探索 · 检索式：${queries.join(' | ')}';
         _isLoading = false;
       });
     } catch (e) {
       // Smooth degradation to local / standard search per DESIGN_BLUEPRINT Section 5.5
-      final fallback = await githubApi.searchRepositories(goal, perPage: 18);
+      final originalError = e;
+      List<RepoItem> fallback = const [];
+      Object? fallbackError;
+      try {
+        fallback = await githubApi.searchRepositories(goal, perPage: 18);
+      } catch (fe) {
+        fallbackError = fe;
+      }
       if (!mounted || seq != _requestSeq) return;
+      final isAiPolicyError =
+          originalError is AiNotConfiguredException || originalError is AiBudgetExceededException;
+      if (fallback.isEmpty) {
+        if (isAiPolicyError) {
+          setState(() {
+            _error = originalError.toString();
+            _statusNotice = originalError.toString();
+            _isLoading = false;
+          });
+          return;
+        }
+        setState(() {
+          _error = fallbackError != null
+              ? 'AI 探索与降级检索均失败：$originalError；$fallbackError'
+              : 'AI 探索暂不可用（$originalError），降级检索未命中结果';
+          _isLoading = false;
+        });
+        return;
+      }
       setState(() {
+        _error = null;
         _topBatch = fallback;
         _previousBatch = [];
-        _statusNotice = 'AI 暂不可用（$e），已平滑降级为 GitHub 实时检索';
+        _statusNotice = 'AI 暂不可用（$originalError），已平滑降级为 GitHub 实时检索';
         _isLoading = false;
       });
     }
@@ -436,17 +505,34 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
         _activeSearchQuery == null &&
         (_selectedChannel == 'recommend' || _selectedChannel == 'trending') &&
         _curatedPool.isNotEmpty &&
-        (_sortMode != 'default' || _visualOnly || _languageFilter != 'all');
+        (_sortMode != 'default' ||
+            _visualOnly ||
+            _languageFilter != 'all' ||
+            _licenseFilter != 'all' ||
+            _hideRead);
 
     var out = (useFullCuratedPool ? _curatedPool : list)
         .where((r) => !hiddenIds.contains(r.id))
         .toList();
+    if (_hideRead && _readRepoIds.isNotEmpty) {
+      out = out.where((r) => !_readRepoIds.contains(r.id.toLowerCase())).toList();
+    }
     if (_languageFilter != 'all') {
       final target = _languageFilter.toLowerCase();
       out = out.where((r) => (r.language ?? '').trim().toLowerCase() == target).toList();
     }
     if (_visualOnly) {
       out = out.where((r) => r.hasCoverImage).toList();
+    }
+    if (_licenseFilter == 'permissive') {
+      out = out
+          .where((r) => evaluateLicense(r.license).level == LicenseFriendliness.permissive)
+          .toList();
+    } else if (_licenseFilter == 'copyleft') {
+      out = out.where((r) {
+        final level = evaluateLicense(r.license).level;
+        return level == LicenseFriendliness.weakCopyleft || level == LicenseFriendliness.copyleft;
+      }).toList();
     }
     if (_sortMode == 'delta') {
       out.sort((a, b) {
@@ -456,12 +542,21 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     } else if (_sortMode == 'stars') {
       out.sort((a, b) => b.stars.compareTo(a.stars));
     }
-    return useFullCuratedPool ? out.take(36).toList() : out;
+    final deduped = <RepoItem>[];
+    final seen = <String>{};
+    for (final r in out) {
+      if (seen.add(r.id.toLowerCase())) deduped.add(r);
+    }
+    return useFullCuratedPool ? deduped.take(36).toList() : deduped;
   }
 
   void _openRepo(RepoItem repo) {
     recordUserBehavior(ref, repoId: repo.id, eventType: 'open', topic: repo.primaryTopic);
     ref.read(appDatabaseProvider).upsertRepos([repo]);
+    final lower = repo.id.toLowerCase();
+    if (!_readRepoIds.contains(lower)) {
+      setState(() => _readRepoIds = {..._readRepoIds, lower});
+    }
     context.push('/repo', extra: repo);
   }
 
@@ -470,6 +565,22 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     final palette = context.palette;
     final customChannels = ref.watch(customChannelsProvider).valueOrNull ?? const [];
     final hasUntranslatedRealtime = _topBatch.any((r) => r.isRealtimeSearch && !r.aiEnriched);
+    ref.listen<String?>(requestedDiscoverChannelProvider, (_, next) {
+      if (next == null) return;
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(requestedDiscoverChannelProvider.notifier).state = null;
+        _searchController.clear();
+        _round = 0;
+        _searchPage = 1;
+        _customChannelPage = 1;
+        setState(() {
+          _activeSearchQuery = null;
+          _selectedChannel = next;
+        });
+        _loadChannelFeed();
+      });
+    });
 
     return Scaffold(
       body: SafeArea(
@@ -517,6 +628,17 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  SizedBox(
+                    height: 42,
+                    width: 42,
+                    child: IconButton(
+                      tooltip: '全局速查 (⌘K)',
+                      padding: EdgeInsets.zero,
+                      onPressed: () => showQuickSearchSheet(context),
+                      icon: Icon(Icons.manage_search_rounded, size: 21, color: palette.inkPrimary),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
                   Tooltip(
                     message: '切换 AI 自然语言探索',
                     child: InkWell(
@@ -691,6 +813,45 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       },
                     ),
                   ),
+                  for (final opt in const [
+                    ('all', '全部协议'),
+                    ('permissive', '宽松商用'),
+                    ('copyleft', 'Copyleft'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                      child: ChoiceChip(
+                        label: Text(opt.$2, style: const TextStyle(fontSize: 11)),
+                        selected: _licenseFilter == opt.$1,
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _licenseFilter = opt.$1);
+                        },
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                    child: FilterChip(
+                      label: const Text('隐藏已读', style: TextStyle(fontSize: 11)),
+                      selected: _hideRead,
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      avatar: Icon(
+                        Icons.visibility_off_outlined,
+                        size: 13,
+                        color: _hideRead ? palette.accent : palette.inkMuted,
+                      ),
+                      onSelected: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _hideRead = v);
+                        if (v) _loadReadRepoIds();
+                      },
+                    ),
+                  ),
                   for (final entry in _computeAvailableLanguages(ref.watch(hiddenRepoIdsProvider)))
                     Padding(
                       padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
@@ -856,7 +1017,15 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     }
 
     final visibleTop = _applyViewSortAndFilter(_topBatch, isTopBatch: true);
-    final visiblePrev = _applyViewSortAndFilter(_previousBatch);
+    final topIds = visibleTop.map((e) => e.id.toLowerCase()).toSet();
+    final seenPrevIds = <String>{};
+    final visiblePrev = _applyViewSortAndFilter(_previousBatch)
+        .where((r) {
+          final key = r.id.toLowerCase();
+          if (topIds.contains(key)) return false;
+          return seenPrevIds.add(key);
+        })
+        .toList();
 
     if (visibleTop.isEmpty && visiblePrev.isEmpty) {
       return ListView(
@@ -877,6 +1046,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                 _visualOnly = false;
                 _sortMode = 'default';
                 _languageFilter = 'all';
+                _licenseFilter = 'all';
+                _hideRead = false;
               }),
               child: const Text('重置筛选条件'),
             ),
@@ -945,7 +1116,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(10, 4, 10, 80),
             sliver: SliverMasonryGrid.count(
-              crossAxisCount: 2,
+              crossAxisCount: columnCount,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               childCount: visiblePrev.length,

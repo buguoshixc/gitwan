@@ -17,8 +17,8 @@ import 'package:gitwan/features/shared/widgets/repo_compare_sheet.dart';
 
 void main() {
   group('v1.2 P0 Fixes & Web Parity Regression Tests', () {
-    test('AppConfig version matches v1.2.0', () {
-      expect(AppConfig.appVersion, '1.2.0');
+    test('AppConfig version matches v1.3.0', () {
+      expect(AppConfig.appVersion, '1.3.0');
     });
 
     test('PreferencesService persists ai_token_usage_date across cold restarts', () async {

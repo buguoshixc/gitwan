@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 class RepoItem {
   final String id; // owner/repo
@@ -21,6 +22,9 @@ class RepoItem {
   final String coverType; // readme | social | poster
   final double aspectHint;
   final String htmlUrl;
+  final String? homepage;
+  final int openIssues;
+  final String? ownerType;
   final String? createdAt;
   final String? updatedAt;
   final String? pushedAt;
@@ -51,6 +55,9 @@ class RepoItem {
     this.coverType = 'poster',
     this.aspectHint = 1.0,
     required this.htmlUrl,
+    this.homepage,
+    this.openIssues = 0,
+    this.ownerType,
     this.createdAt,
     this.updatedAt,
     this.pushedAt,
@@ -91,6 +98,9 @@ class RepoItem {
     bool? isRealtimeSearch,
     String? aiRecommendReason,
     int? stars,
+    String? homepage,
+    int? openIssues,
+    String? ownerType,
   }) {
     return RepoItem(
       id: id,
@@ -113,6 +123,9 @@ class RepoItem {
       coverType: coverType ?? this.coverType,
       aspectHint: aspectHint,
       htmlUrl: htmlUrl,
+      homepage: homepage ?? this.homepage,
+      openIssues: openIssues ?? this.openIssues,
+      ownerType: ownerType ?? this.ownerType,
       createdAt: createdAt,
       updatedAt: updatedAt,
       pushedAt: pushedAt,
@@ -162,6 +175,9 @@ class RepoItem {
       coverType: coverType,
       aspectHint: aspectHint,
       htmlUrl: (json['htmlUrl'] ?? 'https://github.com/$id').toString(),
+      homepage: json['homepage']?.toString(),
+      openIssues: (json['openIssues'] as num?)?.toInt() ?? 0,
+      ownerType: json['ownerType']?.toString(),
       createdAt: json['createdAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
       pushedAt: json['pushedAt']?.toString(),
@@ -204,6 +220,9 @@ class RepoItem {
       coverType: 'poster',
       aspectHint: 0.95,
       htmlUrl: (json['html_url'] ?? 'https://github.com/$fullName').toString(),
+      homepage: json['homepage']?.toString(),
+      openIssues: (json['open_issues_count'] as num?)?.toInt() ?? 0,
+      ownerType: ownerMap['type']?.toString(),
       createdAt: json['created_at']?.toString(),
       updatedAt: json['updated_at']?.toString(),
       pushedAt: json['pushed_at']?.toString(),
@@ -232,6 +251,9 @@ class RepoItem {
         'coverType': coverType,
         'aspectHint': aspectHint,
         'htmlUrl': htmlUrl,
+        'homepage': homepage,
+        'openIssues': openIssues,
+        'ownerType': ownerType,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         'pushedAt': pushedAt,
@@ -252,6 +274,7 @@ class FeedManifest {
   final List<String> availableDailies;
   final List<String> feedWeeks;
   final List<StackSummary> stacks;
+  final String? poolPath;
 
   const FeedManifest({
     required this.schemaVersion,
@@ -260,6 +283,7 @@ class FeedManifest {
     required this.availableDailies,
     required this.feedWeeks,
     required this.stacks,
+    this.poolPath,
   });
 
   factory FeedManifest.fromJson(Map<String, dynamic> json) {
@@ -277,6 +301,9 @@ class FeedManifest {
           .whereType<Map<String, dynamic>>()
           .map(StackSummary.fromJson)
           .toList(),
+      poolPath: (json['poolPath'] is String && (json['poolPath'] as String).trim().isNotEmpty)
+          ? (json['poolPath'] as String).trim()
+          : null,
     );
   }
 }
@@ -472,6 +499,48 @@ class CustomChannelRule {
           .toList(),
     );
   }
+
+  /// Scores and ranks realtime custom-channel search results by boost words and
+  /// popularity weight so user-authored rules behave consistently across clients.
+  List<RepoItem> rankRepos(Iterable<RepoItem> items) {
+    final boosters = boostWords
+        .map((w) => w.trim().toLowerCase())
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final popWeight = popularityWeight.clamp(0.0, 1.0).toDouble();
+
+    double scoreOf(RepoItem r) {
+      final haystack = <String>[
+        r.id,
+        r.name,
+        r.owner,
+        r.zhTitle,
+        r.desc,
+        r.painPoint,
+        r.language ?? '',
+        ...r.topics,
+      ].join(' ').toLowerCase();
+      var boostScore = 0.0;
+      for (final word in boosters) {
+        if (haystack.contains(word)) boostScore += 1.2;
+      }
+      final starScore = math.log(1 + (r.stars < 0 ? 0 : r.stars)) / math.ln10 / 6.0;
+      final deltaScore = r.starsDelta24h > 0
+          ? (math.log(1 + r.starsDelta24h) / math.ln10 / 3.0).clamp(0.0, 1.0)
+          : 0.0;
+      return boostScore + popWeight * starScore + (1 - popWeight) * deltaScore;
+    }
+
+    final indexed = items.toList().asMap().entries.toList();
+    indexed.sort((a, b) {
+      final sc = scoreOf(b.value).compareTo(scoreOf(a.value));
+      if (sc != 0) return sc;
+      final stars = b.value.stars.compareTo(a.value.stars);
+      if (stars != 0) return stars;
+      return a.key.compareTo(b.key);
+    });
+    return indexed.map((e) => e.value).toList();
+  }
 }
 
 class AiProviderPreset {
@@ -537,4 +606,21 @@ String formatCompactNumber(int n) {
   if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}m';
   if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
   return '$n';
+}
+
+/// Formats a repository's latest push timestamp as a concise Maintenance Pulse label.
+String formatMaintenancePulse(String? pushedAt, {DateTime? now}) {
+  final raw = (pushedAt ?? '').trim();
+  if (raw.isEmpty) return '未知';
+  final parsed = DateTime.tryParse(raw);
+  if (parsed == null) return raw.length >= 10 ? raw.substring(0, 10) : raw;
+  final ref = (now ?? DateTime.now()).toUtc();
+  final diff = ref.difference(parsed.toUtc());
+  if (diff.isNegative || diff.inMinutes < 60) {
+    return diff.isNegative ? '刚刚' : '${diff.inMinutes.clamp(0, 59)} 分钟前';
+  }
+  if (diff.inHours < 24) return '${diff.inHours} 小时前';
+  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inDays < 365) return '${(diff.inDays / 30).floor()} 个月前';
+  return '${(diff.inDays / 365).floor()} 年前';
 }

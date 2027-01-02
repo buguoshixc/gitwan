@@ -56,13 +56,137 @@ class ReadmePreprocessor {
   static const _inlinePlaceholderPrefix = '\uE000GITWAN_IC_';
   static const _placeholderSuffix = '\uE001';
 
+  static String _normalizeBranch(String branch) {
+    var b = branch.trim();
+    if (b.toLowerCase().startsWith('refs/heads/')) {
+      b = b.substring('refs/heads/'.length);
+    }
+    return b;
+  }
+
+  static String _encodePathSegments(String path) {
+    return path
+        .split('/')
+        .where((seg) => seg.isNotEmpty)
+        .map(
+          (seg) => Uri.encodeComponent(seg)
+              .replaceAll('%28', '(')
+              .replaceAll('%29', ')'),
+        )
+        .join('/');
+  }
+
+  /// Extracts the repository-relative directory containing a README file from a
+  /// raw/github/jsDelivr URL or plain repo path (e.g. `docs/README_zh.md` -> `docs`).
+  static String extractReadmeBaseDir(String readmeUrl, {String? defaultBranch}) {
+    final raw = readmeUrl.trim();
+    if (raw.isEmpty) return '';
+    final branch = _normalizeBranch(defaultBranch ?? '');
+    final branchSegs = branch.isEmpty
+        ? const <String>[]
+        : branch.split('/').where((s) => s.isNotEmpty).toList();
+
+    List<String>? afterRef;
+    if (RegExp(r'^https?://', caseSensitive: false).hasMatch(raw)) {
+      final uri = Uri.tryParse(raw);
+      if (uri == null) return '';
+      final host = uri.host.toLowerCase();
+      final segs = uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .map((s) {
+            try {
+              return Uri.decodeComponent(s);
+            } catch (_) {
+              return s;
+            }
+          })
+          .toList();
+      if (host == 'raw.githubusercontent.com') {
+        if (segs.length < 3) return '';
+        afterRef = segs.sublist(2);
+      } else if (host == 'github.com') {
+        if (segs.length < 5 || (segs[2] != 'blob' && segs[2] != 'raw')) return '';
+        afterRef = segs.sublist(3);
+      } else if (host == 'cdn.jsdelivr.net') {
+        if (segs.length < 4 || segs[0] != 'gh') return '';
+        final afterOwner = '${segs[2]}/${segs.sublist(3).join('/')}';
+        final at = afterOwner.indexOf('@');
+        if (at < 0) return '';
+        afterRef = afterOwner.substring(at + 1).split('/').where((s) => s.isNotEmpty).toList();
+      } else {
+        return '';
+      }
+    } else {
+      final cleaned = raw.split('#').first.split('?').first.replaceAll('\\', '/');
+      final parts = cleaned.split('/').where((s) => s.isNotEmpty && s != '.').toList();
+      if (parts.isEmpty) return '';
+      parts.removeLast();
+      return parts.join('/');
+    }
+
+    var rest = List<String>.from(afterRef);
+    if (rest.length >= 2 && rest[0] == 'refs' && rest[1] == 'heads') {
+      rest = rest.sublist(2);
+    }
+    if (branchSegs.isNotEmpty) {
+      var matched = rest.length >= branchSegs.length;
+      if (matched) {
+        for (var i = 0; i < branchSegs.length; i++) {
+          if (rest[i] != branchSegs[i]) {
+            matched = false;
+            break;
+          }
+        }
+      }
+      if (matched) {
+        rest = rest.sublist(branchSegs.length);
+      } else if (rest.isNotEmpty) {
+        rest = rest.sublist(1);
+      }
+    } else if (rest.isNotEmpty) {
+      rest = rest.sublist(1);
+    }
+    if (rest.isEmpty) return '';
+    rest.removeLast(); // Drop README filename
+    return rest.join('/');
+  }
+
+  /// Joins [relativePath] onto [baseDir], resolving `./` and `../` without
+  /// escaping the repository root.
+  static String resolveRelativeRepoPath(String baseDir, String relativePath) {
+    final rel = relativePath
+        .trim()
+        .split('#')
+        .first
+        .split('?')
+        .first
+        .replaceAll('\\', '/');
+    final stack = <String>[
+      ...baseDir
+          .trim()
+          .replaceAll('\\', '/')
+          .split('/')
+          .where((s) => s.isNotEmpty && s != '.'),
+    ];
+    for (final part in rel.split('/')) {
+      if (part.isEmpty || part == '.') continue;
+      if (part == '..') {
+        if (stack.isNotEmpty) stack.removeLast();
+        continue;
+      }
+      stack.add(part);
+    }
+    return stack.join('/');
+  }
+
   /// Detects if the primary README links directly to an official Chinese README file.
   static String? detectChineseReadmePath(String markdown) {
+    final sanitized = _stripCodeForLinkDetection(markdown);
     final linkPattern = RegExp(
-      r'\[([^\]]*(?:中文|简体|Chinese|zh[-_]?CN)[^\]]*)\]\(([^)\s]+)\)',
+      r'\[([^\]]*(?:中文|简体|Chinese|zh[-_]?CN)[^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+(?:"[^"]*"|\x27[^\x27]*\x27|\([^)]*\)))?\s*\)',
       caseSensitive: false,
     );
-    for (final m in linkPattern.allMatches(markdown)) {
+    for (final m in linkPattern.allMatches(sanitized)) {
       final href = (m.group(2) ?? '').trim();
       if (href.toLowerCase().endsWith('.md') && !href.startsWith('#')) {
         return href;
@@ -72,7 +196,7 @@ class ReadmePreprocessor {
       r'<a\b[^>]*href=["' "'" r']([^"' "'" r']+\.md)["' "'" r'][^>]*>([\s\S]*?)</a>',
       caseSensitive: false,
     );
-    for (final hm in htmlLink.allMatches(markdown)) {
+    for (final hm in htmlLink.allMatches(sanitized)) {
       final href = hm.group(1)?.trim() ?? '';
       final label = (hm.group(2) ?? '').replaceAll(RegExp(r'<[^>]+>'), '');
       if (href.isNotEmpty &&
@@ -84,6 +208,35 @@ class ReadmePreprocessor {
     return null;
   }
 
+  /// Strips fenced code blocks and inline code spans so sample/example links
+  /// inside documentation code never trigger false Chinese README detection.
+  static String _stripCodeForLinkDetection(String markdown) {
+    final lines = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+    final out = <String>[];
+    String? activeChar;
+    var activeLen = 0;
+    for (final line in lines) {
+      final next = _updateFenceState(line, activeChar, activeLen);
+      if (activeChar != null) {
+        final closing = next.$1 == null;
+        if (closing) {
+          activeChar = null;
+          activeLen = 0;
+        }
+        out.add('');
+        continue;
+      }
+      if (next.$1 != null) {
+        activeChar = next.$1;
+        activeLen = next.$2;
+        out.add('');
+      } else {
+        out.add(line);
+      }
+    }
+    return out.join('\n').replaceAll(RegExp(r'(`+)[^\n]*?\1'), '');
+  }
+
   /// Resolves a relative asset path or github.com/blob URL to raw.githubusercontent.com,
   /// applying optional image proxy acceleration template.
   static String resolveAssetUrl(
@@ -92,6 +245,7 @@ class ReadmePreprocessor {
     required String repo,
     required String defaultBranch,
     String imageProxyTemplate = '',
+    String baseDir = '',
   }) {
     var url = rawUrl.trim();
     if (url.isEmpty || url.startsWith('data:') || url.startsWith('#') || url.startsWith('mailto:')) {
@@ -120,8 +274,10 @@ class ReadmePreprocessor {
             'https://raw.githubusercontent.com/${blobMatch.group(1)}/${blobMatch.group(2)}/${blobMatch.group(3)}/$cleanedPath';
       }
     } else {
-      final cleanRel = url.replaceFirst(RegExp(r'^\.?/'), '').replaceAll(RegExp(r'^(\.\./)+'), '');
-      url = 'https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/$cleanRel';
+      final cleanRel = resolveRelativeRepoPath(baseDir, url);
+      final encodedBranch = _encodePathSegments(_normalizeBranch(defaultBranch));
+      final encodedPath = _encodePathSegments(cleanRel);
+      url = 'https://raw.githubusercontent.com/$owner/$repo/$encodedBranch/$encodedPath';
     }
     return rewriteImageUrl(url, imageProxyTemplate);
   }
@@ -169,7 +325,7 @@ class ReadmePreprocessor {
   static String resolveDualModeHashImages(String markdown, {required bool isDark}) {
     // 1. Markdown images: ![alt](url#gh-dark-mode-only)
     var out = markdown.replaceAllMapped(
-      RegExp(r'!\[([^\]]*)\]\(([^)\n]+)\)'),
+      RegExp(r'!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)'),
       (m) {
         final alt = m.group(1) ?? '';
         final url = (m.group(2) ?? '').trim();
@@ -218,6 +374,7 @@ class ReadmePreprocessor {
     required String defaultBranch,
     required bool isDark,
     String imageProxyTemplate = '',
+    String baseDir = '',
   }) {
     // 0. Normalize BOM & line endings
     var text = rawMarkdown
@@ -269,7 +426,7 @@ class ReadmePreprocessor {
     // 6. Fold badge images (linked or standalone shields/CI badges) & rewrite asset URLs
     final foldedBadges = <String>[];
     final linkedBadgeRegex = RegExp(
-      r'\[!\[([^\]]*)\]\(([^)\n]+)\)\]\(([^)\n]+)\)',
+      r'\[!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)\]\(([^)\n]+)\)',
     );
     text = text.replaceAllMapped(linkedBadgeRegex, (m) {
       final alt = (m.group(1) ?? '').trim();
@@ -285,11 +442,12 @@ class ReadmePreprocessor {
         repo: repo,
         defaultBranch: defaultBranch,
         imageProxyTemplate: imageProxyTemplate,
+        baseDir: baseDir,
       );
       return '[![$alt]($resolved)]($href)';
     });
 
-    final standaloneImgRegex = RegExp(r'!\[([^\]]*)\]\(([^)\n]+)\)');
+    final standaloneImgRegex = RegExp(r'!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)');
     text = text.replaceAllMapped(standaloneImgRegex, (m) {
       final alt = (m.group(1) ?? '').trim();
       final imgUrl = (m.group(2) ?? '').trim();
@@ -303,6 +461,7 @@ class ReadmePreprocessor {
         repo: repo,
         defaultBranch: defaultBranch,
         imageProxyTemplate: imageProxyTemplate,
+        baseDir: baseDir,
       );
       return '![$alt]($resolved)';
     });

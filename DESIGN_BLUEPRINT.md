@@ -2,7 +2,7 @@
 
 > **定位**：一款现代极客卡片风的跨平台手机 App（Flutter，Android + iOS），融合“小红书双列瀑布流的轻快逛街感”与“GitHub 开发者工具的实用深度”。
 > **分发形态**：开源项目，通过 GitHub Release 分发安装包（暂不上架应用商店），支持社区一键 Fork 自建个人开源情报站（甚至免编译复用官方 APK）。
-> **文档状态**：`v1.1` 产品与架构深度细节定稿（暂未启动编码）。
+> **文档状态**：`v1.1` 产品与架构定稿，当前已迭代至 **`v1.3.0+8`**；v1.3 架构演进、静态数据契约与跨端备份/OAuth 加固细节见第 9 节。
 
 ---
 
@@ -382,3 +382,49 @@ gitwan/
 * ⬜ **待补齐**：安装 **Flutter SDK** 并加入系统 `PATH`，配置 `ANDROID_HOME=D:\Android\Sdk`，然后执行 `flutter doctor` 验收 Android 工具链。
 
 > 后续准备启动开发时，可从 **M1 的 `pipeline/` 数据抓取原型** 或 **Flutter 环境配置 + `app/` 骨架初始化** 任意一端开始切入。
+
+---
+
+## 9. v1.3 架构演进摘要（`v1.3.0+8`）
+
+### 9.1 静态数据契约升级（`data` 分支）
+
+`manifest.json` 保持 `schemaVersion: 1` 向后兼容，并新增可选字段 `poolPath`（默认 `feed/pool.json`）；旧客户端可继续按 `feedWeeks` 拉取 `feed/weeks/YYYY-Www.json`。
+
+1. **单请求紧凑 60 天池 `feed/pool.json`**  
+   - Schema：`{ schemaVersion: 1, updatedAt, count, items: RepoCardItem[] }`。  
+   - 管线将全部活跃周分片按时间从新到旧合并、按 `id`（大小写不敏感）去重、保留最新 AI 精编与封面，并补齐 `homepage` / `openIssues` / `ownerType` 元数据，按综合分排序截取 Top 600。  
+   - Web 与 Flutter 发现页均优先单请求拉取 `poolPath`（相对数据源根路径），失败时无缝回退 `feed/weeks/*.json`；内置源快照可离线恢复。
+2. **JSON Feed 1.1 `feed.json`**  
+   - `version: "https://jsonfeed.org/version/1.1"`，聚合最近 3 天早报（最多 60 条），每条包含 `id`、`url`、`external_url`、`title`、`content_html`、`content_text`、`date_published`、`tags`、`authors`、可选 `image` 与 `_gitwan` 扩展（`repoId`、`stars`、`starsDelta24h`、`language`、`category`）。
+3. **分技术栈 RSS 2.0 `channels/{stack}.xml`**  
+   - 每个内置技术栈频道输出 Top 25 精选项目的 RSS 2.0（`atom:link rel="self"` 指向 `channels/{stack.id}.xml`），`feed.xml` 与分栈 RSS 均带 `content:encoded` 富 HTML 正文、MRSS `media:content` / `enclosure` 封面与确定性时间戳；`sitemap.xml` 同步保持确定性输出。
+4. **OPML 2.0 `feeds.opml`**  
+   - 汇总主早报 `feed.xml` 与全部 `channels/{stack}.xml`，导入任意 RSS 阅读器即可一键订阅全套源；客户端 Release 雷达另行导出按仓库生成的 `https://github.com/{owner}/{repo}/releases.atom` OPML 2.0 列表。
+5. **`RepoCardItem` 增量元数据**  
+   - 新增可选 `homepage?: string`、`openIssues?: number`、`ownerType?: 'User' | 'Organization'`（`pipeline/src/types.ts`、`web/src/types/gitwan.ts`、`app/lib/domain/models/repo_item.dart` 三端字段名与类型一致）；周分片/合并与 `feed/pool.json` 生成时保留已有值，缺失字段向前兼容。
+
+### 9.2 跨平台 Backup v1 增量字段
+
+Web（`web/src/lib/backup.ts`）与 Flutter（`app/lib/core/storage/backup_service.dart`）继续共用 `version: 1` JSON 备份，新增字段均为可选、旧备份可直接导入：
+
+- `starredIds?: string[]`：小写去重后的 GitHub 标星仓库 ID；Flutter 导入时按 `owner/repo` 规则校验。
+- `repoTags?: Record<string, string[]>`：以小写仓库 ID 为键的自定义标签映射；单仓最多 8 个、单标签去 `#` 后最长 24 字符、大小写不敏感去重。
+- `blockedTopics: string[]`：Web 端规范化为 `cat:` / `lang:` / `topic:` 键；Flutter 端导出裸主题词并在导入时剥离前缀，双端往返保持幂等。
+- `settings` 阅读器与同步偏好：`readerTheme`（`light` / `dark` / `sepia`）、`readerFontSize`（12–24，Flutter 导入上限 24）、`readerLineHeight`、`preferChineseReadme`、`followSyncToGithub`；两端仍严格剔除 `githubToken` / `aiApiKey` 等凭证并过滤不安全 URL（仅允许 HTTPS 与本地/局域网 HTTP 调试地址）。
+
+### 9.3 加固后的 OAuth 架构（PKCE `S256` / Device Flow / 限流）
+
+- **Web 授权码 + PKCE `S256`**：`web/src/lib/githubOAuth.ts` 生成 RFC 7636 `code_verifier`（43–128 字符 URL-safe）与 SHA-256 `code_challenge`，`state` 与 verifier 仅存 `sessionStorage`（10 分钟 TTL），回调时校验 `state` 并立即清除地址栏敏感参数。
+- **Cloudflare OAuth Worker（`oauth-worker/src/index.js`）**：
+  - `POST /api/github/exchange`：校验 `Origin` 白名单、`redirect_uri` 协议/Origin/路径前缀白名单与 `code_verifier` 格式，转发至 GitHub `access_token` 端点并兼容 `expires_in`；
+  - 零机密 Device Flow CORS 代理：`POST /api/github/device/code` 与 `POST /api/github/device/token` 仅需 `GITHUB_CLIENT_ID`（无需 `GITHUB_CLIENT_SECRET`），若配置了 `GITHUB_CLIENT_ID` 则拒绝传入其他 `client_id`，并原样透传 `authorization_pending` / `slow_down` / `expired_token` / `access_denied` 轮询状态；
+  - 共享防护：`Content-Type: application/json`、流式读取 8 KiB 请求体上限、16 KiB 上游响应上限、安全响应头（`nosniff` / `no-referrer` / `DENY` / CSP）、结构化脱敏日志与 `wrangler.toml` observability；
+  - 速率限制：优先使用 Cloudflare `EXCHANGE_RATE_LIMITER` binding，未绑定时回退到有界内存滑动窗口（默认每 IP 每 60 秒 30 次，可通过 `RATE_LIMIT_PER_MINUTE` 调整），超限返回 `429 rate_limited` 与 `Retry-After: 60`。
+- **Flutter 端**：保留零后端 Device Flow + PAT 兜底登录与 Keystore / Keychain 加密存储，所有凭证仅保存在本机安全存储。
+
+### 9.4 客户端 v1.3 体验与性能演进
+
+- **Web PWA**：Service Worker v4（`gitwan-shell-v4` / `gitwan-data-v4`）对页面导航与静态数据请求采用 3.5s 网络超时 + 缓存回退，`feed.json` / `feeds.opml` 纳入静态数据缓存；`install` 使用 `Promise.allSettled`，缓存裁剪按 cache 串行避免并发竞态；新增 `ToastContext` 统一提示与 memoized masonry 渲染优化。
+- **Flutter App**：SQLite 为 `repos_cache`、`readme_offline`、`collection_items`、`repo_notes`、`watched_releases`、`starred_repos`、`activity_events` 增加 `LOWER(repo_id)` 表达式索引以消除大小写查询全表扫描；阅读器使用 `ValueNotifier<double>` 驱动进度条，避免整页随滚动重绘。
+- **双端功能对齐**：全局知识搜索（Web `⌘K` / Flutter Quick Search，覆盖 Stars、收藏夹、笔记正文、自定义标签与离线 README）、`owner/repo` / GitHub URL 直达仓库、可分享深链、License 商用友好度与隐藏已读筛选、Maintenance Pulse / `openIssues` / `homepage` 徽章、早报 Markdown 简报复制、Release 雷达 OPML 导出与 0-release 置顶监控。

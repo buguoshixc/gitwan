@@ -252,6 +252,7 @@ class AiClient {
     required List<Map<String, String>> messages,
     double temperature = 0.35,
     CancelToken? cancelToken,
+    void Function(String reasoningDelta)? onReasoning,
   }) async* {
     final prep = await _prepareCall();
     final fullMessages = [
@@ -312,6 +313,13 @@ class AiClient {
           if (choices.isEmpty || choices.first is! Map<String, dynamic>) continue;
           final delta = (choices.first as Map<String, dynamic>)['delta'];
           if (delta is! Map<String, dynamic>) continue;
+          final reasoning = delta['reasoning_content']?.toString();
+          if (reasoning != null && reasoning.isNotEmpty) {
+            // Reasoning tokens consume output budget too; count them even if the
+            // user cancels before any final Markdown content arrives.
+            outputChars += reasoning.length;
+            onReasoning?.call(reasoning);
+          }
           final token = delta['content']?.toString();
           if (token != null && token.isNotEmpty) {
             outputChars += token.length;

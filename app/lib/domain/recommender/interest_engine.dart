@@ -55,6 +55,16 @@ class InterestEngine {
     return math.pow(2.0, -days / halfLifeDays).toDouble();
   }
 
+  /// Normalizes a blocked topic/language/category entry by stripping Web backup
+  /// prefixes (`topic:`, `lang:`, `cat:`) and lowercasing.
+  static String normalizeBlockedEntry(String raw) {
+    return raw
+        .trim()
+        .replaceFirst(RegExp(r'^(?:topic|lang|cat):\s*', caseSensitive: false), '')
+        .trim()
+        .toLowerCase();
+  }
+
   /// Computes transparent per-topic interest profile with evidence trails.
   static List<InterestEvidence> buildInterestProfile({
     required List<BehaviorSignal> events,
@@ -65,7 +75,7 @@ class InterestEngine {
     final cutoff30d = refNow.subtract(const Duration(days: 30));
     final cutoff7d = refNow.subtract(const Duration(days: 7));
     final normalizedBlocked = blockedTopics
-        .map((e) => e.trim().toLowerCase())
+        .map(normalizeBlockedEntry)
         .where((e) => e.isNotEmpty)
         .toSet();
 
@@ -203,6 +213,10 @@ class InterestEngine {
       for (final p in profile)
         if (!p.isBlocked && p.weight.isFinite && p.weight > 0) p.topic.trim().toLowerCase(): p.weight,
     };
+    final blockedEntries = <String>{
+      for (final p in profile)
+        if (p.isBlocked) normalizeBlockedEntry(p.topic),
+    }..removeWhere((e) => e.isEmpty);
     final followedLower = followedOwners.map((e) => e.toLowerCase()).toSet();
     final seenLower = seenRepoIds.map((e) => e.toLowerCase()).toSet();
     final hiddenLower = hiddenRepoIds.map((e) => e.toLowerCase()).toSet();
@@ -233,7 +247,21 @@ class InterestEngine {
           rawAffinity += (activeWeights[tl] ?? 0.0) * 0.25;
         }
       }
-      final affinity = _tanh(rawAffinity / 8.0);
+      var blockedHits = 0;
+      if (blockedEntries.isNotEmpty) {
+        final repoTopicsLower = repo.topics.map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty).toSet();
+        final repoLanguageLower = (repo.language ?? '').trim().toLowerCase();
+        final repoCategoryLower = repo.category.trim().toLowerCase();
+        for (final blocked in blockedEntries) {
+          final matches = repoTopicsLower.contains(blocked) ||
+              (repoLanguageLower.isNotEmpty && repoLanguageLower == blocked) ||
+              (repoCategoryLower.isNotEmpty && repoCategoryLower == blocked);
+          if (matches) {
+            blockedHits++;
+          }
+        }
+      }
+      final affinity = _tanh(rawAffinity / 8.0) - 2.0 * blockedHits;
 
       final starFactor = (math.log(1 + math.max(0, repo.stars)) / math.ln10) / 6.0;
       final freshBonus = repo.starsDelta24h > 0

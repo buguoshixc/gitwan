@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -266,24 +269,111 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       db: ref.read(appDatabaseProvider),
       settings: ref.read(settingsProvider),
     );
-    await Clipboard.setData(ClipboardData(text: jsonText));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制备份 JSON 到剪贴板（不含 Token 与 AI Key，可导入 Web 版）')),
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    await _shareExportFile(
+      content: jsonText,
+      fileName: 'gitwan-backup-$date.json',
+      mimeType: 'application/json',
+      subject: 'GitWan 本地数据备份 JSON',
+      successToast: '已导出备份文件 gitwan-backup-$date.json（不含 Token 与 AI Key，可导入 Web 版）',
+      fallbackToast: '系统分享不可用，已复制备份 JSON 到剪贴板（可导入 Web 版）',
     );
-    await Share.share(jsonText, subject: 'GitWan 本地数据备份 JSON');
   }
 
   Future<void> _exportNotesMarkdown() async {
     final md = await GitWanBackupService.exportNotesAsMarkdown(
       db: ref.read(appDatabaseProvider),
     );
-    await Clipboard.setData(ClipboardData(text: md));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制 Markdown 笔记与收藏夹到剪贴板')),
+    final date = DateTime.now().toIso8601String().substring(0, 10);
+    await _shareExportFile(
+      content: md,
+      fileName: 'gitwan-notes-$date.md',
+      mimeType: 'text/markdown',
+      subject: 'GitWan 开源笔记与收藏夹 Markdown',
+      successToast: '已导出 Markdown 文件 gitwan-notes-$date.md',
+      fallbackToast: '系统分享不可用，已复制 Markdown 笔记与收藏夹到剪贴板',
     );
-    await Share.share(md, subject: 'GitWan 开源笔记与收藏夹 Markdown');
+  }
+
+  Future<void> _shareExportFile({
+    required String content,
+    required String fileName,
+    required String mimeType,
+    required String subject,
+    required String successToast,
+    required String fallbackToast,
+  }) async {
+    try {
+      final result = await Share.shareXFiles(
+        [
+          XFile.fromData(
+            Uint8List.fromList(utf8.encode(content)),
+            name: fileName,
+            mimeType: mimeType,
+          ),
+        ],
+        subject: subject,
+      );
+      if (result.status == ShareResultStatus.unavailable) {
+        throw StateError('Share unavailable on this platform');
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(successToast)),
+        );
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: content));
+      try {
+        await Share.share(content, subject: subject);
+      } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fallbackToast)),
+        );
+      }
+    }
+  }
+
+  bool _isPrivateLanHttpUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    if (host == '10.0.2.2' || host == '127.0.0.1' || host == 'localhost' || host == '::1') {
+      return true;
+    }
+    final parts = host.split('.');
+    if (parts.length != 4) return false;
+    final octets = <int>[];
+    for (final p in parts) {
+      final n = int.tryParse(p);
+      if (n == null || n < 0 || n > 255) return false;
+      octets.add(n);
+    }
+    return octets[0] == 10 ||
+        (octets[0] == 192 && octets[1] == 168) ||
+        (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
+  }
+
+  Widget _buildAndroidHttpHint(String rawUrl, GitWanPalette palette) {
+    if (defaultTargetPlatform != TargetPlatform.android) return const SizedBox.shrink();
+    if (!_isPrivateLanHttpUrl(rawUrl)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 14, color: palette.warning),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              'Android 9+ 默认拦截明文 HTTP 局域网/本机地址（如 http://192.168.x.x）。模拟器访问宿主机可改用 http://10.0.2.2；真机连接本地 AI/数据源若失败，请改用 HTTPS 隧道。',
+              style: TextStyle(fontSize: 11, color: palette.warning, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showImportBackupSheet() async {
@@ -349,6 +439,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       ref.read(readLaterIdsProvider.notifier).refresh();
       ref.read(followedLoginsProvider.notifier).refresh();
+      ref.read(starredIdsProvider.notifier).refresh();
       ref.read(hiddenRepoIdsProvider.notifier).refresh();
       ref.read(multiSourceFeedClientProvider).resetHealthCache();
       ref.invalidate(customChannelsProvider);
@@ -362,7 +453,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '导入成功：${summary.collections} 个收藏夹、${summary.notes} 篇笔记、${summary.readLater} 条稍后读、${summary.customChannels} 个自定义频道',
+              '导入成功：${summary.collections} 个收藏夹、${summary.notes} 篇笔记、${summary.readLater} 条稍后读、${summary.customChannels} 个自定义频道、${summary.starredIds} 条 Star、${summary.repoTags} 个仓库标签',
             ),
           ),
         );
@@ -483,11 +574,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _aiBaseUrlCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'OpenAI 兼容 Base URL',
                       isDense: true,
                     ),
                   ),
+                  _buildAndroidHttpHint(_aiBaseUrlCtrl.text, palette),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _aiModelCtrl,
@@ -576,12 +669,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _feedUrlCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: '自定义静态数据源 URL（留空走官方多源回退）',
                       hintText: 'https://<your-name>.github.io/gitwan',
                       isDense: true,
                     ),
                   ),
+                  _buildAndroidHttpHint(_feedUrlCtrl.text, palette),
                   const SizedBox(height: 10),
                   TextField(
                     controller: _imgProxyCtrl,

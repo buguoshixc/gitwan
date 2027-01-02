@@ -124,9 +124,17 @@ class StaticFeedApi {
   }
 
   List<RepoItem> _parseItemsList(Map<String, dynamic> map) {
-    final raw = map['items'];
+    final raw = map['items'] ?? map['repos'] ?? map['pool'];
     if (raw is! List) return const [];
     return raw.whereType<Map<String, dynamic>>().map(RepoItem.fromJson).toList();
+  }
+
+  List<RepoItem> _parseItemsPayload(dynamic decoded) {
+    if (decoded is Map<String, dynamic>) return _parseItemsList(decoded);
+    if (decoded is List) {
+      return decoded.whereType<Map<String, dynamic>>().map(RepoItem.fromJson).toList();
+    }
+    return const [];
   }
 
   Future<List<RepoItem>> fetchChannel(String stackId, {bool forceRefresh = false}) async {
@@ -197,12 +205,42 @@ class StaticFeedApi {
   }
 
   /// Loads up to [maxWeeks] rolling curated weekly shards (60-day rolling pool) in bounded parallel batches.
+  /// Tries the single-request `feed/pool.json` fast-path first and falls back to weekly shards.
   Future<List<RepoItem>> fetchRollingCuratedPool({
     FeedManifest? manifest,
     int maxWeeks = 8,
     bool forceRefresh = false,
   }) async {
     final m = manifest ?? await fetchManifest(forceRefresh: forceRefresh);
+    final poolPath = (m.poolPath != null && m.poolPath!.trim().isNotEmpty)
+        ? m.poolPath!.trim()
+        : 'feed/pool.json';
+    final poolCacheKey = 'pool:$poolPath';
+    List<RepoItem>? cachedPool;
+    if (!forceRefresh) {
+      final entry = await _db.getFeedSnapshotEntry(poolCacheKey);
+      if (entry != null) {
+        cachedPool = await _tryDecodeSnapshot(poolCacheKey, entry.payloadJson, _parseItemsList);
+        if (cachedPool != null && cachedPool.isNotEmpty && _isSnapshotFresh(entry)) {
+          return cachedPool;
+        }
+      }
+    }
+
+    try {
+      final res = await _feedClient.fetchJson(poolPath);
+      final decoded = jsonDecode(res.rawText);
+      final items = _parseItemsPayload(decoded);
+      if (items.isNotEmpty) {
+        await _db.saveFeedSnapshot(poolCacheKey, res.rawText);
+        await _db.upsertRepos(items);
+        return items;
+      }
+    } catch (_) {
+      if (cachedPool != null && cachedPool.isNotEmpty) return cachedPool;
+    }
+
+    // Fallback: fetch rolling weekly shards (older data branches without pool.json)
     final seen = <String>{};
     final pool = <RepoItem>[];
     final targetWeeks = m.feedWeeks.take(maxWeeks).toList();
@@ -229,6 +267,7 @@ class StaticFeedApi {
         }
       }
     }
+    if (pool.isEmpty && cachedPool != null && cachedPool.isNotEmpty) return cachedPool;
     return pool;
   }
 

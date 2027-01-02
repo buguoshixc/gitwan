@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
@@ -44,12 +46,19 @@ String buildCompareMarkdownTable(List<RepoItem> repos) {
     ['24h 飙升', ...repos.map((r) => r.starsDelta24h > 0 ? '+${r.starsDelta24h}' : '—')],
     ['Forks', ...repos.map((r) => formatCompactNumber(r.forks))],
     ['主语言', ...repos.map((r) => esc(r.language ?? '未知'))],
+    ['最近活跃', ...repos.map((r) => formatMaintenancePulse(r.pushedAt))],
+    ['Open Issues', ...repos.map((r) => formatCompactNumber(r.openIssues))],
     [
       '开源协议',
       ...repos.map((r) {
         final ev = evaluateLicense(r.license);
         return '${esc(r.license ?? '未声明')} (${ev.label})';
       }),
+    ],
+    ['解决痛点', ...repos.map((r) => esc(r.painPoint.isNotEmpty ? r.painPoint : '—'))],
+    [
+      '核心亮点',
+      ...repos.map((r) => esc(r.highlights.isNotEmpty ? r.highlights.join('；') : '—')),
     ],
     ['核心标签', ...repos.map((r) => r.topics.take(4).map((t) => '#$t').join(' '))],
   ];
@@ -68,18 +77,18 @@ Future<void> showRepoCompareSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => const _RepoCompareSheet(),
+    builder: (_) => const RepoCompareSheet(),
   );
 }
 
-class _RepoCompareSheet extends ConsumerStatefulWidget {
-  const _RepoCompareSheet();
+class RepoCompareSheet extends ConsumerStatefulWidget {
+  const RepoCompareSheet({super.key});
 
   @override
-  ConsumerState<_RepoCompareSheet> createState() => _RepoCompareSheetState();
+  ConsumerState<RepoCompareSheet> createState() => _RepoCompareSheetState();
 }
 
-class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
+class _RepoCompareSheetState extends ConsumerState<RepoCompareSheet> {
   String? _aiAdvice;
   bool _loadingAi = false;
 
@@ -120,12 +129,53 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
     final maxStars = repos.fold<int>(0, (m, r) => r.stars > m ? r.stars : m);
     final maxDelta = repos.fold<int>(0, (m, r) => r.starsDelta24h > m ? r.starsDelta24h : m);
 
-    final sharedTopics = <String>[];
-    if (repos.length >= 2) {
-      final firstTopics = repos.first.topics.map((t) => t.toLowerCase()).toSet();
-      for (final t in firstTopics) {
-        if (repos.skip(1).every((r) => r.topics.any((rt) => rt.toLowerCase() == t))) {
-          sharedTopics.add(t);
+    final topicFrequency = <String, int>{};
+    for (final repo in repos) {
+      final seenTopics = <String>{};
+      for (final raw in repo.topics) {
+        final t = raw.trim().toLowerCase();
+        if (t.isEmpty || !seenTopics.add(t)) continue;
+        topicFrequency[t] = (topicFrequency[t] ?? 0) + 1;
+      }
+    }
+    final sharedTopics = <String>[
+      for (final e in topicFrequency.entries)
+        if (e.value >= 2) e.key,
+    ]..sort();
+    final sharedSet = sharedTopics.toSet();
+    final uniqueTopicsById = <String, List<String>>{};
+    for (final repo in repos) {
+      final seen = <String>{};
+      final unique = <String>[];
+      for (final raw in repo.topics) {
+        final t = raw.trim().toLowerCase();
+        if (t.isEmpty || sharedSet.contains(t) || !seen.add(t)) continue;
+        unique.add(t);
+        if (unique.length >= 6) break;
+      }
+      uniqueTopicsById[repo.id] = unique;
+    }
+    final aiSheet = MarkdownStyleSheet(
+      p: TextStyle(fontSize: 12.5, height: 1.55, color: palette.inkPrimary),
+      strong: TextStyle(fontWeight: FontWeight.w700, color: palette.inkPrimary),
+      a: TextStyle(color: palette.accent),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 11.5,
+        backgroundColor: palette.chipBg,
+        color: palette.accent,
+      ),
+      listBullet: TextStyle(fontSize: 12.5, color: palette.inkSecondary),
+    );
+    String? freshestPushId;
+    var freshestPushMs = 0;
+    for (final repo in repos) {
+      final parsed = DateTime.tryParse(repo.pushedAt ?? '');
+      if (parsed != null) {
+        final ms = parsed.millisecondsSinceEpoch;
+        if (ms > freshestPushMs) {
+          freshestPushMs = ms;
+          freshestPushId = repo.id;
         }
       }
     }
@@ -166,7 +216,7 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
             Expanded(
               child: Center(
                 child: Text(
-                  '请在任意项目详情页点击「加入对比」，选择 2~4 个仓库横向选型',
+                  '请在发现卡片或项目详情页点击「对比」按钮，选择 2~4 个仓库横向选型',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: palette.inkMuted, fontSize: 13),
                 ),
@@ -213,7 +263,7 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
                         final isTopDelta = maxDelta > 0 && repo.starsDelta24h == maxDelta;
 
                         return Container(
-                          width: 220,
+                          width: 240,
                           margin: const EdgeInsets.only(right: 10),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -283,6 +333,16 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
                                 label: '主语言',
                                 value: repo.language ?? '未知',
                               ),
+                              _MetricRow(
+                                label: '最近活跃',
+                                value: formatMaintenancePulse(repo.pushedAt),
+                                highlight: repos.length > 1 && freshestPushId == repo.id,
+                                accent: palette.success,
+                              ),
+                              _MetricRow(
+                                label: 'Open Issues',
+                                value: formatCompactNumber(repo.openIssues),
+                              ),
                               const SizedBox(height: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -299,13 +359,17 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
                                   ),
                                 ),
                               ),
-                              if (repo.topics.isNotEmpty) ...[
+                              if ((uniqueTopicsById[repo.id] ?? const []).isNotEmpty) ...[
                                 const SizedBox(height: 8),
+                                Text(
+                                  '独有标签',
+                                  style: TextStyle(fontSize: 10.5, color: palette.inkMuted),
+                                ),
+                                const SizedBox(height: 3),
                                 Wrap(
                                   spacing: 4,
                                   runSpacing: 4,
-                                  children: repo.topics
-                                      .take(4)
+                                  children: (uniqueTopicsById[repo.id] ?? const [])
                                       .map(
                                         (t) => Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -321,6 +385,25 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
                                       )
                                       .toList(),
                                 ),
+                              ],
+                              if (repo.painPoint.trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '痛点：${repo.painPoint.trim()}',
+                                  style: TextStyle(fontSize: 11.5, color: palette.inkSecondary, height: 1.4),
+                                ),
+                              ],
+                              if (repo.highlights.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                ...repo.highlights.take(3).map(
+                                      (h) => Padding(
+                                        padding: const EdgeInsets.only(bottom: 2),
+                                        child: Text(
+                                          '✦ $h',
+                                          style: TextStyle(fontSize: 11.5, color: palette.inkPrimary),
+                                        ),
+                                      ),
+                                    ),
                               ],
                             ],
                           ),
@@ -392,9 +475,12 @@ class _RepoCompareSheetState extends ConsumerState<_RepoCompareSheet> {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          SelectableText(
-                            _aiAdvice!,
-                            style: TextStyle(fontSize: 12.5, height: 1.55, color: palette.inkPrimary),
+                          MarkdownBody(
+                            data: _aiAdvice!,
+                            selectable: true,
+                            fitContent: false,
+                            extensionSet: md.ExtensionSet.gitHubFlavored,
+                            styleSheet: aiSheet,
                           ),
                         ],
                       ),
